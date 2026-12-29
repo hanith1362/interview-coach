@@ -1,0 +1,393 @@
+# frameworks | LLM frameworks: the whole map
+## The problem they solve
+A language model is like a very clever person in a closed room. You push a paper under the door, and an answer comes back. The person has no telephone, no memory of yesterday, and cannot open your database. Everything around the room is your work: write the paper well, find the right documents, call the systems, remember the conversation, and check the answer.
+In 2022, everybody wrote this code alone. LLM frameworks are libraries that collected these parts.
+## The parts that almost all of them have
+| Part | What it does | Example |
+| Model connection | Talks to a cloud model or a local one | Change the provider without changing the app |
+| Prompt template | A text with places for variables | "Answer only from this text: {text}" |
+| Tool | A function that the model may ask for | claim_status(102) |
+| Retriever | Finds the best parts of your documents | Page 12 of the policy |
+| Agent loop | Model, tool, result, model again | Look up a claim, then explain it |
+| State and memory | Keeps what happened | The conversation of claim 7 |
+| Guardrails | Check input, output and actions | Ask a person before a payment |
+| Tracing | Shows each step with time and cost | 3 model calls, 2 tools, 4 seconds |
+## A family tree
+@time From one library to many | October 2022: LangChain appears | November 2022: LlamaIndex, for documents | 2023: Semantic Kernel and AutoGen from Microsoft | January 2024: LangGraph, for graphs with saved state | 2025: SDKs from OpenAI, Google and Anthropic | October 2025: LangChain 1.0 and LangGraph 1.0 | April 2026: Microsoft Agent Framework 1.0 || The field became calmer with the 1.0 versions. Tutorials from 2023 are often too old to run.
+## Which one is good at what?
+| Framework | Strong side | Good for |
+| LangChain | Many connections, quick agent | An assistant with some tools |
+| LangGraph | Exact control, saved state, approval | Business processes, long work |
+| LlamaIndex | Loading and searching documents | RAG over many files |
+| Haystack | Search pipelines from clear parts | Document search in production |
+| CrewAI | A team of agents with roles | Quick prototypes with several agents |
+| Microsoft Agent Framework | Python and .NET | Companies with Microsoft systems |
+| OpenAI Agents SDK | Small, with handoffs and tracing | Support agents |
+| Claude Agent SDK | Works with files and commands | Coding and file tasks |
+| Google ADK | Agents and graph workflows | Teams on Google Cloud |
+| Pydantic AI | Typed and checked answers | Data pipelines in Python |
+| DSPy | Improves prompts with data | When you have examples and a score |
+## How to choose
+@tree Choose in one minute | One or two model calls? -> No framework | Are documents the hard part? -> LlamaIndex or Haystack | Must steps be fixed, saved or approved? -> LangGraph | Do you work with .NET? -> Microsoft Agent Framework | Do you want a quick agent? -> LangChain, or the SDK of your provider || Start with the simplest one that does the job.
+## MCP is not a framework
+MCP (Model Context Protocol) is a standard plug between AI apps and tools. A framework runs the agent. MCP gives it tools. You often use both.
+## Keep your freedom
+- Write tools as normal functions with their own tests.
+- Keep prompts in files with versions.
+- Keep business rules in code, not in the prompt.
+- Build a test set of real questions. It works with each framework.
+## What you say in an interview
+"I choose by the control that the task needs. For one call I use plain Python. For a quick agent I use LangChain. For fixed steps, saved state and approval I use LangGraph. If documents are the hard part, I look at LlamaIndex. The framework does not make the answers right, so I always build a test set first."
+## Common mistakes
+- Five agents for a task that one prompt can do.
+- Code from an old tutorial. Look at the date and the version.
+- No fixed versions. An update breaks the app on a Friday.
+- Saying in an interview that you know ten frameworks.
+= Choose by the control you need: plain code, then a ready agent, then a graph. The data and the tests decide the quality.
+# langchain | LangChain, step by step
+## What it is
+LangChain is an open-source Python and JavaScript library for apps with a language model. You take ready parts and connect them. Since version 1.0 it has one clear center: the function create_agent.
+In this lesson, a small fake model stands for the real one. So the examples run without a key, and the output is real.
+## Step 1: a prompt template
+A template is a text with places for variables. Each request has the same form, and only the content changes.
+```py!
+from langchain_core.prompts import ChatPromptTemplate
+
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "You help the billing team. Answer only from this text: {text}"),
+    ("human", "{question}")])
+
+for m in prompt.invoke({"text": "Claims must be sent within 30 days.",
+                        "question": "How long do I have?"}).to_messages():
+    print(m.type, "->", m.content)
+```
+The system message is the rule for the whole conversation. The human message is the question.
+## Step 2: connect the parts
+The sign | means "give the result to the next part". This is LCEL, the LangChain Expression Language.
+```py!
+from langchain_core.language_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.output_parsers import StrOutputParser
+
+model = GenericFakeChatModel(messages=iter([AIMessage("You have 30 days to send a claim.")]))
+chain = prompt | model | StrOutputParser()
+
+print(chain.invoke({"text": "Claims must be sent within 30 days.",
+                    "question": "How long do I have?"}))
+```
+For a real app you replace one line, for example with init_chat_model and the name of your model.
+## Step 3: cut documents for search
+Long documents are cut into parts. Each part must keep its source, or the answer cannot show where it comes from.
+```py!
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+policy = ("Claims must be sent within 30 days. Late claims are refused.\n\n"
+          "Appeals need a letter from the doctor. Send it within 60 days.")
+splitter = RecursiveCharacterTextSplitter(chunk_size=70, chunk_overlap=0)
+
+for d in splitter.create_documents([policy], metadatas=[{"source": "policy.pdf"}]):
+    print(d.metadata["source"], "|", d.page_content)
+```
+The splitter first tries to cut between paragraphs, then between sentences and words. So the parts keep their meaning.
+## Step 4: a tool
+A tool is a normal function with @tool above it. The model reads the name, the text under it and the types.
+```py!
+from langchain.tools import tool
+
+@tool
+def claim_status(claim_id: int) -> str:
+    """Return the status of one claim. Use it only with a claim number."""
+    return {101: "paid", 102: "denied"}.get(claim_id, "Not found. Ask the user for the claim number.")
+
+print("name:", claim_status.name)
+print("inputs:", claim_status.args)
+print("test:", claim_status.invoke({"claim_id": 102}))
+print("test:", claim_status.invoke({"claim_id": 999}))
+```
+Look at the answer for 999. It tells the model what to do next. An empty answer would lead to repeated tries.
+## Step 5: an agent
+@map The loop | Question > Model > Tool > Result > Answer | The model asks, your code acts. This can repeat several times before the answer.
+@n Question || What the user wrote. || Starts the run. || - || Goes to the model with the instruction and the tool list. || If it is unclear, the agent should ask back. || I test with real questions from users.
+@n Model || The language model. || Answers, or asks for a tool with inputs. || It decides which step comes next. || Reads all messages of the run. || It can choose the wrong tool. Better descriptions help. || The model never runs code. It only asks.
+@n Tool || Your function. || Does the real work. || The model does not know your data. || The framework calls it with checked inputs. || It should return a clear error text. || Tools have normal unit tests.
+@n Result || The text that the tool returned. || Is added to the messages. || The model must see it. || Goes back to the model. || A very long result makes each next step expensive. || I return only what the model needs.
+@n Answer || The last message. || Goes to the user. || - || Is saved in the trace. || It can still be wrong, so it is tested. || I show the source next to the answer.
+```py!
+from langchain.agents import create_agent
+
+class FakeModel(GenericFakeChatModel):
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+model = FakeModel(messages=iter([
+    AIMessage("", tool_calls=[{"name": "claim_status", "args": {"claim_id": 102}, "id": "1"}]),
+    AIMessage("Claim 102 was denied.")]))
+
+agent = create_agent(model, tools=[claim_status], system_prompt="You help the billing team.")
+result = agent.invoke({"messages": [{"role": "user", "content": "What happened to claim 102?"}]})
+
+for m in result["messages"]:
+    print(m.type, "->", m.content or [(c["name"], c["args"]) for c in m.tool_calls])
+```
+Four messages: the question, the request, the result, the answer.
+## Step 6: make it safe with middleware
+Middleware is code around the model and the tools. LangChain has many ready ones.
+| Middleware | What it does |
+| HumanInTheLoopMiddleware | Asks a person before a chosen tool runs |
+| ToolCallLimitMiddleware | Stops after a number of tool calls |
+| SummarizationMiddleware | Shortens a long conversation |
+| PIIMiddleware | Finds and hides personal data |
+| ModelFallbackMiddleware | Uses another model when the first one fails |
+## Old and new LangChain
+@cmp What changed with version 1.0 | Before: many chain classes, such as RetrievalQA > initialize_agent > many ways to do one thing | Now: create_agent > middleware for the special cases > old classes in the package langchain-classic || If you see RetrievalQA or initialize_agent in a tutorial, it is old.
+## LangSmith
+LangSmith is a service from the same company. It shows each run: prompts, tool calls, time and cost. You can also save test questions there and compare versions. It costs money above a free limit, and data leaves your system unless you host it yourself. So ask your company first.
+## What you say in an interview
+"LangChain gives me connections to models, tools and document search, and with create_agent I have a working agent quickly. The model only asks for a tool, and my code runs it. I add limits and human approval with middleware. When I need exact control over the steps, I go one level down to LangGraph."
+## Common mistakes
+- A tool description such as "gets data". The model cannot choose well.
+- Too many tools for one agent.
+- No limit for the number of steps.
+- Using LangChain for one single call.
+= LangChain is a box of parts with a ready agent. The model asks, your code acts, and middleware keeps it safe.
+# langgraph | LangGraph, step by step
+## Why a graph?
+A real process is not a straight line. Something fails, and you try again. Someone must approve. The server restarts in the middle. In normal code this becomes a forest of ifs. LangGraph lets you draw the process: boxes for the steps, arrows for the order, and one shared state that is saved.
+## The three words
+- **State:** the data that all steps share, like a paper that goes from desk to desk.
+- **Node:** a function that does one step, like a desk.
+- **Edge:** an arrow to the next step. A conditional edge decides by looking at the state.
+## A first graph
+```py!
+from typing import TypedDict
+from langgraph.graph import END, START, StateGraph
+
+class State(TypedDict):
+    amount: int
+    risk: str
+
+def check(state):
+    return {"risk": "high" if state["amount"] > 500 else "low"}
+
+graph = StateGraph(State)
+graph.add_node("check", check)
+graph.add_edge(START, "check")
+graph.add_edge("check", END)
+app = graph.compile()
+
+print(app.invoke({"amount": 900}))
+print(app.invoke({"amount": 80}))
+```
+The node returned only "risk". LangGraph put it into the state, and "amount" stayed as it was. There is no language model here. A node can be any function.
+## Reducers: replace or add?
+Normally, a new value replaces the old one. For a list you often want to add. The reducer says this.
+```py!
+import operator
+from typing import Annotated
+
+class State(TypedDict):
+    status: str                                 # replaced
+    log: Annotated[list, operator.add]          # added to the end
+
+graph = StateGraph(State)
+graph.add_node("read", lambda s: {"status": "read", "log": ["read the claim"]})
+graph.add_node("decide", lambda s: {"status": "decided", "log": ["decided"]})
+graph.add_edge(START, "read")
+graph.add_edge("read", "decide")
+graph.add_edge("decide", END)
+
+print(graph.compile().invoke({"log": []}))
+```
+## A loop that corrects itself
+The model writes SQL, and sometimes it is wrong. The graph gives it another chance, but not forever. Here a list of two queries stands for the model.
+```py!
+import sqlite3
+
+db = sqlite3.connect(":memory:", check_same_thread=False)
+db.executescript("""CREATE TABLE claims (id INT, status TEXT);
+                    INSERT INTO claims VALUES (1,'paid'), (2,'denied'), (3,'denied');""")
+answers = ["SELECT COUNT(*) FROM claims WHERE state = 'denied'",
+           "SELECT COUNT(*) FROM claims WHERE status = 'denied'"]
+
+class State(TypedDict):
+    sql: str
+    error: str
+    tries: int
+    log: Annotated[list, operator.add]
+
+def write(s):
+    return {"sql": answers[s["tries"]], "tries": s["tries"] + 1, "log": [f"write, try {s['tries'] + 1}"]}
+
+def run(s):
+    try:
+        return {"error": "", "log": [f"result: {db.execute(s['sql']).fetchone()[0]}"]}
+    except sqlite3.Error as e:
+        return {"error": str(e), "log": [f"error: {e}"]}
+
+def next_step(s):
+    return "write" if s["error"] and s["tries"] < 3 else END
+
+graph = StateGraph(State)
+graph.add_node("write", write)
+graph.add_node("run", run)
+graph.add_edge(START, "write")
+graph.add_edge("write", "run")
+graph.add_conditional_edges("run", next_step, ["write", END])
+
+print("\n".join(graph.compile().invoke({"tries": 0, "log": []})["log"]))
+```
+@map The same graph as a drawing | Start > write > run > Error and fewer than 3 tries? > End | After the question, the arrow goes back to write when the answer is yes.
+@n Start || The entry of the graph. || Gives the first state: 0 tries, empty log. || Each run needs clear start values. || Goes to write. || A missing start value gives a KeyError in the first node. || I define the start values in one place.
+@n write || A node. In real use it asks the model. || Writes a query and adds 1 to tries. || The counter protects from an endless loop. || Reads the last error from the state. || The model can repeat the same mistake. Give it the error text. || The error message is the best teacher for the next try.
+@n run || A node with normal code. || Runs the query and writes the result or the error into the state. || The database is the judge. || Only read-only rights. || It catches the error, so the graph can decide. || I do not hide errors. I put them into the state.
+@n Error and fewer than 3 tries? || The conditional edge. || Looks at the state and gives the name of the next node. || Loops need a decision and a limit. || Yes: back to write. No: to the end. || Without the limit, it could run for hours. || A loop always has a counter.
+@n End || The end of the run. || Returns the whole state. || - || Your app reads the result from it. || After 3 errors, the app must say honestly that it did not work. || A clear "I could not answer this" is better than a guess.
+## Save the state, and wait for a person
+A checkpointer saves the state after each step. The thread_id is the name of the case. interrupt stops the graph and asks a question.
+```py!
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command, interrupt
+
+class State(TypedDict):
+    amount: int
+    status: str
+
+def approve(s):
+    answer = interrupt(f"Pay {s['amount']} dollars?")
+    return {"status": "approved" if answer == "yes" else "stopped"}
+
+def pay(s):
+    return {"status": f"paid {s['amount']}"}
+
+graph = StateGraph(State)
+graph.add_node("approve", approve)
+graph.add_node("pay", pay)
+graph.add_edge(START, "approve")
+graph.add_conditional_edges("approve", lambda s: "pay" if s["status"] == "approved" else END, ["pay", END])
+graph.add_edge("pay", END)
+app = graph.compile(checkpointer=InMemorySaver())
+
+case7 = {"configurable": {"thread_id": "claim-7"}}
+case8 = {"configurable": {"thread_id": "claim-8"}}
+print("7:", app.invoke({"amount": 900}, case7)["__interrupt__"][0].value)
+print("8:", app.invoke({"amount": 50}, case8)["__interrupt__"][0].value)
+print("7:", app.invoke(Command(resume="yes"), case7))
+print("8:", app.invoke(Command(resume="no"), case8))
+```
+Two cases wait at the same time, and each one keeps its own state. In real use, the checkpointer is a database such as PostgreSQL.
+! When the graph continues, the node with the interrupt starts again from its first line. Do not send an email or a payment before the interrupt in the same node.
+## Steps at the same time
+If one node has two arrows out, both next nodes run in the same step. When both write to the same field, this field needs a reducer. This is useful for two searches at the same time.
+## LangGraph and data engineering
+You know this idea already. Airflow also has a graph of tasks. But they are for different work.
+@cmp Two kinds of graphs | Airflow: starts by the clock > tasks take minutes or hours > no circles allowed > moves data | LangGraph: starts with a question > steps take seconds > loops are normal > makes decisions with a model || Say this comparison in an interview. It shows that you understand both worlds.
+## What you say in an interview
+"LangGraph is a runtime for processes with a language model. I define a state, nodes and edges, so I control loops and decisions. The checkpointer saves the state after each step. So a run survives a crash and can wait for a person. I use the model only in the nodes that need language, and normal code for the rules."
+## Common mistakes
+- No limit in a loop.
+- The in-memory checkpointer in production.
+- Big documents in the state.
+- An action before the interrupt.
+- A graph for a task that is one straight line.
+= State is the paper, nodes are the desks, edges are the way. Save the paper after each desk, and you can always continue.
+# agentfw | LlamaIndex, CrewAI, Microsoft, OpenAI, Google and others
+## How to read this lesson
+You do not need all of them. Learn the idea of each one, so you can speak about it for 30 seconds. Then learn one of them well. All examples here are short. The two for Pydantic AI and Haystack were run. For the others, the code shows the form, and you should check the current documentation before you use it.
+## LlamaIndex: your documents first
+LlamaIndex loads data from many sources, cuts it, builds an index, and answers questions from it. A query engine answers one question. A chat engine keeps a conversation. Workflows connect several steps.
+@map From file to answer | Files > Reader > Nodes > Index > Query engine | LlamaIndex calls the parts of a document nodes. Do not mix this up with nodes in LangGraph.
+@n Files || PDF, Word, web pages, databases. || Hold the knowledge. || The model does not know them. || The reader opens them. || A scanned page has no text without OCR. || I look at the raw text first, because most errors begin there.
+@n Reader || A connector for one kind of source. || Turns a file into text with metadata. || Each source is different. || Gives documents to the next step. || Tables can lose their form. || I check tables by hand in the first test.
+@n Nodes || Parts of a document with their source. || Are the unit of the search. || A whole document is too long for a prompt. || Each one gets an embedding. || Too small: no context. Too large: not exact. || I test two or three sizes with real questions.
+@n Index || The place where the nodes can be searched. || Finds similar parts quickly. || Reading everything for each question is too slow. || Is often a vector store. || Old documents stay in it if nobody deletes them. || The index needs updates and deletes, like each data pipeline.
+@n Query engine || Search plus answer. || Finds the best nodes and asks the model. || One place for the whole question. || Returns the answer with the nodes that were used. || If the right node is missing, the answer is a guess. || I measure the search before I look at the answer.
+```python
+from llama_index.core import SimpleDirectoryReader, VectorStoreIndex
+
+documents = SimpleDirectoryReader("policies").load_data()
+index = VectorStoreIndex.from_documents(documents)
+print(index.as_query_engine().query("When must a claim be sent?"))
+```
+## Haystack: search pipelines from clear parts
+In Haystack you connect components to a pipeline. Each one has fixed inputs and outputs, so you can test and replace it.
+```py!
+from haystack import Document, Pipeline
+from haystack.components.retrievers.in_memory import InMemoryBM25Retriever
+from haystack.document_stores.in_memory import InMemoryDocumentStore
+
+store = InMemoryDocumentStore()
+store.write_documents([
+    Document(content="Claims must be sent within 30 days.", meta={"page": 4}),
+    Document(content="Appeals need a letter from the doctor.", meta={"page": 9})])
+
+pipeline = Pipeline()
+pipeline.add_component("search", InMemoryBM25Retriever(store, top_k=1))
+best = pipeline.run({"search": {"query": "letter for an appeal"}})["search"]["documents"][0]
+print("page", best.meta["page"], "|", best.content)
+```
+BM25 is a search by words. In a real pipeline you add a search by meaning, a reranker, a prompt and a model.
+## CrewAI: a team with roles
+You describe agents with a role and a goal, and give them tasks. Together they are a crew. The tasks run one after the other, or a manager gives them out. Flows are the part for exact control: fixed steps with their own state, and a crew can be one of the steps.
+```python
+from crewai import Agent, Crew, Task
+
+analyst = Agent(role="Claims analyst", goal="Find the reasons for denied claims",
+                backstory="You know the billing process of a hospital.")
+task = Task(description="Group these denials by reason: {denials}",
+            expected_output="A table with reason and count", agent=analyst)
+print(Crew(agents=[analyst], tasks=[task]).kickoff(inputs={"denials": "..."}))
+```
+It is quick for a prototype. Watch the cost, because the agents write a lot of text to each other.
+## Microsoft Agent Framework
+Microsoft had two projects. Semantic Kernel was for companies, and AutoGen was for research with several agents. Now both ideas are in Microsoft Agent Framework, for Python and .NET. The old projects still get fixes, but new features go to the new one.
+In an interview: "For a new project I would not start with AutoGen. I would take its successor."
+## OpenAI Agents SDK
+A small library with few ideas: agents, tools, handoffs, guardrails, sessions and tracing. A handoff means that one agent gives the conversation to another.
+```python
+from agents import Agent, Runner
+
+billing = Agent(name="Billing", instructions="Answer questions about bills.")
+front = Agent(name="Front desk", instructions="Send billing questions to Billing.", handoffs=[billing])
+print(Runner.run_sync(front, "Why is my bill so high?").final_output)
+```
+## Claude Agent SDK
+This is the engine of Claude Code as a library. The agent can read files, change them and run commands, with rules about what is allowed. It fits tasks on a computer, such as working with code or many files. For a simple chat, a normal model call is enough.
+## Google ADK
+ADK means Agent Development Kit. Version 2 has two main ideas: an Agent with instructions and tools, and a Workflow, which is a graph with steps, branches, loops and stops for a person. It works well with Gemini and Google Cloud, but other models are possible.
+## Pydantic AI: typed answers
+You define a class, and the answer must fit it. If a field is missing or has the wrong type, the framework asks the model again. For a data engineer this is very natural.
+```py!
+import os
+os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
+from pydantic import BaseModel
+from pydantic_ai import Agent
+from pydantic_ai.models.test import TestModel
+
+class Denial(BaseModel):
+    claim_id: int
+    reason: str
+    urgent: bool
+
+model = TestModel(custom_output_args={"claim_id": 102, "reason": "missing form", "urgent": True})
+result = Agent(model, output_type=Denial).run_sync("Claim 102 was denied. A form is missing. Please hurry.")
+print(result.output)
+```
+TestModel stands for a real model, so the example runs without a key.
+## DSPy: prompts from data
+With DSPy you do not polish the prompt by hand. You describe the input and the output, give examples and a score, and an optimizer searches for a better prompt. It needs good examples. Without them it cannot help.
+## Side by side
+| Question | LangGraph | CrewAI | OpenAI Agents SDK | Pydantic AI |
+| Main idea | Graph with state | Team with roles | Agents and handoffs | Typed agents |
+| Control of the order | Very high | Medium, high with Flows | Medium | Medium, high in your code |
+| First version | Slower | Fast | Fast | Fast |
+| Waits for a person | Built in | Built in | Built in | Built in |
+## Low-code tools
+n8n and Dify let you build flows with the mouse. They are good for simple office work and first ideas. For tests, versions and complicated rules, code is easier to control.
+## What you say in an interview
+"The frameworks have the same base: a model, tools, a loop, state and tracing. I know one well, and I can read the others. I look at the language of the team, the cloud, the need for saved state, and how easy it is to test. Then I build the same small task in two of them and compare."
+## Common mistakes
+- Learning ten frameworks a little and none of them well.
+- Choosing by popularity.
+- Several agents because it looks modern.
+- Forgetting that each agent message costs money.
+= All frameworks share one idea: a model, tools, a loop and state. Know one well, and say in one sentence what the others are for.

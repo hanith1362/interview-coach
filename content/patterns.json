@@ -17,7 +17,7 @@
   "sas": "\\bSAS\\b",
   "research": "clinical (trial|research|stud|data manage|development)|\\bGCP\\b(?=.{0,80}clinic)|\\bEDC\\b|protocol deviation",
   "rwe": "real.?world (data|evidence)|\\bHEOR\\b|outcomes research|epidemiolog|health economic",
-  "lc": "langchain|langgraph|llamaindex|text.to.sql|natural language (to sql|quer)",
+  "lc": "text.to.sql|natural language (to sql|quer)|nl2sql",
   "snowflake": "snowflake",
   "dbt": "\\bdbt\\b",
   "aws": "\\bAWS\\b|amazon web|sagemaker|bedrock",
@@ -37,7 +37,8 @@
   "stats": "statistic|regression|hypothesis|experiment|A/B|forecast|time series|probabilit",
   "clinicalr": "\\bSAS\\b|\\bR\\b(?=[,/ )]+(?:python|SAS|or|and|SQL|Studio))|(?:python|SAS|SQL)[,/ ]+(?:and |or )?R\\b",
   "sdtm": "SDTM|ADaM|CDISC",
-  "analyst": "insights?\\b|ad.?hoc|report(s|ing)|trends"
+  "analyst": "insights?\\b|ad.?hoc|report(s|ing)|trends",
+  "frameworks": "lang\\s?chain|lang\\s?graph|llama\\s?index|crew\\s?ai|autogen|semantic kernel|agent framework|agents? sdk|pydantic.?ai|haystack|dspy|agentic framework|(ai|llm) frameworks?"
  },
  "domains": {
   "Healthcare": "hospital|patients?\\b|health ?care|health system|medicaid|medicare|clinic\\b",

@@ -105,3 +105,27 @@ Safety table: subjects with adverse events by treatment
 TRTA       n    N  pct
 Drug      48  100  48 (48.0%)
 Placebo   31  100  31 (31.0%)
+===
+A prompt, a model and a parser in one line
+You have 30 days to send a claim.
+===
+An agent with one tool
+human  What happened to claim 102?
+ai     [('claim_status', {'claim_id': 102})]
+tool   denied
+ai     Claim 102 was denied.
+===
+A graph that corrects its own SQL
+write, try 1
+error: no such column: state
+write, try 2
+result: 2
+===
+Stop and ask a person
+question: Pay 900 dollars?
+waiting at: ('approve',)
+after yes: {'amount': 900, 'status': 'paid'}
+===
+Typed output with Pydantic AI
+claim_id=102 reason='missing form' urgent=True
+103

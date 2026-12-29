@@ -1,0 +1,330 @@
+# frameworks|LLM Frameworks: LangChain, LangGraph and more|AI and machine learning
+what: An LLM framework is a library with ready parts for applications that use a language model: prompts, model connections, document search, tools, agents, memory and saved state. LangChain and LangGraph are the names you hear most. Others are LlamaIndex, CrewAI, Microsoft Agent Framework, OpenAI Agents SDK, Google ADK and Pydantic AI.
+why: Every AI application needs the same parts. A framework saves work, makes it easier to change the model, and gives standard answers for retries, memory, approval by people and tracing.
+how: Your code describes the parts. The framework sends messages to the model. The model answers with text or asks for a tool. The framework runs the tool, adds the result to the messages, and asks the model again until there is an answer or a limit is reached.
+core: Model connection|Prompt template|Tool|Retriever|Agent loop|State|Checkpoint|Middleware and guardrails|Tracing
+terms: LLM framework = a library with ready parts for apps that use a language model|LangChain = a library with parts for LLM apps and a quick way to build an agent|LangGraph = a library that runs an agent as a graph with saved state|LangSmith = a service to trace, test and watch LLM apps|LlamaIndex = a framework that is strong at loading and searching documents|CrewAI = a framework for a team of agents with roles|Agent loop = the model chooses a tool, your code runs it, the model reads the result, and it repeats|Checkpointer = the part that saves the state after each step|Thread = one conversation or one case with its own saved state|Interrupt = a planned stop where a person must answer|Middleware = code that runs before or after a model or tool call|Reducer = the rule that says how a new value is added to the state|Handoff = one agent gives the conversation to another agent|Supervisor = an agent that gives work to other agents
+pros: Quick start|Many ready connections|The model can be changed|Saved state and approval are already solved|Tracing shows each step
+cons: Changes often|Extra layers can hide the real prompt|More packages to keep safe and current|Too much for one simple call
+uses: Document assistants, support agents, data assistants, approval flows, research helpers.
+flow: Question > Framework: prompt and messages > Model: answer or tool request > Tool: your function, search or API > State: saved after each step > Answer: with sources and a trace
+## C What a framework gives you|B|High
+s: Ready parts, so you do not write the same code in each project.
+t: The usual parts are a model connection, prompt templates, tools, document search, an agent loop, memory and tracing. You can replace each part. The model itself is not in the framework. You still need a provider or a local model.
+e: You change from a cloud model to a local one. The prompt, the tools and the tests stay. Only the model object changes, and then you run the tests again.
+w: At the beginning of each question about frameworks.
+m: Thinking that the framework makes the answers correct. Data, prompt and tests do that.
+## C LangChain: the building blocks|B|High
+s: Prompt, model, tool, retriever and output format can be connected.
+t: A simple line is written with the sign |, for example prompt | model | parser. This short way is called LCEL. For agents, LangChain has create_agent: you give a model, a list of tools and an instruction. Since version 1.0 it runs on LangGraph inside. Older chains such as RetrievalQA moved to the package langchain-classic.
+e: create_agent(model, tools=[claim_status], system_prompt="You help the billing team.") is already an agent that can look up a claim.
+w: For a quick start and for apps with several connections.
+m: Learning from an old tutorial. Code from before version 1.0 often does not run any more.
+## C LangGraph: nodes, edges and state|I|High
+s: You draw the work as boxes (nodes) and arrows (edges), and all boxes share one state.
+t: The state is a small dictionary with fixed fields. Each node reads it and returns only what it changes. A normal edge always goes to the same node. A conditional edge looks at the state and decides. So loops and branches are possible. A reducer says how a value is added, for example "append to the list".
+e: Write SQL, run SQL. If the database gives an error and there were fewer than 3 tries, go back to "write". If not, stop.
+w: When you must control the order of the steps.
+m: A loop without a limit. It can run for a long time and cost a lot.
+## C Saved state: checkpointer and thread|I|High
+s: LangGraph can save the state after each step, so the work can continue later.
+t: The checkpointer writes the state to memory or to a database such as PostgreSQL. The thread_id says which case it belongs to. After a crash, the graph continues from the last saved step. The same state is also the memory of a conversation. For tests, InMemorySaver is enough. It loses everything when the program ends.
+e: A claim check has 6 steps, and the server restarts after step 4. With a database checkpointer, the run continues at step 5.
+w: For long work, chats with memory and approval by people.
+m: Using the in-memory version in production.
+## C A person approves: interrupt|I|High
+s: The graph stops, shows a question to a person, and goes on with the answer.
+t: A node calls interrupt("Pay 900 dollars?"). The state is saved, and the program can end. Hours later you call the graph again with Command(resume="yes") and the same thread_id. Important: the node starts again from its first line, so everything before the interrupt must be safe to repeat.
+e: The agent prepares a refund. Finance presses "yes" the next morning, and only then the payment is sent.
+w: Before payments, deletions, emails and medical decisions.
+m: Sending the email in the same node before the interrupt. It is sent twice.
+## C Middleware and guardrails|I|Medium
+s: Small pieces of code around the model and tool calls that check, change or stop them.
+t: LangChain has ready middleware, for example to ask a person before a tool runs, to shorten a long conversation, to hide personal data, to limit the number of calls, and to use a second model when the first fails. Other frameworks call similar things guardrails, hooks or filters.
+e: ToolCallLimitMiddleware stops an agent that calls the same search again and again.
+w: When you explain how you make an agent safe.
+m: Putting safety only into the prompt. A prompt is a wish. Code is a rule.
+## C Retrieval with frameworks|I|High
+s: Loader, splitter, embedding, vector store and retriever are the five parts of document search.
+t: The loader reads files. The splitter cuts them into parts and keeps the source. The embedding model turns each part into numbers. The vector store finds similar parts. The retriever gives them to the prompt. LangChain, LlamaIndex and Haystack all have these parts. LlamaIndex goes deepest here.
+e: A policy with 40 pages becomes 160 parts. Each part keeps the file name and the page, so the answer can show the source.
+w: For each question about RAG.
+m: Losing the page number when cutting the text. Then the answer cannot show where it comes from.
+## C The other frameworks in one minute|I|High
+s: Each one has one strong side.
+t: LlamaIndex: documents and search. Haystack: search pipelines with clear parts. CrewAI: a team of agents with roles, plus Flows for control. Microsoft Agent Framework: Python and .NET, the successor of AutoGen and Semantic Kernel. OpenAI Agents SDK: small, with handoffs, guardrails and tracing. Claude Agent SDK: an agent that works with files and commands. Google ADK: agents and graph workflows, close to Google Cloud. Pydantic AI: typed and checked output. DSPy: improves prompts with data.
+e: A .NET team in an insurance company looks first at Microsoft Agent Framework. A team that searches 100,000 contracts looks first at LlamaIndex or Haystack.
+w: When they ask "Which frameworks do you know?"
+m: Saying you know all of them well. Name one that you know, and say what the others are for.
+## C MCP: one plug for all tools|A|Medium
+s: MCP (Model Context Protocol) is an open standard to connect tools and data to AI apps.
+t: Without it, each framework needs its own code for each system. With MCP, a system has one server, and many AI apps can use it. It does not replace a framework. The framework runs the agent, and MCP brings the tools. A server from outside is foreign code, so check it and give it few rights.
+e: One MCP server for the claims database works with an agent in LangGraph and with a desktop assistant.
+w: When they ask how agents get their tools.
+m: Connecting unknown servers with full rights.
+## C Several agents|A|Medium
+s: Split the work only when one agent becomes confused by too many tools or topics.
+t: Patterns: a supervisor gives work to special agents, a handoff gives the whole conversation to another agent, or several agents work at the same time and one step joins the results. More agents mean more calls, more cost and more places for errors.
+e: One agent with 25 tools often chooses the wrong one. Three agents with 6 to 9 tools and a supervisor choose better. Measure it with your own test set.
+w: In design questions for senior roles.
+m: Starting with five agents. Start with one, and split when the tests show a reason.
+## C Tracing and tests|A|High
+s: A trace shows each prompt, tool call, result, time and cost of one run.
+t: LangSmith does this for LangChain and LangGraph, and it also works with other code. Langfuse and Arize Phoenix are open alternatives. OpenTelemetry is a general standard. A trace answers "what happened?" A test set answers "is it good?" You need both.
+e: Users say the agent is slow. The trace shows 9 calls of the same search tool. A better tool description reduces it to 2.
+w: When they ask how you debug an agent.
+m: Sending patient data to an outside tracing service without a contract and without hiding names.
+## Q B|What is an LLM framework, and do you always need one?
+s: It is a library with ready parts for LLM apps. For one simple call you do not need it.
+b: The model only takes text and gives text. Everything around it is your work: prompts, search, tools, memory, errors. A framework brings these parts. But it also adds rules and packages that you must learn and update.
+t: Think of a scale: provider library, small agent SDK, LangChain, LangGraph. Go to the next step only when the last one is not enough.
+e: A nightly job that sorts 500 comments into 5 groups needs one call for each comment. Plain Python is enough. An assistant with search, 6 tools and approval is easier with a framework.
+v: An LLM framework is a library with ready parts for applications that use a language model, like prompts, tools, document search, memory and an agent loop. I don't always need one. If my app makes one simple call, I'd use the provider's own library, because it's easier to read and debug. If it has several steps, tools, saved state or human approval, I'd use a framework, because those problems are already solved there. In both cases I'd keep the business rules in my own functions, so I can change the framework later. And I'd build a small test set first, because no framework tells me if the answers are right.
+f: What is the biggest risk? You depend on fast changes. Fix the versions and test each update.
+m: Saying "always LangChain" without a reason.
+i: Show that you choose by need and not by fashion.
+g1: When would you add a framework later? || When I write my own code for retries, saved state or tool loops a second time.
+g2: How do you keep the freedom to change it? || Tools and business rules are normal Python functions with tests. The framework only calls them.
+## Q B|What is the difference between LangChain and LangGraph?
+s: LangChain gives you parts and a ready agent. LangGraph lets you control each step and saves the state.
+b: Both come from the same company, and they work together. The ready agent of LangChain runs on LangGraph inside. So the question is not "which one is better" but "how much control do I need".
+t: LangChain: create_agent, tools, middleware, connections to models and databases. LangGraph: StateGraph with nodes, edges, checkpointer and interrupt.
+e: A helper that answers questions with 3 tools: LangChain. A claim process with fixed steps, a retry and approval by finance: LangGraph.
+v: LangChain is the higher level. It gives me connections to models, tools and document search, and a function called create_agent that builds a working agent in a few lines. LangGraph is the lower level. I define nodes, edges and a shared state, so I decide the exact order, the loops and the stops. It can save the state after each step, so a run can continue after a crash or wait for a person. They're not competitors, because LangChain's agent runs on LangGraph. I'd start with LangChain when the model can decide the steps, and use LangGraph when the business needs fixed steps, retries or approval.
+f: Can you use LangGraph without LangChain? Yes. A node is a normal Python function, and it can call any library.
+m: Saying LangGraph replaced LangChain.
+i: One sentence for each, then the sentence "it runs on LangGraph inside".
+g1: What happened to the old chains? || They moved to the package langchain-classic. New agents use create_agent.
+g2: What is Deep Agents? || A ready agent from the same team, built on LangGraph, with planning, helper agents and files. It is for long tasks.
+## Q I|How does an agent in LangChain work, step by step?
+s: The model gets the messages and the tool descriptions, asks for a tool, your code runs it, and this repeats until there is an answer.
+b: The model cannot run anything. It only writes a request such as "call claim_status with 102". The framework reads this request, runs your function, and adds the result to the messages. Then the model reads everything again.
+t: The name, the text under the function and the types of a tool become its description. So a good description is part of the program. Set a limit for the number of steps.
+e: "What happened to claim 102?" The model asks for claim_status(102). The function returns "denied". The model writes: "Claim 102 was denied."
+v: The agent is a loop. First the framework sends the user's question, the instruction and the descriptions of my tools to the model. The model either answers or asks for a tool with some inputs. The model doesn't run anything itself. My code runs the function and adds the result to the messages. Then the model reads it all again and decides on the next step. This continues until it gives a final answer or reaches a limit. So three things decide the quality: clear tool descriptions, few tools, and good error messages from the tools. For safety, I'd add a step limit and ask a person before anything that writes or pays.
+f: How does the model know which tool to use? From the name, the description and the input types.
+m: Saying the model runs the code.
+i: Draw the loop: model, tool, result, model.
+ex: frameworks-x-an-agent-with-one-tool
+g1: What if the tool fails? || The tool returns a short, clear error, so the model can correct the input. After a few tries, stop.
+g2: How do you test an agent without paying? || With a fake model that gives fixed answers. Then I test my tools and the flow, and test the real model separately.
+## Q I|Explain state, nodes, edges and reducers in LangGraph.
+s: State is the shared data, nodes do the work, edges choose the next node, and reducers say how new values are added.
+b: Imagine a paper that goes from desk to desk. The paper is the state. Each desk is a node and writes something on it. The arrows between the desks are the edges.
+t: Without a reducer, a new value replaces the old one. With operator.add on a list, it is added at the end. This is important when two nodes run at the same time and write to the same field.
+e: State: question, sql, error, tries, log. The node "write" returns only sql and tries. The others stay as they are.
+v: In LangGraph, the state is a typed dictionary that all steps share. A node is a normal function: it reads the state, does one job, and returns only the fields it changed. Edges connect the nodes. A normal edge always goes to the same next node, and a conditional edge calls a small function that looks at the state and decides. That's how I build loops and branches. A reducer defines how a new value is combined with the old one. By default it replaces it, but for a message list I want to append. I keep the state small, and I always put a counter in it, so a loop can't run forever.
+f: What happens when two parallel nodes write the same field without a reducer? LangGraph gives an error, because it does not know which value is right.
+m: Putting whole documents into the state. Save them elsewhere, and keep only the id.
+i: Give one small example with a counter.
+ex: frameworks-x-a-graph-that-corrects-its-own-sql
+g1: How do you show the graph to others? || LangGraph can print it as a Mermaid diagram from the code.
+g2: How do nodes run in parallel? || If one node has edges to two nodes, both run in the same step, and the next node waits for both.
+## Q I|How do you add human approval to an agent?
+s: Stop the graph with an interrupt, save the state, and continue with the person's answer.
+b: Some actions cannot be undone: a payment, a deleted record, an email to a customer. The agent may prepare them, but a person decides. The program should not wait in memory for hours, so the state must be saved.
+t: You need a checkpointer, a thread_id and interrupt(). The answer comes back with Command(resume=...). In LangChain, HumanInTheLoopMiddleware does this for chosen tools.
+e: The agent wants to pay 900 dollars. The graph stops and shows the amount and the reason. The next day finance says yes, and the graph continues.
+v: I'd split the tools into two groups: the ones that only read, and the ones that change something. Reading tools run directly. Before a changing tool, the graph stops with an interrupt and shows the person what will happen, for example the amount and the reason. The state is saved in a database under a thread ID, so the process can wait for a day and even survive a restart. When the person answers, I resume the same thread with yes, no or a corrected value. One detail is important: the node starts again from the top when it resumes, so I put nothing before the interrupt that must not happen twice. And I save who approved it.
+f: What if nobody answers? Set a time limit, remind the person, and close the case without the action.
+m: Trusting a sentence in the prompt such as "always ask first".
+i: Name three words: checkpointer, thread, interrupt.
+ex: frameworks-x-stop-and-ask-a-person
+g1: Where is the state saved? || In a checkpointer. In memory for tests, and in a database such as PostgreSQL for real use.
+g2: Can the person change the action? || Yes. The resume value can hold corrected data, for example a smaller amount.
+## Q I|LangChain or LlamaIndex: which one would you choose for RAG?
+s: LlamaIndex when documents and search are the main work, LangChain when search is only one of several tools.
+b: Both can build a RAG system. The difference is the center. LlamaIndex begins with data: loading, cutting, indexing and searching. LangChain begins with the application: models, tools and agents.
+t: You can also use both: LlamaIndex as the search tool inside a LangGraph agent. Test the search quality with your own questions. The splitting and the reranking matter more than the name of the library.
+e: 50,000 contracts with tables: LlamaIndex or Haystack. A support agent that searches a small help center and also opens tickets: LangChain.
+v: Both can do it, so I'd look at where the difficulty is. If the hard part is the documents, for example many file types, tables, and different kinds of search, I'd choose LlamaIndex, because it's built around loading, indexing and querying data. If search is only one tool next to others, like opening a ticket or reading a database, I'd choose LangChain, and LangGraph if I need fixed steps. It's also possible to combine them. But I'd say honestly that the library isn't what decides the quality. Good text extraction, the size of the parts, hybrid search and reranking matter more. So I'd build a small test set and measure if the right page is found.
+f: What would you measure? The share of questions where the right page is in the first 5 results.
+m: Choosing by the number of GitHub stars.
+i: Say "where is the hard part?" and then decide.
+g1: Is Haystack an option too? || Yes. It builds search pipelines from clear parts and is often used for document search.
+g2: What if the documents are few? || Put the text directly into the prompt. No vector store is needed.
+## Q I|Which other agent frameworks do you know, and when would you use them?
+s: Name three or four, each with its strong side, and say which one you really used.
+b: This question tests if you follow the field and if you are honest. Nobody knows all of them well. A short map with reasons is better than a long list.
+t: CrewAI: roles and tasks. Microsoft Agent Framework: Python and .NET, successor of AutoGen and Semantic Kernel. OpenAI Agents SDK: small, with handoffs. Google ADK: graph workflows and Google Cloud. Pydantic AI: typed output. Claude Agent SDK: work with files and commands.
+e: A team with C# and Azure takes Microsoft Agent Framework. A Python team that needs safe, typed results takes Pydantic AI.
+v: I group them by their strong side. For control and saved state, there's LangGraph. For documents, LlamaIndex and Haystack. For a team of agents with roles, CrewAI. For companies that use .NET and Azure, Microsoft Agent Framework, which is the successor of AutoGen and Semantic Kernel. Then the model companies have their own SDKs, like the OpenAI Agents SDK, the Claude Agent SDK and Google's ADK. And Pydantic AI is good when I need typed and checked output. I'd choose by the language of the team, the cloud, the need for saved state, and how easy it is to test. The one I've used most is ___, and the ideas are similar in all of them.
+f: What do they have in common? A model, tools, a loop, state and tracing.
+m: Claiming experience with all of them. Fill the gap with the truth (CONFIRM).
+i: Practice the short map until it takes 40 seconds.
+g1: Would you start a new project with AutoGen? || No. Microsoft keeps AutoGen and Semantic Kernel working, but new features go to Microsoft Agent Framework.
+g2: What is a handoff? || One agent gives the whole conversation to another one, for example from general support to billing.
+## Q A|Your agent runs in a loop and costs too much. What do you do?
+s: Look at the trace, find why it repeats, fix the tool or the instruction, and add hard limits.
+b: An agent repeats when it does not get what it needs. Often the tool returns an empty list or an unclear error, so the model tries again with almost the same input.
+t: Look for: the same tool with the same input, very long messages, a too strong model for easy steps, and no stop rule.
+e: The search tool returns "[]" for an unknown name. The model tries 12 spellings. After the change, the tool says: "No customer found. Ask the user for the customer number." Now it stops after one try.
+v: First I'd stop the damage with hard limits: a maximum number of steps, a maximum number of tool calls, and a budget for each request. Then I'd open the trace of an expensive run and look at which step repeats. Usually the tool gives an empty or unclear result, so the model tries again. I'd change the tool so it returns a clear message about what to do next. I'd also check if two tools have similar descriptions, and if old messages make each call longer. For easy steps, a smaller model is enough, and if the order is always the same, I'd replace the agent with a fixed graph. Then I'd run the test set again to see that quality didn't fall.
+f: How do you notice it early? An alert on cost and number of steps for each request.
+m: Only raising the budget.
+i: Limits first, then the cause.
+g1: How do you make long conversations cheaper? || Shorten old messages to a summary, remove old tool results, and use prompt caching if the provider has it.
+g2: When is a fixed flow better than an agent? || When the steps are always the same. It is cheaper, faster and easier to test.
+## Q A|How do you bring a LangGraph agent to production?
+s: Fixed versions, saved state in a database, limits, tests, tracing, access rights and a slow start.
+b: A demo runs on a laptop with one user. In production there are many users, crashes, private data and changing models. Most of the work is normal engineering around the graph.
+t: API around the graph, PostgreSQL checkpointer, a thread for each conversation, a check that the thread belongs to the user, timeouts and retries for each node, secrets in a vault, a test set in CI.
+e: Week 1: only the team uses it. Week 2: 5% of the users, and staff approve each action. After each step the team looks at errors, cost and corrected answers.
+v: I'd put the graph behind an API and treat it like any other service. The state goes into a database such as PostgreSQL, not into memory, and I check that a user can only open their own threads. Each outside call gets a timeout and a few retries, and actions that change data are safe to repeat. I fix the versions of the framework and the model, and a test set runs before each release. In production I trace each run and watch quality, cost and time. Private data is hidden before it goes to a tracing service. Then I start with a small group, and with human approval for risky actions, and give it more freedom only when the numbers are good.
+f: What do you do when the state format changes? Old threads must still open, so add new fields with a default value.
+m: Speaking only about the model and forgetting state, rights and tests.
+i: Use an order: state, safety, tests, tracing, slow start.
+g1: How do you roll back? || Code, prompt and model name have one version together, so I can go back to the last good set.
+g2: What about running threads during a deployment? || Finish them with the old version, or be sure that the new version can read the old state.
+## X B|A prompt, a model and a parser in one line
+p: Connect a prompt template with a model, and get plain text back. A fake model gives a fixed answer, so you can run it without a key.
+```python
+from langchain_core.language_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+
+model = GenericFakeChatModel(messages=iter([
+    AIMessage("You have 30 days to send a claim.")]))
+
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "Answer only from this text: {text}"),
+    ("human", "{question}")])
+
+chain = prompt | model | StrOutputParser()
+
+print(chain.invoke({
+    "text": "Claims must be sent within 30 days.",
+    "question": "How long do I have?"}))
+```
+t: The sign | sends the output of one part to the next. For real use, replace the fake model with a real one. The rest stays the same.
+o: If your app needs only this, the provider's own library is enough.
+## X I|An agent with one tool
+p: Build an agent that can look up a claim. Print each message, so you see the loop.
+```python
+from langchain.agents import create_agent
+from langchain.tools import tool
+from langchain_core.language_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
+
+@tool
+def claim_status(claim_id: int) -> str:
+    """Return the status of one claim."""
+    return {101: "paid", 102: "denied"}.get(claim_id, "not found")
+
+class FakeModel(GenericFakeChatModel):          # stands for a real model
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+model = FakeModel(messages=iter([
+    AIMessage("", tool_calls=[{"name": "claim_status", "args": {"claim_id": 102}, "id": "1"}]),
+    AIMessage("Claim 102 was denied.")]))
+
+agent = create_agent(model, tools=[claim_status],
+                     system_prompt="You help the billing team.")
+result = agent.invoke({"messages": [{"role": "user", "content": "What happened to claim 102?"}]})
+
+for m in result["messages"]:
+    calls = [(c["name"], c["args"]) for c in getattr(m, "tool_calls", [])]
+    print(f"{m.type:6}", m.content or calls)
+```
+t: Four messages: the question, the request for a tool, the result of the tool, and the answer. The text under the function name is the description that the model reads.
+o: The model only asks. Your code runs the function. Say this sentence in the interview.
+## X I|A graph that corrects its own SQL
+p: Write a query, run it, and go back when there is an error. Stop after 3 tries.
+```python
+import operator, sqlite3
+from typing import Annotated, TypedDict
+from langgraph.graph import END, START, StateGraph
+
+db = sqlite3.connect(":memory:", check_same_thread=False)
+db.executescript("""CREATE TABLE claims (id INT, status TEXT);
+                    INSERT INTO claims VALUES (1,'paid'), (2,'denied'), (3,'denied');""")
+
+class State(TypedDict):
+    sql: str
+    error: str
+    tries: int
+    log: Annotated[list, operator.add]          # add to the list, do not replace it
+
+answers = ["SELECT COUNT(*) FROM claims WHERE state = 'denied'",      # wrong column
+           "SELECT COUNT(*) FROM claims WHERE status = 'denied'"]     # corrected
+
+def write(s):                                   # a real app asks the model here
+    return {"sql": answers[s["tries"]], "tries": s["tries"] + 1, "log": [f"write, try {s['tries'] + 1}"]}
+
+def run(s):
+    try:
+        n = db.execute(s["sql"]).fetchone()[0]
+        return {"error": "", "log": [f"result: {n}"]}
+    except sqlite3.Error as e:
+        return {"error": str(e), "log": [f"error: {e}"]}
+
+def next_step(s):
+    return "write" if s["error"] and s["tries"] < 3 else END
+
+graph = StateGraph(State)
+graph.add_node("write", write)
+graph.add_node("run", run)
+graph.add_edge(START, "write")
+graph.add_edge("write", "run")
+graph.add_conditional_edges("run", next_step, ["write", END])
+app = graph.compile()
+
+for line in app.invoke({"tries": 0, "log": []})["log"]:
+    print(line)
+```
+t: The function next_step is the decision. It looks at the state and returns the name of the next node. The counter "tries" protects you from an endless loop.
+o: In a real app, the error text goes back to the model, so it can correct the query.
+## X I|Stop and ask a person
+p: Before a payment, the graph must stop. It continues only with the answer of a person.
+```python
+from typing import TypedDict
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+class State(TypedDict):
+    amount: int
+    status: str
+
+def approve(s):
+    answer = interrupt(f"Pay {s['amount']} dollars?")      # the run stops here
+    return {"status": "paid" if answer == "yes" else "stopped"}
+
+graph = StateGraph(State)
+graph.add_node("approve", approve)
+graph.add_edge(START, "approve")
+graph.add_edge("approve", END)
+app = graph.compile(checkpointer=InMemorySaver())          # a database in real use
+
+case = {"configurable": {"thread_id": "claim-7"}}
+first = app.invoke({"amount": 900}, case)
+print("question:", first["__interrupt__"][0].value)
+print("waiting at:", app.get_state(case).next)
+
+print("after yes:", app.invoke(Command(resume="yes"), case))
+```
+t: The first call ends with a question, and the state is saved under claim-7. The second call uses the same thread_id and continues.
+o: Hours can be between the two calls. With a database checkpointer, even a restart is no problem.
+## X I|Typed output with Pydantic AI
+p: You need fields, not free text. Define a class, and the framework checks the answer. TestModel stands for a real model.
+```python
+from pydantic import BaseModel
+from pydantic_ai import Agent
+from pydantic_ai.models.test import TestModel
+
+class Denial(BaseModel):
+    claim_id: int
+    reason: str
+    urgent: bool
+
+model = TestModel(custom_output_args={"claim_id": 102, "reason": "missing form", "urgent": True})
+agent = Agent(model, output_type=Denial)
+
+result = agent.run_sync("Claim 102 was denied because a form is missing. Please hurry.").output
+print(result)
+print(result.claim_id + 1)          # a real number, not text
+```
+t: If a real model returns a text where a number is needed, the framework sends the error back and asks again. LangChain and other frameworks can do this too, for example with response_format.
+o: Typed output is the safest bridge between a model and the rest of your pipeline.

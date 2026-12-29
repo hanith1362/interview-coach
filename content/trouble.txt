@@ -340,3 +340,15 @@ f: Send only relevant tables || Shorter prompts and better SQL.
 f: Cache schema descriptions || They change rarely.
 f: Store answers to common questions || No model call.
 f: Run the query on summary tables || Users wait less.
+# frameworks
+r: ImportError after an update || The code is from an older version, or a part moved to another package || Read the migration guide, use langchain-classic for old chains, and fix the versions.
+r: The agent never stops || No limit, or a tool that returns an empty answer || Set a limit for steps and tool calls, and return clear messages.
+r: The graph starts from the beginning after a restart || The state was only in memory, or the thread_id is new each time || Use a database checkpointer and a fixed thread_id for each case.
+r: An action runs twice after approval || Code before the interrupt runs again || Move the action into a node after the approval, and make it safe to repeat.
+r: Two parallel nodes give an update error || Both write the same field without a reducer || Add a reducer such as operator.add, or use two fields.
+r: The model chooses the wrong tool || Similar names or weak descriptions || Fewer tools, clear names, and one sentence about when to use each.
+f: Shorten old messages || Long conversations make each call slower and more expensive.
+f: Use a small model for easy steps || Sorting and choosing rarely need the largest model.
+f: Run independent steps at the same time || Two searches in parallel need the time of the slower one.
+f: Replace an agent with a fixed graph || If the steps are always the same, you save the calls that only decide.
+f: Send only the needed tools || Each tool description costs tokens in every call.

@@ -96,3 +96,10 @@ look: 1. Print the parts that were found. 2. Look at their dates. 3. Check how o
 fix: Mark old versions as not valid and filter by the valid date.
 prev: Each document has an owner, a version and a valid date. A test question for each important rule runs after every update.
 say: I always look first at what the search found. The model was right about the text that it got, but the text was old. So the fix was in the data and not in the prompt. Now only the valid version is searched, and the date is shown with each answer.
+# frameworks | The agent called the same tool 60 times
+sym: The bill for one night is ten times higher. A few requests need several minutes.
+cause: The search tool returned an empty list without a reason. The model tried again and again with small changes, and there was no limit.
+look: 1. Sort the traces by cost. 2. Open the most expensive run. 3. Look for the same tool with almost the same input. 4. Look at what the tool returned.
+fix: Set a limit for tool calls and a budget for each request. The tool now returns: "Nothing found. Ask the user for the customer number."
+prev: Alert on the number of steps and the cost of each request. Add a test with an unknown customer.
+say: The model repeated the call because the tool gave no useful answer. I set a hard limit first. Then I changed the tool message, so the model knows what to do next. Now a test checks that an unknown customer leads to a question and not to a loop.

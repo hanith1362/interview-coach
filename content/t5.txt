@@ -870,8 +870,8 @@ g1: What is a QALY? || One year in full health. A year at half quality counts as
 g2: Who decides if the price is fine? || The payer or an agency with its own limit. The analyst shows the number and how sure it is.
 ex: rwe-x-calculate-an-icer
 
-# lc|LangChain and Natural Language to SQL|AI and machine learning
-what: LangChain is an open library with building blocks for LLM apps, and LangGraph controls longer flows. Natural language to SQL is a common use: people ask in normal words, and the system writes and runs a query.
+# lc|Natural Language to SQL|AI and machine learning
+what: Natural language to SQL means that people ask in normal words, and the system writes and runs a query. LangChain is an open library with building blocks for this, and LangGraph controls longer flows.
 why: Business users want answers without waiting for an analyst, and companies want to connect models to their data in a controlled way.
 how: The app finds the relevant tables and definitions, gives them to the model with examples, receives SQL, checks it, runs it with read-only rights, and explains the result.
 core: Prompt template|Model wrapper|Retriever|Tools|Output parser|Graph and state|Semantic layer|SQL guard

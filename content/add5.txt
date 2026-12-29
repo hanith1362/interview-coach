@@ -172,3 +172,33 @@ k: I || What is few-shot SQL? || You add some questions with correct SQL. Choose
 k: A || How do you handle unclear questions? || Ask back when a term, time range or filter is missing, or show the assumption clearly.
 k: A || How do you stop SQL injection here? || Read-only account, allowed views only, a parser that accepts one SELECT, and rights of the signed-in user.
 tip: Show the flow from question to checked SQL.|Say that definitions beat bigger models.|Name only the frameworks that you really used.
+# frameworks
+v: LangChain vs LangGraph || LangChain gives you parts and a ready agent. LangGraph gives you control over each step and saved state. || LangChain for a quick agent with some tools. || LangGraph for fixed steps, loops, approval and long work.
+v: LangChain vs LlamaIndex for documents || LangChain begins with the app and its tools. LlamaIndex begins with documents and search. || LangChain when search is one tool of many. || LlamaIndex when documents are the hard part.
+v: LangGraph vs CrewAI || LangGraph is a graph that you draw exactly. CrewAI is a team of agents with roles and tasks, and its Flows add control. || LangGraph when each step must be controlled. || CrewAI for a quick team of agents.
+v: Framework vs plain code || A framework saves work for tools, state and tracing. Plain code has fewer layers. || Framework for several steps and tools. || Plain code for one or two model calls.
+v: Agent vs fixed graph || An agent decides the steps itself. A fixed graph always follows your arrows. || Agent when the way is different each time. || Fixed graph when the steps are known.
+v: One agent vs several agents || One agent is cheaper and easier to test. Several agents can each have a small job. || One agent as the first version. || Several when tests show that one is confused by many tools.
+v: MCP vs a framework tool || A framework tool is a function in your app. MCP is a standard server that many apps can use. || A function for one app. || MCP when several AI apps need the same system.
+v: Checkpointer vs long-term store || A checkpointer saves the state of one thread. A store keeps facts for all threads of a user. || Checkpointer to continue a case. || Store to remember a preference.
+p: The refund email was sent twice || A node sends the email and then waits for approval. After the approval, the node starts from the top. || Put the email into its own node after the approval, and save an id for each email. || Everything before an interrupt can run again.
+p: The old tutorial does not run || A new colleague copies code with RetrievalQA from 2023. The import fails. || Use create_agent and the current documentation, or install langchain-classic for old code. Write the versions into the project. || Look at the date of each example.
+p: Two teams, two frameworks || One team uses LangGraph, the other the OpenAI Agents SDK. Both need the claims database. || Offer the database once as an MCP server with read-only rights. Each team keeps its framework. || Standardize the tools, not the framework.
+p: The agent forgets everything after a deployment || The state was in memory. || Use a database checkpointer and a fixed thread_id for each case. || Memory in the program is only for tests.
+k: B || What is LCEL? || LangChain Expression Language: you connect parts with the sign |, such as prompt | model | parser.
+k: B || What is a tool in LangChain? || A Python function with a name, a description and typed inputs. The model can ask your code to run it.
+k: B || What is create_agent? || The standard function in LangChain to build an agent from a model, tools and an instruction. It runs on LangGraph.
+k: B || What is CrewAI? || A framework where agents have a role and a goal, and work on tasks as a crew. Flows control the order.
+k: B || What is LlamaIndex? || A framework to load, index and search your own data for a language model. It also has agents and workflows.
+k: I || What is a thread_id in LangGraph? || The name of one case or conversation. The checkpointer saves and finds the state with it.
+k: I || What is a conditional edge? || An arrow with a decision. A small function looks at the state and returns the next node.
+k: I || What is a subgraph? || A graph that is used as one node in a bigger graph. It keeps large flows readable.
+k: I || What happened to AutoGen and Semantic Kernel? || Microsoft joined their ideas in Microsoft Agent Framework. The old ones still get fixes, but new features go to the new one.
+k: I || What does the OpenAI Agents SDK offer? || Agents with tools, handoffs between agents, guardrails, sessions for memory, and tracing.
+k: I || What is Haystack? || An open-source framework that builds search and RAG pipelines from clear parts that you connect.
+k: I || How do you get structured output? || Define a schema, for example with Pydantic. The framework checks the answer and asks again if it does not fit.
+k: A || What is durable execution? || Each step is saved. After a crash the work continues from the last saved step, not from the beginning.
+k: A || What is time travel in LangGraph? || You open an older saved state of a thread and run again from there. This helps to find errors.
+k: A || What is DSPy? || A framework where you describe inputs and outputs, and it improves the prompts with examples and a score.
+k: A || How do you test a graph? || Test each node as a normal function, test the decisions with fixed states, and run the whole graph with a fake model.
+tip: Say first how much control the task needs, then name the framework.|Know one framework well and the others in one sentence.|Say that LangChain's agent runs on LangGraph.|Speak about limits, saved state and tests. That shows real work.

@@ -587,5 +587,38 @@
 },
 "6761baf24fc2": {
 "t": "A (1, ['Is return shipping free?', \"What is the CEO's salary?\"])\nB (3, [])"
+},
+"ff2deb1606d4": {
+"t": "system -> You help the billing team. Answer only from this text: Claims must be sent within 30 days.\nhuman -> How long do I have?"
+},
+"5eea1f526320": {
+"t": "You have 30 days to send a claim."
+},
+"8381159a2ade": {
+"t": "policy.pdf | Claims must be sent within 30 days. Late claims are refused.\npolicy.pdf | Appeals need a letter from the doctor. Send it within 60 days."
+},
+"36a86299fd2f": {
+"t": "name: claim_status\ninputs: {'claim_id': {'title': 'Claim Id', 'type': 'integer'}}\ntest: denied\ntest: Not found. Ask the user for the claim number."
+},
+"deb697d54887": {
+"t": "human -> What happened to claim 102?\nai -> [('claim_status', {'claim_id': 102})]\ntool -> denied\nai -> Claim 102 was denied."
+},
+"4067f41e2eb8": {
+"t": "{'amount': 900, 'risk': 'high'}\n{'amount': 80, 'risk': 'low'}"
+},
+"a70de4c4d8a6": {
+"t": "{'status': 'decided', 'log': ['read the claim', 'decided']}"
+},
+"c6c4ca3e76fb": {
+"t": "write, try 1\nerror: no such column: state\nwrite, try 2\nresult: 2"
+},
+"adf105918c2a": {
+"t": "7: Pay 900 dollars?\n8: Pay 50 dollars?\n7: {'amount': 900, 'status': 'paid 900'}\n8: {'amount': 50, 'status': 'stopped'}"
+},
+"5e971240ca70": {
+"t": "page 9 | Appeals need a letter from the doctor."
+},
+"5cfcf1032a5a": {
+"t": "claim_id=102 reason='missing form' urgent=True"
 }
 }
