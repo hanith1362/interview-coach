@@ -7,11 +7,12 @@ A free, open-source handbook for data and AI interviews. It works on iPhone, iPa
 You only read. There are no tests, and every answer is open.
 
 ## What is inside
-- 45 full lessons, like a book: why something exists, how it works inside, examples with real output, and what to do when it breaks
+- 38 handbooks with 10 chapters each, with diagrams you can tap
+- 55 full lessons, like a book: why something exists, how it works inside, examples with real output, and what to do when it breaks
 - 47 job roles: data engineer, data analyst, AI engineer, data scientist, clinical programmer and more
 - 38 topics: SQL, Python, Spark, Snowflake, dbt, Databricks, AWS, Azure, Power BI, machine learning, LLMs and more
 - Each topic: concepts, questions with spoken answers, comparisons, examples, real scenarios, and fixes for common problems
-- A page for each company: paste a job posting and see what to read
+- Job description page: paste a job posting and see what to read
 - Your notes and saved items stay on your phone. There is no account, no tracking and no server.
 
 ## Put it on your phone
