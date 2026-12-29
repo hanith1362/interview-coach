@@ -6,7 +6,7 @@ topics=[];ids=set();errs=[]
 def uid(i):
     if i in ids: errs.append('dup '+i)
     ids.add(i);return i
-for f in ['t1','t2','t3','t4','t5','addc','x']:
+for f in ['t1','t2','t3','t4','t5','t6','addc','x']:
     t=None;cur=None;code=None
     for ln,line in enumerate(open(C+f+'.txt').read().split('\n'),1):
         if code is not None:
@@ -175,7 +175,7 @@ def dcheck(d,where):
             if y not in d['n']: errs.append(f'{where}: no text for the box {y}')
 # full lessons
 import glob,hashlib
-COURSE=[('Start here',['foundations','sql','sqlpatterns','databases','python','linuxgit']),('Build pipelines',['etl','modeling','cdc','quality','airflow','dbt']),('Large data and streams',['spark','pyspark','kafka','streaming','delta','databricks','architecture']),('Cloud platforms',['snowflake','aws','azure','fabric','cloudwh','gcp']),('Analytics',['analyst','excel','powerbi','viz','stats','finance']),('AI and machine learning',['ml','dl','genai','ai','lc','llmeval','mlops']),('Healthcare and clinical',['healthcare','research','sdtm','clinicalr','sas','rwe']),('Engineering foundations',['transactions','plans','distributed','network','formats','containers','cicd','observe','security']),('Before the interview',['numbers','dbxcert'])]
+COURSE=[('Start here',['foundations','sql','sqlpatterns','databases','python','linuxgit']),('Build pipelines',['etl','modeling','cdc','quality','airflow','dbt']),('Large data and streams',['spark','pyspark','kafka','streaming','delta','databricks','architecture']),('Cloud platforms',['snowflake','aws','azure','fabric','cloudwh','gcp']),('Analytics',['analyst','excel','powerbi','viz','stats','finance']),('AI and machine learning',['ml','dl','genai','ai','frameworks','langchain','langgraph','agentfw','lc','llmeval','mlops']),('Healthcare and clinical',['healthcare','research','sdtm','clinicalr','sas','rwe']),('Engineering foundations',['transactions','plans','distributed','network','formats','containers','cicd','observe','security']),('Before the interview',['numbers','dbxcert'])]
 RUN=json.load(open(C+'lessons_out.json'));LES={}
 LANG={'py':'python','spark':'python','bash':'shell','text':'text'}
 for fn in sorted(glob.glob(C+'lesson-*.txt')):
