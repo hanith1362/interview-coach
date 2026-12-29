@@ -1,0 +1,411 @@
+# aws-q-describe-an-aws-data-lake-architecture
+w: A data lake is a central place for all data in cheap storage. On AWS the storage is Amazon S3 (Simple Storage Service). Around it are a catalog, processing jobs, query engines and access rules.
+y: Without a clear structure, a lake becomes a swamp: many files, and nobody knows what they mean, who owns them or whether they are correct.
+h: Files arrive in the raw zone and are never changed | A job checks them and writes Parquet to the clean zone, partitioned by date | Another job builds curated tables for analysis | The AWS Glue Data Catalog stores table names, columns and locations | Athena or Redshift reads the tables through the catalog | IAM decides who can read what, and CloudWatch watches the jobs
+x: Each hour a CSV of 2 GB arrives. As Parquet it is about 400 MB. A query on one day and three columns in Athena reads maybe 500 MB of Parquet. On CSV it would read 48 GB, and Athena bills by the data it reads.
+u: SQL now and then -> Athena | Many dashboards all day -> Redshift | Heavy transformation -> Glue or EMR | Updates and deletes in the lake -> a table format such as Apache Iceberg | Rights on columns and rows -> Lake Formation
+# aws-q-how-do-you-give-one-service-access-to-another-securely
+w: IAM means Identity and Access Management. A role is an identity with permissions that a service or person can take for a short time. Least privilege means only the rights that are really needed.
+y: Access keys in code are one of the most common causes of cloud break-ins. They are copied, they land in Git, and they are valid for years. A role gives keys that expire after a short time.
+h: You create a role | The trust policy says who may take this role | The permission policy says what the role may do and where | The service asks for the role and gets temporary keys | It uses them, and they expire by themselves | CloudTrail writes down each use
+x: Snowflake must read files. The role trusts only the identity of your Snowflake account, with an external ID. It allows only GetObject and ListBucket on my-bucket/landing/*. If someone steals the SQL code, there is no password in it.
+u: AWS service to AWS service -> a role on the service | Another account or product -> a role with a trust policy and external ID | GitHub Actions -> OIDC, without stored keys | A password for a database -> Secrets Manager with rotation
+o: On AWS, I give one service access to another with an IAM role, where IAM stands for Identity and Access Management.
+# aws-q-glue-lambda-or-emr-how-do-you-choose
+w: All three run code without your own servers in the office, but at different sizes. Lambda runs a small function. Glue runs Spark jobs without a cluster to manage. EMR (Elastic MapReduce) gives you a whole cluster.
+y: The wrong choice is either too weak or too expensive. A Lambda stops after 15 minutes. A cluster for a file of 5 MB wastes money.
+h: Ask how much data comes each time | Ask how long the job runs | Ask how often it runs | Ask who will take care of the cluster | Choose the smallest tool that does the job with some reserve
+x: Check the name and header of a file: 3 seconds, Lambda. Join 200 GB once a day: 20 minutes, Glue. 40 Spark jobs all day long with special libraries: EMR, because a steady cluster is cheaper for each hour.
+u: Under 15 minutes and little memory -> Lambda | Spark now and then, small team -> Glue | Spark most of the day, or special settings -> EMR | The data is already in a warehouse -> SQL there | You need a container that runs longer than Lambda -> ECS with Fargate
+# aws-q-how-would-you-build-an-event-driven-pipeline-on-aws
+w: Event-driven means that something starts because something happened, for example a file arrived. It does not start because the clock says 2:00.
+y: If a partner sends files at any time, a schedule either starts too early or waits too long. An event starts the work at the right moment.
+h: A file lands in S3 | S3 sends an event through EventBridge | Step Functions starts a workflow | Step 1 checks name, columns and row count | A bad file is moved to quarantine, with a message | Step 2 transforms a good file | Step 3 loads it | The last step writes to an audit table
+x: claims_0610.csv arrives at 14:07. At 14:08 the check finds 12 columns and expects 13. The file goes to quarantine, and the partner gets a message. At 15:30 the corrected file arrives, and at 15:34 it is loaded. S3 can send the same event twice, so the load first looks if this file is already in the audit table.
+u: One small step -> Lambda alone | Several steps with retries -> Step Functions | Many events at the same time -> a queue (SQS) in between, so nothing is overloaded | Files always come at a fixed time -> a schedule is simpler
+o: Event-driven means the arrival of a file starts the pipeline, not the clock.
+# aws-q-how-do-you-design-distribution-and-sort-keys-in-redshift
+w: Redshift is a warehouse with several nodes. The distribution key decides on which node a row lives. The sort key decides in which order rows are stored on the disk.
+y: If rows that belong together are on different nodes, they must travel over the network for each join. If rows are not sorted by date, a query for one day reads everything.
+h: Find the biggest and most frequent join | Give both big tables the same distribution key | Copy small dimensions to all nodes (DISTSTYLE ALL) | Choose the most common filter as sort key, usually a date | Redshift stores minimum and maximum for each block, so it can skip blocks | Check the skew after the load
+x: fact_claims (500 million rows) and members (5 million) are both distributed on member_id. The join happens on each node without network traffic. A query for June reads only the blocks of June, about 1 of 24 months.
+u: You do not know the queries yet -> AUTO | Two large tables are joined all the time -> KEY on the join column | A small dimension -> ALL | No good key -> EVEN | The key has one very frequent value -> choose another one
+o: In Redshift, the distribution key decides which node stores a row, and the sort key decides the order on disk.
+# aws-q-how-would-you-monitor-and-recover-an-aws-pipeline-in-production
+w: Monitoring means that you see problems before your users do. Recovery means that you can get back to correct data quickly, without improvising.
+y: The most dangerous failure is silent: the job is green, but it wrote zero rows. The error alarm says nothing, and the report is wrong for days.
+h: Each run writes start, end, status and row counts to an audit table | CloudWatch alarms on errors and on long run time | A freshness check asks: is the newest row younger than expected? | A volume check compares with the normal number | The alert goes to a named owner with a link to a runbook | To recover, rerun the day from the raw files
+x: Normal volume is about 48,000 rows a day. Today: 0 rows, status "succeeded". The volume check alarms at 6:10. The reason is a changed folder name at the partner. You correct the path and rerun the day. The report is right at 7:00.
+u: Something crashed -> error alarm | Data is missing or old -> freshness and volume | The run gets slower each week -> trend of the duration | Many alarms that nobody reads -> fewer alarms, only those that need action
+# azure-q-what-are-the-main-components-of-adf
+w: ADF means Azure Data Factory. It is the Azure service to copy data and to control the steps of a pipeline. You build it from a few kinds of parts.
+y: If you know what each part is for, you can read any ADF project. And you can avoid building one pipeline for each table.
+h: Linked service: the connection, such as server and login | Dataset: which table or file | Activity: one step, such as Copy or Execute | Pipeline: a group of activities with an order | Integration runtime: the computer that does the work | Trigger: when it starts, by time or event | Parameters: values that make one pipeline work for many tables
+x: Every night at 1:00, a trigger starts pl_copy_orders. The copy activity reads dbo.Orders with the self-hosted integration runtime inside the company network, and writes Parquet to the lake. If it succeeds, a second activity starts a Databricks notebook.
+u: The source is in the cloud -> Azure integration runtime | The source is inside the company network -> self-hosted | You must run old SSIS packages -> Azure-SSIS | Big transformations -> SQL or Databricks, and ADF only starts them
+o: ADF stands for Azure Data Factory, and its main parts are pipelines, activities, linked services, datasets, integration runtimes and triggers.
+# azure-q-how-do-you-handle-errors-in-adf
+w: Error handling in ADF has three levels: try again automatically, react in the pipeline, and inform a person.
+y: Networks fail for a moment, and nobody should wake up for that. But a real error must be visible. A pipeline that hides its error is worse than one that stops.
+h: Set the retry count and the wait time on the activity | Connect a red path (on failure) to an error step | The error step writes pipeline, run id, table and message to a log table | A web activity or Azure Monitor sends the alert | A Fail activity at the end keeps the status red | After the fix, use "rerun from failed activity"
+x: The copy of table 37 fails with a timeout. Retry 1 fails, retry 2 works, and nobody notices. Table 52 fails because a column is missing. After 2 retries the red path writes a log row and sends a message. Without the Fail activity, the pipeline would show "Succeeded", because the red path worked.
+u: Temporary problem -> retry | One table of many fails -> log it and continue with the others | Everything depends on this step -> stop | You need a message for every failed run -> alert rule in Azure Monitor, not only inside the pipeline
+# azure-q-design-a-metadata-driven-pipeline-for-200-tables
+w: Metadata-driven means that a table with settings controls the pipeline. The pipeline is written once and reads what it should do.
+y: 200 tables with 200 pipelines means 200 places for each change. With a control table, a new table is one new row, and a correction is made once.
+h: The control table has source, target, key columns, load type, watermark and an on/off flag | A Lookup activity reads the active rows | A ForEach activity loops over them, several at the same time | It starts a child pipeline with parameters | The child copies, checks the count and merges | It saves the new watermark and writes an audit row
+x: Row: dbo.Orders, key order_id, incremental, watermark 2026-06-10 01:00. The child builds the query "WHERE ModifiedDate > 2026-06-10 01:00", copies 12,300 rows and sets the watermark to the highest ModifiedDate it has read. Table 201: you insert one row and deploy nothing.
+u: Many tables with the same pattern -> metadata-driven | Three tables with special logic -> normal pipelines | Lookup returns at most 5,000 rows -> split larger lists | The source is weak -> limit the number of parallel copies
+o: Metadata-driven means one generic pipeline that reads a control table to know what to load.
+# azure-q-how-would-you-migrate-ssis-packages-to-the-cloud
+w: SSIS means SQL Server Integration Services, Microsoft's older ETL tool. Lift and shift means moving it to the cloud without changes. Rebuilding means writing it again in the new tool.
+y: Old packages contain rules that nobody has written down. If you rebuild everything at once, you will miss some of them, and the numbers change.
+h: List all packages with last run, owner and target | Remove the ones nobody uses | Group the rest: simple copy, medium, complex | Run urgent ones on the Azure-SSIS integration runtime | Rebuild the simple and valuable ones as copy plus SQL | Run old and new in parallel and compare | Switch off the old one
+x: 120 packages. 40 have not run for a year: retired. 50 are complicated and stable: moved without change. 30 are simple copies: rebuilt as one metadata-driven pipeline with 30 rows. For 4 weeks, row counts and sums are compared each day.
+u: A deadline for leaving the data center -> lift and shift first | High cost for the SSIS runtime -> start it only when needed | Logic is only SQL -> move it to the warehouse or dbt | Script tasks with C# -> plan more time, test carefully
+# azure-q-a-nightly-adf-copy-has-slowed-from-20-minutes-to-3-hours-what-do-you-c
+w: The copy activity has phases: waiting in the queue, connecting, reading, writing. Its details page shows the time for each phase. You look at the slowest one first.
+y: "It is slow" can have reasons in four different places: the source, the network, the integration runtime or the target. The details page tells you which one in a minute.
+h: Open the run in the monitor and click on the details of the copy | Compare with an old, fast run | Look at rows and data size: is there simply more data? | Look at the phases | Look at CPU and memory of the self-hosted runtime | Change one thing and test
+x: Old run: 20 minutes, 5 million rows. New run: 3 hours, 5.1 million rows. So the amount is not the reason. Reading takes 170 minutes. In SQL Server the index on ModifiedDate was dropped last week, so each run scans the full table. With the index, it takes 21 minutes.
+u: Long queue -> too many jobs on the self-hosted runtime, add a node | Slow reading -> index, blocking, or split the read by ranges | Slow writing -> staging with bulk load, larger batches | More data -> change from full to incremental
+# azure-q-would-you-choose-adf-fabric-or-databricks-for-a-new-project
+w: ADF is a service for copying and orchestration. Microsoft Fabric is a complete platform with storage, engineering, warehouse and Power BI. Databricks is a platform for Spark, lakehouse and machine learning.
+y: The three overlap, so the question has no single right answer. They want to hear how you decide, not your favorite.
+h: Write down sources, volume, speed and users | Ask what the team knows: SQL, Python or low code | Ask what already exists and is paid for | Choose two candidates | Build one real pipeline in both | Compare effort, cost and operation | Decide and write down the reason
+x: A company with Power BI and 4 SQL people, 200 GB of data: Fabric. A company with 20 TB, streaming and machine learning: Databricks. Both have an old SQL Server in the office: ADF or Data Factory in Fabric brings the data.
+u: Mostly copying from on-premises -> ADF, or Data Factory in Fabric | BI for the whole company, Microsoft skills -> Fabric | Heavy Spark, streaming, machine learning -> Databricks | A working solution exists -> do not change only because something is new
+# etl-q-what-is-the-difference-between-etl-and-elt
+w: E is extract, T is transform, L is load. In ETL you change the data on a separate server and load the finished result. In ELT you load the raw data first and change it inside the warehouse.
+y: Old warehouses were small and expensive, so only finished data was loaded. Cloud warehouses have cheap storage and strong compute, so it became practical to keep the raw data and transform it there with SQL.
+h: ETL: read from the source | ETL: clean and join on the ETL server, for example with SSIS | ETL: load only the result | ELT: read from the source | ELT: load everything unchanged into a raw area | ELT: transform with SQL or dbt in the warehouse, and keep the raw data
+x: The rule for "valid trip" was wrong for 3 months. With ETL, the raw data was not kept, so you must read 3 months from the source again, if it still has them. With ELT, you fix the SQL and run it on the raw table.
+u: Cloud warehouse, rules change often -> ELT | Private fields must never be stored in the warehouse -> ETL, or mask them before the load | The target is weak -> ETL | Very large files with complex parsing -> Spark before the load, a mix of both
+o: ETL stands for extract, transform, load, and ELT for extract, load, transform.
+# etl-q-how-do-you-make-sure-data-quality-is-good
+w: Good data quality means that data is complete, correct, unique, on time and consistent with other systems. You reach it with checks at several points, not with one check at the end.
+y: The later you find an error, the more expensive it is. In the file it costs a minute. In the report of the management it costs trust.
+h: At arrival: right columns, expected number of rows, newest date | After loading: unique keys, no missing required values, allowed values | After joining: every reference exists | Before publishing: totals compared with the source | On failure: stop, quarantine or warn, depending on the importance | Save each result, so you see trends
+x: Dispatch has 1,240 completed trips on June 10. Billing has 1,198 matching claims. 42 trips are missing. 30 of them are from one station with a wrong unit code. So a simple count comparison found a real problem in the process.
+u: The key is wrong or missing -> stop the load | Some rows are bad -> quarantine and continue | A value is unusual but possible -> warning | The same check fails each week -> repair the cause at the source
+# etl-q-a-job-fails-halfway-what-happens-to-the-data
+w: The question tests if you think about partial results. A transaction is a group of changes that become visible together or not at all. This property is called atomicity.
+y: A job that writes directly into the final table and stops in the middle leaves half of the data. The report shows it, and nobody knows that it is wrong.
+h: Load into a staging table, which no user reads | Run the checks on staging | Start a transaction | Merge or replace the data in the final table | Commit | If an error happens before the commit, the database undoes everything | Write the status to the audit table
+x: 1 million rows, and the job fails after 600,000. In staging that does not matter: the next run empties staging and starts again. The final table still shows yesterday's 5 million rows. After the fix, it shows 6 million, in one moment.
+u: One table in a warehouse -> transaction with MERGE | A full rebuild -> build a new table and swap the names | Files in a data lake -> use Delta or Iceberg, because plain files have no transaction | Several systems -> safe to repeat, because one transaction cannot cover them all
+# etl-q-how-do-you-integrate-two-systems-with-no-common-key
+w: Two systems describe the same event, but there is no shared id. Matching records in this case is called record linkage or entity resolution.
+y: If you match too loosely, you connect wrong records. If you match too strictly, you miss many. Both kinds of error must be measured.
+h: Look for a hidden shared id first | Make the fields equal: upper case, same date format, no spaces | Match exact combinations first | For the rest, compare only records of the same day and unit, to keep it small | Give points for each similar field | Accept high scores, reject low ones, send the middle to a person | Save the pairs in a mapping table
+x: Dispatch: unit A12, June 10, 14:05. Billing: unit A-12, June 10, 14:20. After cleaning, the unit and the date are equal, and the times are 15 minutes apart. That is inside the window of 30 minutes: match. Result: 92% exact, 5% by score, 3% to a person.
+u: A shared id exists for some records -> use it to test your rules | Names of persons -> similarity functions such as Jaro-Winkler | Private data -> compare hashed values | The match rate drops suddenly -> one source changed its format
+# etl-q-how-would-you-migrate-a-legacy-warehouse-to-the-cloud-with-little-risk
+w: Migration means moving data, logic, reports and users to a new system. Low risk means small steps with a way back.
+y: A big move on one weekend fails often. There are hidden rules, forgotten reports and different rounding. With small steps, each problem is small.
+h: List all tables, jobs, reports and owners | Remove what nobody uses | Choose a first area with clear totals and a helpful owner | Load its raw data and rebuild the logic | Run old and new in parallel | Compare counts and sums automatically each day | The owner signs, then the users move | Keep the old system readable for some time
+x: 1,200 tables, but only 450 were read in the last 90 days. Finance starts with 30 tables. In week 1, the totals differ by $312 because of rounding. This is explained and accepted. After one full month-end, finance moves.
+u: Hard deadline -> move the logic as it is, improve it later | Bad old model -> redesign, but one area at a time | Big history -> load it once in bulk, then only changes | Differences without explanation -> do not switch
+# etl-q-how-do-you-decide-between-batch-and-streaming
+w: Batch means processing a collected amount of data at certain times. Streaming means processing each event shortly after it happens. Micro-batch is between them: small groups every few seconds or minutes.
+y: Streaming sounds modern, but it runs all day, is harder to test and needs more support. It is worth it only if somebody acts on the data quickly.
+h: Ask which decision uses the data | Ask how old the data may be | Ask what one hour of delay costs | Look at the source: does it send events, or one file a day? | Choose the slowest option that is good enough | Check if the team can support it at night
+x: Position of ambulances: the dispatcher decides in seconds, so streaming. Monthly billing report: once a day is enough. A stock list in a shop: every 15 minutes is enough, so micro-batch.
+u: Seconds, automatic reaction -> streaming | Minutes -> micro-batch or Snowpipe | Hours or days -> batch | The source sends one file at night -> streaming brings nothing | You are not sure -> start with batch, and design it so that you can run it more often
+o: Batch processes data in groups on a schedule, and streaming processes each event soon after it happens.
+# modeling-q-what-is-the-difference-between-a-fact-and-a-dimension
+w: These are the two kinds of tables in a star schema. A fact table stores events with numbers: a claim, a sale, a trip. A dimension table stores descriptions: the customer, the product, the date.
+y: If everything is in one table, names repeat a million times, and a changed name must be corrected in a million places. The split keeps numbers small and descriptions in one place.
+h: Choose the event you want to measure | Say what one row means: this is the grain | Put the numbers and the keys into the fact | Put the words into the dimensions | Connect them with a key | A question then joins the fact to the dimensions, filters and groups
+x: fact_claim: claim 9, date_key 20260610, payer_key 4, billed 1,200, paid 900. dim_payer: 4, "Medicare", "public". The question "paid by payer type" joins both, groups by type and sums paid.
+u: You would add it up -> fact | You would write it after "by" -> dimension | A number that describes, such as age or price class -> usually a dimension | An event without a number, such as attendance -> a fact without measures, you count rows | A small id without own attributes, such as an invoice number -> keep it in the fact
+o: Facts and dimensions are the two types of tables in a star schema.
+# modeling-q-design-a-model-for-ambulance-trips-and-billing
+w: This is a design question. They want to see how you go from business events to tables. The most important word is grain: what exactly does one row mean?
+y: A trip and a claim look similar, but they are different events. One trip can have a denied claim, then a corrected one. If both are in one table, miles are counted twice.
+h: List the business events: a trip is done, a claim is sent | Write the grain: one row for each trip, one row for each claim submission | Choose the numbers: miles and minutes, billed and paid | Choose shared dimensions: date, unit, station, payer | Keep trip_id in the claim fact | Put patient data in a separate, protected dimension | Test the model with three real questions
+x: Trip 88 has 14 miles. Claim 1 is denied, claim 2 is paid with $900. fact_trip has one row with 14 miles. fact_claim has two rows. If you join them directly and sum the miles, you get 28. So first sum the claims for each trip, then join.
+u: A question about response time -> only fact_trip | A question about denials -> only fact_claim | Paid amount for each mile -> aggregate both to the same level, then join | Status history of a claim -> a third fact with one row for each status change
+# modeling-q-star-schema-or-one-big-table
+w: A star schema has one fact and several dimensions. One Big Table (OBT) joins everything into one wide table, with descriptions repeated in each row.
+y: The star is flexible and has one version of each customer. The wide table needs no joins and is simple for one tool. The question is what you use as the base.
+h: Build the facts and the shared dimensions | Test keys and links once | Connect Power BI directly to the star | If a tool or a data scientist needs one table, create it from the star | Mark it as derived, so nobody repairs data there
+x: A customer changes the segment. In the star, one row in dim_customer changes (or gets a new version). In a wide table with 80 million order rows, all rows of this customer must be rewritten. And if marketing and finance each have a wide table, they may show different segments.
+u: Power BI, many questions, many teams -> star | One dashboard with a clear question -> a wide table on top of the star | A training table for machine learning -> wide | Nested data in BigQuery -> a wide table with nested fields can be good
+o: A star schema separates numbers and descriptions, while One Big Table puts everything into one wide table.
+# modeling-q-how-do-you-handle-a-dimension-that-changes-very-often
+w: This is called a rapidly changing dimension. Some attributes, such as a score or a status, change so often that full history in the main table makes it huge.
+y: With Type 2, each change copies the whole customer row. 10 million customers with a monthly change give 120 million rows a year, only because of one number.
+h: Find the columns that change often | Take them out of the main dimension | Option 1: a mini-dimension with ranges, such as score 600 to 649 | The fact stores the key of the customer and the key of the range | Option 2: a snapshot fact with one row for each customer and month | The main dimension stays small
+x: Score bands: 10 bands with 5 income groups make 50 rows in the mini-dimension. A loan of June 10 stores customer 7 and band 3. If the score changes in July, new loans store band 4, and the customer row does not change.
+u: You need the value at the time of an event -> mini-dimension key in the fact | You need the development over time -> monthly snapshot | You need only today's value -> Type 1 in a separate table | The value changes every minute -> it is an event, put it into a fact
+# modeling-q-two-departments-define-active-customer-differently-how-do-you-model-it
+w: One word has two meanings. In a data model, this is solved with two metrics that have different names, owners and definitions. It is not solved with a clever query.
+y: If you quietly choose one definition, the other team sees a "wrong" number and builds its own. Then you have two truths and no trust.
+h: Write down both definitions as exact rules | Calculate both and show the difference | Ask each team what decision they make with it | Give them two names | Build both in one shared model | Document them, with an owner | The business chooses which one is used in the company report
+x: Billing: a paid invoice in the last 90 days, 8,200 customers. Operations: a trip in the last 12 months, 11,900 customers. The names become paying_customers_90d and served_customers_12m. The board report uses the first one.
+u: Both are useful -> two names | One is an old mistake -> retire it, with a date | Nobody can decide -> bring it to the person who owns the company report | The rule is in a dashboard -> move it to the shared model
+# architecture-q-what-does-a-modern-data-platform-include
+w: A data platform is the full set of tools and rules that brings data from the sources to the users. Modern usually means: in the cloud, storage and compute separate, code in Git, and tests.
+y: Companies often buy a tool and think they have a platform. But without orchestration, tests and access rules, nobody can rely on the data.
+h: Ingestion brings data in, as batch, CDC or stream | Storage keeps the raw data and the tables | Transformation cleans and models, for example with dbt or Spark | Serving gives data to BI, applications and AI | Orchestration starts everything in the right order | Quality and monitoring check it | Governance handles access, owners and definitions
+x: A claim is created at 10:00. Snowpipe loads it at 10:02. dbt builds the clean table at 11:00 and tests it. Power BI shows it at 11:15. If a test fails, the data engineer gets a message, and the report keeps the last good state.
+u: Small company -> few tools: a warehouse, dbt, one BI tool, a scheduler | Streaming needs -> add Kafka and Spark or Flink | Machine learning -> add a feature and model part | Many teams -> invest in a catalog and in ownership
+# architecture-q-how-do-you-choose-between-snowflake-and-databricks
+w: Both are cloud data platforms. Snowflake comes from the SQL warehouse. Databricks comes from Spark and data science. Today each has much of what the other has.
+y: The choice affects cost, hiring and daily work for years. A decision by feature list is weak, because both lists look the same.
+h: Write down the workload: SQL reports, streaming, machine learning | Look at the skills of the team | Look at the existing cloud and tools | Check rules for private data and region | Test the same three real tasks on both | Measure run time, cost and hours of work | Decide
+x: Team A: 5 people with SQL, Power BI, 2 TB. In the test both are fast, but Snowflake is ready after 3 days and Databricks after 8. Team B: 12 engineers, 60 TB, Kafka and models. Databricks fits better.
+u: SQL and BI in the center -> Snowflake | Spark, streaming, machine learning -> Databricks | Open table formats are important -> both support Apache Iceberg, check the details | You already have one that works -> stay, unless there is a clear reason
+# architecture-q-how-do-you-design-for-failure
+w: Design for failure means that you expect errors and plan the reaction before they happen. The goal is not zero failures. The goal is that a failure is small, visible and easy to repair.
+y: With 100 jobs a day and 99% success each, one job fails every day. So failure is normal, and only the plan makes the difference.
+h: Keep the raw data, so you can always start again | Make each step safe to repeat | Retry temporary errors with a growing wait and a limit | Put bad records aside | Publish only complete and checked data | Alert if data is missing, not only if a job crashes | Write a short runbook, and practice it
+x: The warehouse is down from 2:00 to 3:00. New files wait in cloud storage. The job tries at 2:05, 2:15 and 2:45, and works at 3:20. The report is 40 minutes late, nothing is lost, and nobody had to get up.
+u: Temporary error -> retry | Bad record -> quarantine | Bad file -> stop this file, continue with others | Wrong result was published -> go back to the last good version | A whole region fails -> second region, if the business pays for it
+# architecture-q-how-do-you-keep-platform-costs-under-control
+w: Cost control means that you know who uses what and why, and that you remove waste. It is part of the engineering work, and it is also called FinOps.
+y: In the cloud, everyone can start something, and nobody sees the price at this moment. The bill comes a month later, when nobody remembers.
+h: Give every workload a tag with owner and purpose | Show the cost for each owner every week | Sort by cost and look at the top ten | Switch off what nobody uses | Reduce frequency: hourly to daily | Reduce data: incremental, partitions, fewer columns | Set budgets and alerts | Only then talk about discounts
+x: 100 dashboards refresh each hour. 30 had no viewer in 90 days: switched off. 40 are opened only in the morning: once a day. The number of refreshes falls from 2,400 to 760 a day.
+u: Idle compute -> auto-stop | Full reload of a big table -> incremental | Stable, known usage -> reserved capacity or a contract | Old raw files -> cheaper storage class | One query costs very much -> tune it
+# airflow-q-what-is-airflow-and-why-use-it-instead-of-cron
+w: Apache Airflow is a tool that starts and watches workflows. You describe a workflow in Python as a DAG, a Directed Acyclic Graph: tasks with arrows, and no circles.
+y: Cron starts a command at a time, and that is all it knows. If the extract at 1:00 is late, the load at 2:00 runs anyway with old data.
+h: You write a DAG file with tasks and their order | The scheduler sees that a run is due | It starts a task when the tasks before it have succeeded | A worker does the work | If a task fails, Airflow tries again and then sends an alert | The web page shows each run, with logs | You can repeat a single task or old dates
+x: extract, transform, load. extract fails at 1:00 because of the network. Airflow tries again at 1:05, and it works. transform and load start only after that. With cron, load would have run at 2:00 without new data, and nobody would know.
+u: Several dependent steps -> Airflow | One small script -> cron is enough | Only dbt models -> dbt's own scheduler can be enough | Reactions in seconds -> streaming, not Airflow | You do not want to run it yourself -> a managed service such as Astronomer or MWAA
+# airflow-q-what-does-idempotent-mean-for-an-airflow-task
+w: Idempotent means that doing it again does not change the result. One run and three runs for June 10 leave the same data.
+y: Airflow repeats tasks: automatically after an error, or when you press "clear". If a task only inserts, each repeat adds the same rows again.
+h: The task gets its date from Airflow and does not use the current time | It reads only the data of this date | It deletes or overwrites the data of this date in the target | It writes the new data | Delete and insert are in one transaction
+x: Not idempotent: INSERT INTO daily SELECT ... Three runs: 300 rows. Idempotent: DELETE FROM daily WHERE day = '2026-06-10', then INSERT. Three runs: 100 rows.
+u: Data belongs to one day -> delete and insert, or overwrite the partition | Rows change later -> MERGE on the key | Files -> use a fixed name with the date, so a repeat replaces it | Sending an email or a payment -> save an id and check if it was already sent
+# airflow-q-how-do-you-backfill-three-months-of-data
+w: A backfill runs a pipeline for dates in the past, for example because the DAG is new or because the logic was wrong.
+y: 90 runs at the same time can overload the source and block the run of today. And if the tasks use "today" and not their own date, all 90 runs load the same day.
+h: Check that each task uses the date of its run | Check that it can be repeated safely | Test 2 or 3 days and compare the results | Start the backfill with a limit on parallel runs | Watch the load on the source | Compare the totals at the end
+x: April 1 to June 29 is 90 days. With 4 at a time and 5 minutes for each, it takes about 2 hours. In the test, April 1 gives 14,200 rows, the same as the source. Then you start the rest.
+u: Few days, normal size -> Airflow backfill | Years of data -> one special job that loads in big pieces | You do not want old runs when you create a DAG -> catchup=False | The source is weak -> run it at night with fewer parallel runs
+o: A backfill means running a pipeline for dates in the past.
+# airflow-q-should-airflow-process-data-itself
+w: Airflow is an orchestrator. It says who plays and when, like a conductor. The musicians are Snowflake, Spark and dbt.
+y: Airflow workers are normal, often small, machines that are shared by all DAGs. One task that loads 20 GB into pandas can take all the memory and break the tasks of other teams.
+h: The task sends a command, for example COPY INTO or a Spark job | The other system does the heavy work | The task waits, best in deferrable mode, so it does not hold a worker | It reads the status | It marks success or failure | Between tasks, only small values are passed (XCom), such as a file name
+x: 10 GB CSV. Version 1: a task reads it with pandas, needs 30 GB of memory and dies. Version 2: the task sends COPY INTO claims FROM @stage. Snowflake loads it in 2 minutes, and the worker uses almost no memory.
+u: Small data, a few MB -> Python in the task is fine | Large data -> warehouse or Spark | A tool with special libraries -> a container task | Big results between tasks -> save them to storage and pass only the path
+# airflow-q-a-dag-shows-success-but-the-table-has-no-new-data-how-do-you-investiga
+w: "Success" in Airflow means only that the code ended without an error. It does not mean that data arrived. This is a silent failure.
+y: Silent failures are found by users, often days later. So the check for data must be part of the DAG.
+h: Look at the logs of each task and the row counts | Was there input? Look at the source or the file | Was it filtered away? Look at the date in the query | Was there an error that the code caught and ignored? | Was the transaction committed? | Was it written to another database or schema? | Repair it, and add a check at the end
+x: The API returns status 200 and an empty list, because the token has no rights for this month. The code writes 0 rows and ends normally. New last task: SELECT COUNT(*) for this date. If it is 0 on a working day, the task fails.
+u: Extract is empty -> source, rights, date | Extract has rows, target does not -> filter, commit, wrong environment | Data exists but the report is old -> refresh of the report | It happens again -> a freshness alert
+# airflow-q-how-do-you-organize-300-dags
+w: This question is about scale. With 300 DAGs, single good files are not enough. You need rules, templates and owners.
+y: Without a standard, each DAG is different, and only its author can repair it. One wrong import can also slow down the scheduler for everyone.
+h: Put similar DAGs into a template that reads a YAML file | Put shared code into a tested library | Give each DAG an owner, tags and an alert address | CI imports all DAGs and checks the rules | Use pools to limit the load on each source | Avoid heavy code at the top of the file, because the file is read again and again | Split into several Airflow environments if teams disturb each other
+x: 240 of 300 DAGs copy one table. They become 240 YAML files with 8 lines each and one template. A change to the retry rule is made once. The other 60 DAGs stay hand-written.
+u: The same pattern -> generate | Special logic -> hand-written | One team blocks others -> pools and priorities | Nobody knows the owner -> CI rejects a DAG without an owner
+# analyst-q-a-key-metric-dropped-15-this-week-how-do-you-investigate
+w: This is a root cause question. They want to see an order: is it real, where is it, why is it, and what should we do?
+y: Many people jump to an explanation ("maybe the season"). If the refresh was incomplete, there was no drop at all.
+h: Check the data: is it complete, and did a definition change? | Compare with the same week last year | Write the metric as a formula with parts | See which part changed | Split this part by location, product and time | Find the segment with most of the change | Ask the people there | Report cause, size and a suggestion
+x: Revenue = trips x claims per trip x paid per claim. Trips: 0%. Claims per trip: 0%. Paid per claim: -15%. By payer, only payer B fell, by 40%. On June 3, payer B changed a rule, and one code is now missing on the claims. Suggestion: add the code and send the claims again.
+u: All segments fell equally -> look for a common reason, such as data or season | One segment -> look for a local reason | The number fell slowly -> trend | It fell in one day -> change or incident
+# analyst-q-mean-or-median-which-would-you-report
+w: The mean is the sum divided by the count. The median is the value in the middle when you sort all values: half are below and half are above.
+y: One extreme value can move the mean a lot. The median almost does not move. So the choice changes the story that people hear.
+h: Look at the distribution first, with a histogram | If it is symmetric, both are similar | If it has a long tail, such as money or waiting times, use the median for "typical" | If you need a total, use the mean, because mean x count = total | Add the 90th percentile to show the bad cases
+x: Ten claims of $500 and one of $50,000. The sum is $55,000 and the count is 11. Mean: $5,000. Median: $500. No claim is near $5,000. But if you plan the budget for 11 claims, 11 x $5,000 is right, and 11 x $500 is not.
+u: Typical waiting time or salary -> median | Budget, average cost -> mean | Service promise ("90% within 10 minutes") -> percentile | Outliers are errors -> correct them first
+o: The mean is the average of all values, and the median is the middle value.
+# analyst-q-how-do-you-explain-a-technical-result-to-a-non-technical-person
+w: The skill is translation: from method to meaning. The person does not need to know how you did it. They need to know what it means and what to do.
+y: If they do not understand it, they will not use it, and the best analysis has no effect.
+h: Ask yourself which decision they must make | Write the answer in one sentence | Use their words, not "null rate" or "join" | Show one chart | Use a comparison they know | Say how sure you are | Say what you suggest | Stop and ask what they think
+x: Technical: "The left join shows a 10.2% null rate on claim_id with a skew to station 7." Clear: "One of ten trips never gets a bill. Most of them come from station 7. If we fix the form there, we can bill about 40 more trips a month."
+u: A manager -> decision, money, risk | An operations team -> what changes tomorrow | A technical colleague -> method and limits | They ask for details -> have a second page ready
+# analyst-q-explain-a-p-value-to-a-manager
+w: A p-value tells how often you would see a difference this big, or bigger, if in truth nothing had changed. A small p-value means that luck alone is a poor explanation.
+y: Managers often think that p = 0.02 means "98% sure that it works". That is wrong, and it leads to bad decisions.
+h: Start with the idea "the change does nothing" | Imagine repeating the test many times in this world | Count how often luck gives a difference like ours | If it is rare, we doubt the idea | Then ask a second question: is the effect big enough to matter?
+x: "We tested a new page. Orders rose from 5.0% to 5.1%. The p-value is 0.02: with no real effect, we would see this only 2 times in 100. So it is probably real. But it gives us 100 more orders a year, and the change costs $80,000. I would not do it."
+u: Small p, big effect -> do it | Small p, tiny effect -> real, but maybe not worth it | Large p, few users -> we do not know yet, test longer | Large p, many users -> there is probably no important effect
+o: A p-value tells us how surprising our result would be if the change had no effect at all.
+# analyst-q-you-are-given-a-messy-dataset-for-a-take-home-what-are-your-steps
+w: A take-home is a small project that you do alone and send back. The reviewers look at your thinking, your care and your communication more than at special techniques.
+y: The data has problems on purpose. If you start with a chart, you will build on duplicates and missing values, and they will see it.
+h: Read the question twice and write down what they want to decide | Look at the size, and say what one row means | Check missing values, duplicates, ranges and dates | Clean, and write down each decision | Do the simplest analysis that answers the question | Check the result with a second method | Write the conclusion first, then the evidence | Say what you would do with more time
+x: 10,240 rows, but 240 are exact copies. 3% have a negative price: these are returns, so you keep them and say so. The first page has three findings, one recommendation and one chart. The appendix has the list of cleaning steps with row counts.
+u: The question is unclear -> ask, or write your assumption | You find more than one topic -> answer the question, mention the rest in one line | Time is short -> a clean simple answer is better than a half-finished model
+# analyst-q-excel-or-sql-or-power-bi-when-do-you-use-each
+w: They are three tools for three jobs. SQL gets and prepares data. Power BI shows it again and again to many people. Excel is for quick, personal work.
+y: Problems start when one tool does the job of another: Excel as a database, or Power BI as a cleaning tool for bad data.
+h: Ask how big the data is | Ask how often the question returns | Ask how many people need it | Ask if someone must change the numbers by hand | Choose the tool | Keep the logic in SQL, so all tools show the same number
+x: 80 million trips: SQL makes a monthly table with 600 rows. Power BI shows it to 50 people each day. The manager wants to know what happens if prices rise by 3%: she exports 12 rows to Excel and tries it.
+u: Millions of rows, joins -> SQL | Regular report with rights and filters -> Power BI | One-time check, what-if, up to about one million rows -> Excel | Statistics or automation -> Python or R
+# analyst-q-two-teams-ask-for-conflicting-priorities-on-the-same-day-what-do-you-d
+w: This is a question about behavior. They want to see that you stay calm, make the choice visible, and do not promise the same day to both.
+y: If you decide alone and silently, one team is surprised and angry. If you say yes to both, both are late.
+h: Ask both what depends on it and when exactly it is needed | Estimate the effort | Compare the damage of waiting | Suggest an order | Tell both teams the same thing | If they do not agree, give the options to the person who may decide | Offer a small first version to the team that waits
+x: Team A: a report for the authority, due tomorrow at 12:00, 4 hours of work. Team B: a new chart for a meeting on Thursday, 3 hours. You do A today and B tomorrow afternoon. B gets a table by email today, so they can start.
+u: Law, safety or patients -> first | A fixed date outside the company -> before internal wishes | Both equal -> the manager decides | It happens each week -> the problem is planning, suggest one shared list
+# analyst-q-how-would-you-measure-whether-a-new-ambulance-station-is-a-success
+w: This is a question about impact. You must say what success means before you look at numbers, and you need something to compare with.
+y: Response times also change with season, traffic and number of calls. A simple before and after can praise the station for a mild winter.
+h: Agree on the goal with the owner | Choose the main metric: median and 90th percentile of response time in the area | Choose guardrails: cost, and times in neighboring areas | Find similar areas without a new station | Compare the change here with the change there (difference in differences) | Wait long enough, for example six months | Report the effect and the uncertainty
+x: Our area: 90th percentile from 19 to 14 minutes, so -5. Similar areas: from 18 to 17, so -1. The effect of the station is about -4 minutes, not -5.
+u: Similar areas exist -> difference in differences | They do not -> compare with a forecast from the past | You can choose where to build -> start in random areas, that is the best proof | Few emergencies -> wait longer before you decide
+# powerbi-q-what-is-the-difference-between-a-measure-and-a-calculated-column
+w: Both are DAX formulas. A calculated column gives one value for each row and is stored in the model. A measure gives a result for the current filters and is calculated when somebody looks at the visual.
+y: A wrong choice gives wrong numbers or a large model. A percentage as a column, summed up, is nonsense. The same percentage as a measure is right.
+h: Column: at refresh, Power BI goes through each row and saves the result | Measure: the user opens a visual | Each cell has its own filters, for example payer = Medicare and month = June | The measure is calculated for these filters | A click on a slicer changes the filters, and the measure is calculated again
+x: Claim 1: billed 100, paid 90. Claim 2: billed 900, paid 450. A column paid/billed gives 90% and 50%, and the average is 70%. The measure SUM(paid) / SUM(billed) gives 540 / 1,000 = 54%. Only 54% is right.
+u: Total, average, ratio -> measure | You need it on an axis or in a slicer -> column | The rule is for each row and stable -> better in SQL or Power Query | The model is too big -> remove columns first
+# powerbi-q-how-do-you-design-a-power-bi-report-from-a-request
+w: This question tests your process. A good report begins with a decision, not with a chart type.
+y: A request like "I need a dashboard with everything" ends in 12 pages that nobody reads. One question at the start saves weeks.
+h: Ask who will use it, when, and what they will do with it | Agree on 3 to 5 metrics with exact definitions | Check that the data exists and is good | Build a star schema and measures | Show a sketch or a simple first version | Compare totals with a trusted source | Set the rights | Publish, watch the use, improve
+x: Request: "a dashboard for operations". After the talk: each morning at 7:00, the manager decides where to send two extra crews. So page one shows open trips, crews and late trips for each station. The yearly trend goes to page two.
+u: The user wants to export everything -> maybe a table is what they need | Two teams want the same -> one model, two pages | The definition is not clear -> stop and clarify before building | Nobody opens it after a month -> ask why, change it or remove it
+# powerbi-q-explain-calculate-with-an-example
+w: CALCULATE is the most important function in DAX. It evaluates an expression with changed filters. You can add a filter, replace it or remove it.
+y: In a visual, each cell sees only its own data. For "share of total" or "last year" you need data outside this cell. CALCULATE opens that door.
+h: The visual gives the current filters, called filter context | CALCULATE makes a copy of them | It changes this copy with your arguments | It calculates the expression with the new filters | Outside, everything stays as it was
+x: Total Paid in the row Medicare is 300. Paid All = CALCULATE([Total Paid], ALL(dim_payer)) is 1,000 in each row, because the payer filter is removed. Share = DIVIDE([Total Paid], [Paid All]) = 30%. With REMOVEFILTERS you can write the same and read it more easily.
+u: Fixed condition -> CALCULATE([Paid], dim_payer[type] = "Public") | Share of all -> ALL or REMOVEFILTERS | Share of what the user selected -> ALLSELECTED | Last year -> SAMEPERIODLASTYEAR with a date table | Keep the user's filter as well -> KEEPFILTERS
+# powerbi-q-a-report-takes-30-seconds-to-load-how-do-you-fix-it
+w: Loading time has three parts: the query to the model (DAX), the drawing of the visual, and other waiting. Performance Analyzer in Power BI Desktop shows them for each visual.
+y: Without measuring, people delete visuals or buy capacity. Very often one slow measure or a much too wide table is the reason.
+h: Start Performance Analyzer and refresh the page | Sort by time and take the slowest visual | If DAX is slow, look at the measure and the model | If the visual is slow, it shows too many points | If "other" is high, too many visuals are waiting | Fix one thing and measure again
+x: 30 seconds, and one table visual needs 24 of them. The fact has 40 columns, one of them with free text that is different in each row. You remove 28 columns. The model shrinks from 2.1 GB to 300 MB, and the page opens in 4 seconds.
+u: Too many columns or a flat table -> star schema, fewer columns | Slow measure with FILTER over a whole table -> simpler filter on a column | 20 visuals on one page -> split the page | DirectQuery is slow -> import, or aggregate tables | Only the refresh is slow -> look at Power Query and at the source
+# powerbi-q-how-do-you-keep-metrics-the-same-across-many-reports
+w: This is about one source of truth. A semantic model is the layer with tables, relations and measures. Many reports can use the same one.
+y: If each report contains its own formula, "margin" slowly gets five versions. Then meetings are about whose number is right.
+h: Put basic logic into SQL or dbt | Build one semantic model for each business area | Write the measures there, with a description | Mark the model as certified | Reports connect to it and add no own definitions | Each metric has an owner | A change is reviewed, tested and announced
+x: 25 finance reports use one model. The rule for net revenue changes: refunds are now subtracted. You change one measure. The next morning, all 25 reports show the same new number.
+u: Different meaning is needed -> a new measure with a new name | One person needs a test measure -> local, and not published | Several BI tools -> put the metric into a semantic layer outside Power BI, such as dbt | Old reports with own formulas -> move the most used ones first
+# fabric-q-what-is-microsoft-fabric-and-how-is-it-different-from-azure-services
+w: Microsoft Fabric is one online platform for the whole data path: bringing data in, Spark, warehouse, real-time data and Power BI. SaaS means Software as a Service: Microsoft runs it, and you only use it.
+y: In Azure, you choose separate services, connect them and give rights in each one. This is flexible, but it is a lot of work for a small team.
+h: You create a workspace | All data is stored in OneLake as Delta tables | Data Factory in Fabric brings data in | A lakehouse (Spark) or a warehouse (T-SQL) transforms it | Power BI reads the same tables with Direct Lake, without a copy | All workloads share one capacity, which you pay for
+x: Azure: storage account, Data Factory, Synapse and Power BI, four services with their own rights and bills. Fabric: one workspace. The table claims, written by Spark, is visible for SQL and for Power BI a moment later.
+u: Power BI in the center, small team -> Fabric | Special network rules or fine control -> single Azure services | Heavy Spark or machine learning -> compare with Databricks | One team uses all the capacity -> watch it, because others become slow too
+# fabric-q-lakehouse-or-warehouse-in-fabric
+w: Both store Delta tables in OneLake. A lakehouse is made for Spark, files and Python. A warehouse is made for T-SQL, with inserts, updates and transactions over several tables.
+y: The wrong choice makes daily work hard: SQL people who must write notebooks, or engineers who cannot store JSON files.
+h: Ask who will write the code | Ask which data comes: tables, or also files and JSON | Ask if you need UPDATE and transactions in T-SQL | Lakehouse: write with Spark, and read with SQL through a read-only endpoint | Warehouse: write and read with T-SQL | Both can read each other's tables
+x: Raw JSON from an API goes to a lakehouse, and a notebook makes clean tables. The finance team builds its marts in a warehouse with T-SQL procedures and reads the clean tables with a three-part name. Nothing is copied.
+u: Python, files, streaming -> lakehouse | Only T-SQL skills, stored procedures -> warehouse | Both kinds of people -> lakehouse for Bronze and Silver, warehouse for Gold | You only want to report -> either, Power BI reads both
+o: In Fabric, a lakehouse and a warehouse both keep Delta tables in OneLake, but people work with them differently.
+# fabric-q-how-would-you-move-from-power-bi-import-models-and-adf-to-fabric
+w: Import means that Power BI holds a copy of the data. Direct Lake means that it reads Delta tables in OneLake directly. The question is how to move without breaking working reports.
+y: A move of everything at once is risky and brings little at first. Some models are fine as they are.
+h: List the models with size, refresh time and users | Choose one with real pain | Bring its tables to OneLake, or create a shortcut to them | Build the model again with Direct Lake | Compare numbers, speed and capacity use | Move the users | Repeat with the next one
+x: The sales model has 40 GB, and each refresh takes 2 hours. With Direct Lake there is no copy. A refresh only tells the model to use the newest files, and that takes seconds. The small HR model refreshes in 1 minute and stays as it is.
+u: Big model, long refresh -> Direct Lake | Small model -> leave it as import | Calculated columns and Power Query steps -> move them to SQL or Spark first | ADF pipelines that work -> keep them, new ones in Fabric
+# healthcare-q-how-do-you-handle-phi-in-a-pipeline
+w: PHI is Protected Health Information: health data together with something that identifies a person, such as name, date of birth or member number. In the USA, HIPAA sets the rules.
+y: The main tables are usually well protected. Leaks happen in side places: log files, test databases, emails, Excel exports.
+h: Take only the fields that this step needs | Encrypt the data at rest and on the way | Give access by role | Mask or remove identifiers for analysis | Never write PHI to logs or error messages | Use invented data for tests | Log every access | Delete data when its time is over
+x: Bad log: "Date error for John Smith, born 1961-04-02". Good log: "Date error in record 88213, column service_date". The support team can find the record, and the log contains no patient data.
+u: Analysis of trends -> data without identifiers | Several tables must still be joined -> replace the id with a random key, and protect the mapping | An external service must process it -> only with a signed agreement (BAA) | You are not sure -> ask the privacy team before you load it
+o: PHI stands for Protected Health Information, meaning health data that can be linked to a person.
+# healthcare-q-design-a-pipeline-for-near-real-time-ems-operations
+w: EMS means Emergency Medical Services. Near real time means seconds to a minute. The question tests if you separate two needs: acting now, and reporting correctly later.
+y: One system for both is a bad compromise. Dispatch needs speed and can accept a missing detail. Billing needs completeness and can wait a day.
+h: Units send status events to a stream such as Kafka | Path 1: a small job keeps only the newest status of each unit for the live screen | Path 2: all events go unchanged to the history | A batch corrects late events and builds the reports | Alerts come when a unit sends nothing | Rights: the live view shows as little patient data as possible
+x: Unit A12 sends "arrived" at 14:05:10. The live screen shows it at 14:05:14. A tablet without network sends its event 40 minutes late. For the live view it is no longer important. In the history, the response time is corrected in the night run.
+u: Seconds and action -> stream | Reports and money -> batch with checks | No events for 5 minutes -> alarm, because silence can be a failure | Only 10 units and one screen -> a simple database may be enough, ask first
+# clinicalr-q-how-would-you-create-a-baseline-and-change-from-baseline-variable-in-r
+w: The baseline (BASE) is the value before treatment starts. Change from baseline (CHG) is the later value minus the baseline. Both are standard variables in ADaM.
+y: People start with different values. A blood pressure of 140 is good news for a person who had 160, and bad news for a person who had 125. The change shows the effect.
+h: Read the definition in the analysis plan | Take the values before the first dose, without missing ones | For each subject and test, take the last one | Mark it with ABLFL = "Y" | Join it to all rows of this subject and test as BASE | CHG = AVAL - BASE for the visits after the start
+x: Subject 1003, systolic pressure: June 1: 150, June 8: 146, first dose on June 9, July 9: 134. The baseline is 146 (the last one before the dose). CHG in July = 134 - 146 = -12.
+u: R with dplyr -> filter, group_by, slice_max, left_join | R in a company with ADaM -> derive_var_extreme_flag and derive_var_base from the package admiral | Several values on the same day -> the plan says which one, for example the average | No value before the dose -> BASE stays missing, do not invent one
+o: The baseline is the last valid value before treatment, and the change is the later value minus this baseline.
+# sdtm-q-what-is-the-difference-between-sdtm-and-adam
+w: SDTM means Study Data Tabulation Model. ADaM means Analysis Data Model. Both are standards from CDISC for data of clinical studies.
+y: The authorities receive studies from many companies. With standards, every study has the same structure, and a reviewer can understand and check it quickly.
+h: The clinic enters data in forms | It is mapped to SDTM domains, such as DM (people), AE (adverse events), LB (laboratory), VS (vital signs) | SDTM stays close to what was collected | ADaM is built from SDTM and adds analysis variables | The tables of the report are made from ADaM | A define.xml describes every variable
+x: LB: subject 1003, glucose, visit 2, result 110. ADLB: the same row with BASE = 98, CHG = 12, and flags for the population. The table program only needs to average CHG.
+u: Where is the collected value? -> SDTM | Where does the number in the table come from? -> ADaM | One row for each subject with treatment and flags -> ADSL | A derived value is needed -> ADaM, not SDTM
+o: SDTM stands for Study Data Tabulation Model and ADaM for Analysis Data Model. Both are CDISC standards.
+# sdtm-q-what-is-traceability-and-why-does-it-matter
+w: Traceability means that you can follow each number backwards: from the table to the analysis data, to SDTM, and to what the clinic wrote.
+y: A decision about a medicine depends on these numbers. If a reviewer cannot see where a number comes from, they cannot trust it.
+h: Keep the ids: USUBJID and the sequence number, such as LBSEQ | In ADaM, store which source row was used (SRCDOM, SRCSEQ) | Keep the original value next to the changed one | Write the rule into the specification and define.xml | Keep the program in version control | Test by following a few numbers by hand
+x: The table shows a mean change of 5.2. In ADLB, subject 1003 has CHG = 12, BASE = 98, AVAL = 110 and SRCSEQ = 14. In LB, row 14 has the result 110 of June 9. In the form, the clinic entered 110. The chain is complete.
+u: A value was filled in -> mark it with a flag (DTYPE) | Rows were removed -> keep them and use a flag, so the reader sees them | In data engineering -> the similar word is lineage, usually for columns and not for single records
+# ai-q-what-is-rag-and-why-use-it-instead-of-fine-tuning
+w: RAG means Retrieval-Augmented Generation. The system first searches your documents and gives the best passages to the model, together with the question. Fine-tuning means training an existing model further with your examples.
+y: A language model does not know your internal documents, and its knowledge ends at some date. RAG gives it the facts at the moment of the question.
+h: Documents are split into chunks | Each chunk becomes a vector (embedding), a list of numbers for its meaning | The vectors are stored in an index | The question also becomes a vector | The system finds the nearest chunks, and maybe sorts them again | The model answers from these chunks and names the source
+x: "How many vacation days can I move to next year?" The search finds page 12 of the policy: "up to 5 days". The model answers "5 days, see page 12". In January the rule changes to 3. You index the new page, and the next answer is right, without training.
+u: Facts that change, sources needed -> RAG | A fixed style or format, many examples -> fine-tuning | A short document -> put it directly into the prompt | Numbers from tables -> SQL, not RAG
+o: RAG stands for Retrieval-Augmented Generation.
+# ai-q-why-run-the-model-on-premises
+w: On-premises means on your own servers, not at a cloud provider. An open model, such as Gemma, can be downloaded and run there, for example with Ollama.
+y: With an external service, the text of each question and document leaves your network. In healthcare, that needs contracts and checks, or it is not allowed at all.
+h: Choose an open model that fits into the memory of your GPU | Load it in a smaller number format (quantized) | Run it as a local service | Connect the document search | Allow access only inside the network | Test the quality with real questions | Plan updates and monitoring
+x: A model with 9 billion parameters in 4-bit needs about 5 to 6 GB, plus memory for the text. It runs on one normal GPU. The text of the documents never leaves the building, and there is no price for each question.
+u: Very private data -> own servers, or a private cloud with a contract | You need the best quality -> a big cloud model | Few questions a day -> the cloud is often cheaper than an own GPU | Many users at the same time -> a serving system such as vLLM
+# ai-q-your-rag-system-gives-wrong-answers-how-do-you-debug-it
+w: RAG has two halves: finding the text (retrieval) and writing the answer (generation). Debugging means to find out which half is wrong.
+y: If the right text was not found, no model can answer well. Changing the model then only costs time.
+h: Take a wrong answer and write down the right one with its source page | Is this page in the index? | Was it in the results? | At which position? | Was it complete, or cut in the middle? | If it was there, does the prompt say "answer only from the text"? | Only then compare models | Save the case as a test
+x: Question: "What is the limit for oxygen on short trips?" The answer is in a table. The table was split, so the numbers are in chunk 8 and the headings in chunk 7. Only chunk 8 was found, and the model guessed the meaning. Fix: keep tables together and repeat the heading.
+u: Not in the index -> loading problem | In the index but not found -> chunking, keyword search together with vector search, better question | Found, but on position 9 -> reranking | Found, and the answer is wrong -> prompt or model | The document is old -> updating of the index
+# ai-q-design-a-natural-language-to-sql-assistant-for-business-users
+w: The user writes a question in normal language, and the system creates SQL, runs it and shows the result. A semantic layer is the place where business words are connected to tables and formulas.
+y: The model can write correct SQL that answers the wrong question. "Delay" can mean planned minus real arrival, or days in the warehouse. If nobody defines it, the model guesses.
+h: Define the terms, metrics and synonyms | Give the model only the views it may use | Add good example questions with their SQL | The model writes the query | Your code checks it: only SELECT, allowed views, a row limit | It runs with the rights of the user | The user sees the answer and the SQL | Wrong answers become new test cases
+x: "Which routes had the most delay last quarter?" The layer knows: delay = actual arrival minus planned arrival, in hours. Quarter = finance calendar. The query groups by route and returns the top 10. Without the definition, the model might use the shipping date.
+u: Fixed company numbers -> let the model choose a defined metric, not write the formula | Free exploration by analysts -> allow SQL, with a warning | The question is not clear -> ask back | Private data -> the rights of the user, never of an administrator
+# ai-q-what-does-a-data-engineer-do-in-an-ai-project
+w: An AI project needs data that is complete, current, allowed and tested. Building and running this is data engineering. The model is only one part.
+y: Many AI pilots work with ten chosen documents. In real use there are 50,000 documents, with old versions, scans and secret files. That is where projects fail.
+h: Collect the documents from their systems | Extract text, tables and dates | Remove copies and old versions | Split them and create embeddings | Store the access rights with each chunk | Update and delete when the source changes | Log questions and answers | Measure quality with a test set
+x: A document is deleted because it was wrong. If only the file goes, its 14 chunks stay in the index, and the assistant still quotes it. The pipeline must delete the chunks too, and you need a daily comparison of both lists.
+u: Answers are old -> look at the update of the index | Someone sees a secret text -> rights must be filtered in the search, not after it | Nobody knows if it is good -> build the test set first | Costs rise -> log tokens for each request
+# genai-q-what-is-the-difference-between-an-llm-rag-and-an-agent
+w: LLM means Large Language Model: a model that writes text by predicting the next piece. RAG adds a search in your documents. An agent is an LLM that can use tools and decide on the next step.
+y: The three have different costs and risks. If a simple prompt solves the task, an agent only adds errors.
+h: LLM: question in, text out | RAG: question, search, text with the best passages, answer with source | Agent: question, the model chooses a tool | Your code runs the tool | The model reads the result and decides again | It stops when the goal is reached or the limit of steps is reached
+x: LLM: "Write a friendly reminder for an unpaid bill." RAG: "What does our contract with payer B say about late payment?" Agent: "Find all bills older than 60 days and prepare a reminder for each." It calls the database, reads the list and creates drafts.
+u: Writing, summarizing, translating -> LLM | Questions about your documents -> RAG | Several steps with changing order -> agent | The steps are always the same -> normal code with an LLM in one step
+o: LLM stands for Large Language Model, and RAG for Retrieval-Augmented Generation.
+# genai-q-how-do-you-reduce-hallucinations
+w: A hallucination is an answer that sounds right but is not true or is not in the source. The model does not lie. It writes the most probable text.
+y: The answer looks confident, so people believe it. In healthcare or finance, one invented number can cause real damage.
+h: Give the model the right text (RAG) | Tell it to answer only from this text | Allow it to say "I cannot find this" | Ask for the source with each statement | Check with code if the quoted source exists | Test with questions that have no answer | Let a person check important cases
+x: Question: "What is the limit for service X?" The policy does not mention X. Without rules, the model says "usually $500". With the rules, it says "The policy does not mention service X. The nearest topics are on pages 4 and 9."
+u: The right text was missing -> improve the search | The text was there, but the answer adds things -> stricter prompt, source for each sentence | Calculations are wrong -> let a tool calculate | Risky decision -> a person approves
+o: A hallucination is when the model gives an answer that sounds right but isn't supported by facts.
+# genai-q-how-would-you-build-an-ai-agent-for-a-business-process
+w: An agent for a business process does some of the steps that people do today: reading, looking up, preparing. The design question is what it may do alone, and what a person must approve.
+y: If you automate the whole process at once, you cannot see which step makes mistakes. A small useful part gives value sooner and with less risk.
+h: Watch people do the work, and write down steps and exceptions | Mark the steps that need reading or judgment | Do the other steps with normal code | Give the agent a few tools with small rights | Test on old cases with known results | Start in suggestion mode | Measure how often people change the suggestion | Automate only the safe cases
+x: Prior authorization, 100 old cases. The agent extracts 8 fields for each. 96% of the fields are right. The payer's rules are checked by code. In the first month, staff approve each request, and they change 7 of 100. The time for each case falls, and nothing is sent without a person.
+u: Fixed rules -> code | Reading free text -> model | Payment, deletion, medical decision -> a person approves | Wrong results are expensive -> stay longer in suggestion mode
+# genai-q-how-do-you-handle-a-tool-call-that-fails
+w: A tool call is a request from the model, for example get_claim(88). Your code runs it. The call can fail because of wrong inputs, a network problem or missing rights.
+y: Without a plan, the agent repeats the same wrong call many times, or it invents a result. Both cost money and trust.
+h: Check the input with a schema before running it | Run it with a timeout | Temporary error: try again a few times, only if a repeat is safe | Wrong input: return a clear message to the model | No rights: stop and say so | Count all steps and stop at a limit | Log each call with input and result
+x: The model calls get_claim("88A"). The check answers: "claim_id must be a number, for example 88". The model calls get_claim(88) and gets the claim. A second case: create_payment ends in a timeout. The code does not repeat it, because the payment may already exist. It first asks for the status.
+u: Reading data -> retry is safe | Writing data -> only with an id that prevents doubles | The same error three times -> hand over to a person | The message is unclear -> improve the message, the model learns from it in this conversation
+o: A tool call is when the model asks my code to run a function, such as looking up a claim.
+# genai-q-how-do-you-evaluate-an-llm-application-before-launch
+w: Evaluation means measuring quality with a fixed set of cases before users see it. The text changes each time, so you need more than "it looked good in the demo".
+y: A demo shows five good answers. In real use, the sixth question is about something you did not think of. And each change of the prompt can break old answers.
+h: Collect real questions, also difficult ones and some without an answer | Agree on the right answer and source with experts | Measure the search: was the right page found? | Measure the answer: is it correct, and is it supported by the source? | Measure safety, time and cost | Compare each new version with the last one | Start with a small group and add the mistakes to the set
+x: 100 questions. The right page is found in 91. The answer is right in 86. 10 questions have no answer, and the system says so in 9. A new prompt gives 90 right answers but only 6 of 10 "not found". So it invents more, and you do not release it.
+u: The output has fixed fields -> compare with code | The output is free text -> a person, or a second model as a judge that you check with people | Safety -> attack tests | After the launch -> user feedback and random samples
+# genai-q-when-would-you-fine-tune-a-model
+w: Fine-tuning means that you train an existing model further with your own examples. The model changes its weights, so it learns a behavior.
+y: It costs time, data and testing, and you must repeat it when a new base model comes. Many teams do it although a better prompt would be enough.
+h: Try a clear prompt with 3 to 5 examples | Add RAG if facts are missing | Try a stronger model | Collect several hundred to several thousand good examples | Keep some of them only for the test | Train, usually with a small method such as LoRA | Compare with the old solution on the same test
+x: The task: sort messages into 12 classes. A large model with a prompt reaches 93%. A small model with a prompt reaches 81%. After fine-tuning with 3,000 examples, the small one reaches 92%, and it is faster and costs much less for each message.
+u: Facts change -> RAG | Style or format, always the same -> fine-tuning | A cheap small model for one narrow task -> fine-tuning | Fewer than about a hundred examples -> put the best ones in the prompt
+o: Fine-tuning means training an existing model further with our own examples, so its behavior changes.

@@ -1,0 +1,520 @@
+@ I|Data quality|Value outside the allowed list
+p: Status in orders should be 'complete' or 'cancelled'. Return any other value with its count.
+sql:
+SELECT status, COUNT(*) AS n FROM orders
+WHERE status NOT IN ('complete', 'cancelled') OR status IS NULL
+GROUP BY status;
+x: The explicit IS NULL is needed because NOT IN skips NULLs.
+n: Send unknown values to a quarantine table rather than failing the whole load, unless the column drives money.
+@ I|Data quality|Audit runs where rows were lost
+p: From load_audit return run_id, table_name and rows_lost where fewer rows were loaded than read.
+sql:
+SELECT run_id, table_name, rows_read - rows_loaded AS rows_lost
+FROM load_audit WHERE rows_loaded < rows_read ORDER BY run_id;
+x: Run 2 says 'ok' but lost 2 rows. Status alone is not enough; compare the counts.
+n: Keep audit rows per table and run. They cost almost nothing and answer most incident questions.
+@ I|Data quality|Detect an unusual row-count drop
+p: For successful order loads, flag runs whose rows_loaded is less than half the previous run's. Return run_id, rows_loaded, prev_rows.
+sql:
+WITH r AS (
+  SELECT run_id, rows_loaded, LAG(rows_loaded) OVER (ORDER BY run_id) AS prev_rows
+  FROM load_audit WHERE table_name = 'orders' AND status = 'ok'
+)
+SELECT * FROM r WHERE rows_loaded < 0.5 * prev_rows;
+x: The job succeeded, but the source probably delivered a partial file. Volume checks catch what status checks miss.
+n: Compare with the same weekday or a rolling average to avoid false alarms on weekends.
+@ I|Reconciliation|Compare counts and totals
+p: Return one row per system ('source', 'target') with row count and balance total for src_accounts and tgt_accounts.
+sql:
+SELECT 'source' AS system, COUNT(*) AS row_count, SUM(balance) AS total FROM src_accounts
+UNION ALL
+SELECT 'target', COUNT(*), SUM(balance) FROM tgt_accounts;
+x: Both sides have 4 rows, yet the totals differ. Matching counts do not prove matching data.
+n: Start with count and sum, then drill to key level only when they disagree.
+@ I|Reconciliation|Key-level differences
+p: Compare source and target accounts. Return id and a diff column: 'missing in target', 'missing in source' or 'balance differs'.
+sql:
+SELECT COALESCE(s.id, t.id) AS id,
+       CASE WHEN t.id IS NULL THEN 'missing in target'
+            WHEN s.id IS NULL THEN 'missing in source'
+            ELSE 'balance differs' END AS diff
+FROM src_accounts s FULL OUTER JOIN tgt_accounts t ON t.id = s.id
+WHERE t.id IS NULL OR s.id IS NULL OR s.balance <> t.balance
+ORDER BY id;
+x: A FULL OUTER JOIN sees both missing sides at once.
+n: If balance can be NULL, compare with IS DISTINCT FROM, because <> misses NULL against a value.
+@ I|Reconciliation|Row comparison with EXCEPT
+p: Return rows (id, name, balance) that are in source but not identical in target.
+sql:
+SELECT id, name, balance FROM src_accounts
+EXCEPT
+SELECT id, name, balance FROM tgt_accounts
+ORDER BY id;
+x: EXCEPT compares whole rows and treats NULLs as equal, so it needs no column-by-column logic.
+n: Run it in both directions for a full check. It also removes duplicates, so it will not reveal extra copies.
+@ I|Incremental load|Pick only new or changed rows
+p: Using etl_watermark for 'accounts', return ids from src_accounts updated after the last load.
+sql:
+SELECT s.id, s.updated_at
+FROM src_accounts s
+WHERE s.updated_at > (SELECT last_loaded FROM etl_watermark WHERE table_name = 'accounts')
+ORDER BY s.id;
+x: The high-water mark limits each run to changes since the previous one.
+n: A strict > can miss rows that share the boundary timestamp. Use >= with an idempotent merge, or subtract a small overlap.
+@ I|Incremental load|Advance the watermark safely
+p: Update the 'accounts' watermark to the greatest updated_at in src_accounts, then return the row.
+sql:
+UPDATE etl_watermark
+SET last_loaded = (SELECT MAX(updated_at) FROM src_accounts)
+WHERE table_name = 'accounts';
+SELECT * FROM etl_watermark WHERE table_name = 'accounts';
+x: Take the value from the data you loaded, not from the clock. Move it only after the load commits.
+n: If the source batch is empty MAX returns NULL, so wrap it in COALESCE with the old value.
+@ I|Upsert|Upsert source into target
+p: Insert new accounts and update changed ones from src_accounts into tgt_accounts. Return id and balance from target.
+sql:
+INSERT INTO tgt_accounts(id, name, balance, updated_at)
+SELECT id, name, balance, updated_at FROM src_accounts WHERE true
+ON CONFLICT(id) DO UPDATE SET
+  name = excluded.name, balance = excluded.balance, updated_at = excluded.updated_at
+WHERE excluded.updated_at > tgt_accounts.updated_at;
+SELECT id, balance FROM tgt_accounts ORDER BY id;
+sf:
+MERGE INTO tgt_accounts t USING src_accounts s ON t.id = s.id
+WHEN MATCHED AND s.updated_at > t.updated_at THEN
+  UPDATE SET name = s.name, balance = s.balance, updated_at = s.updated_at
+WHEN NOT MATCHED THEN INSERT (id, name, balance, updated_at)
+  VALUES (s.id, s.name, s.balance, s.updated_at);
+x: The timestamp guard makes it idempotent and stops an older record overwriting a newer one.
+n: MERGE needs a unique source key. Dedupe the source first, and add a partition filter to the ON clause to limit the scan.
+@ I|Soft delete|Mark rows missing from source as deleted
+p: Set is_deleted = 1 in tgt_accounts for ids no longer in src_accounts. Return id and is_deleted.
+sql:
+UPDATE tgt_accounts SET is_deleted = 1
+WHERE NOT EXISTS (SELECT 1 FROM src_accounts s WHERE s.id = tgt_accounts.id);
+SELECT id, is_deleted FROM tgt_accounts ORDER BY id;
+x: A soft delete keeps history and can be undone. It needs a FULL source extract; run against an incremental batch it would delete almost everything.
+n: Guard it: abort when the source row count falls below an expected threshold.
+@ I|SCD Type 1|Overwrite the current value
+p: In dim_customer overwrite the city of current rows with the latest city in customer_updates. No history. Return customer_id and city for current rows.
+sql:
+UPDATE dim_customer AS d
+SET city = u.city
+FROM (SELECT customer_id, city, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY updated_at DESC) AS rn
+      FROM customer_updates) u
+WHERE u.rn = 1 AND u.customer_id = d.customer_id AND d.is_current = 1;
+SELECT customer_id, city FROM dim_customer WHERE is_current = 1 ORDER BY customer_id;
+x: Type 1 is right for corrections, such as fixing a typo, where nobody needs the old value.
+n: Old facts will now report under the new city. Tell report users before choosing Type 1.
+@ I|SCD Type 2|Point-in-time lookup
+p: Find Omar's (customer 3) city as of 2025-02-20 from dim_customer.
+sql:
+SELECT city FROM dim_customer
+WHERE customer_id = 3 AND '2025-02-20' >= valid_from AND '2025-02-20' < valid_to;
+x: Half-open validity ranges guarantee exactly one match on a boundary date.
+n: Using 9999-12-31 for open rows avoids OR valid_to IS NULL in every join.
+@ I|SCD Type 2|Join facts to the version valid at the time
+p: Return order_id and the customer's city at the time of the order, for customers 1 to 3, using dim_customer.
+sql:
+SELECT o.order_id, d.city
+FROM orders o
+JOIN dim_customer d ON d.customer_id = o.customer_id
+ AND o.order_date >= d.valid_from AND o.order_date < d.valid_to
+WHERE o.customer_id <= 3
+ORDER BY o.order_id;
+x: Joining on customer_id alone would return two rows for each of Omar's orders.
+n: Do this once at load time and store the surrogate key in the fact table, so reports use a simple equality join.
+@ I|Recursive CTE|Generate a date dimension
+p: Produce every date from 2025-01-30 to 2025-02-02 with an is_weekend flag (1 or 0).
+sql:
+WITH RECURSIVE c(d) AS (
+  SELECT '2025-01-30' UNION ALL SELECT date(d, '+1 day') FROM c WHERE d < '2025-02-02'
+)
+SELECT d, CASE WHEN strftime('%w', d) IN ('0', '6') THEN 1 ELSE 0 END AS is_weekend FROM c;
+x: The anchor row starts it, the recursive part adds one day, and WHERE stops it.
+n: Without a stop condition it loops until the engine's limit. Build the date dimension once and store it.
+@ I|Recursive CTE|Org chart with levels
+p: List every employee with their level (top person is 1) and path of names such as Asha > Ben.
+sql:
+WITH RECURSIVE org AS (
+  SELECT emp_id, name, 1 AS level, name AS path FROM employees WHERE manager_id IS NULL
+  UNION ALL
+  SELECT e.emp_id, e.name, o.level + 1, o.path || ' > ' || e.name
+  FROM employees e JOIN org o ON e.manager_id = o.emp_id
+)
+SELECT name, level, path FROM org ORDER BY path;
+x: Each pass joins the next layer of reports to the rows found so far.
+n: Bad data can contain a cycle. Track visited ids or cap the depth.
+@ I|Analytics|Repeat-purchase customers
+p: Return customers with completed orders in at least 3 different months, with the month count.
+sql:
+SELECT customer_id, COUNT(DISTINCT strftime('%Y-%m', order_date)) AS months
+FROM orders WHERE status = 'complete'
+GROUP BY customer_id
+HAVING COUNT(DISTINCT strftime('%Y-%m', order_date)) >= 3;
+x: Count distinct months, not orders, because two orders in the same month are one month.
+n: On billions of rows use APPROX_COUNT_DISTINCT when a small error is acceptable.
+@ I|Analytics|Days from signup to first order
+p: For each customer return name and days from signup to first order (NULL if none).
+sql:
+SELECT c.name, CAST(julianday(MIN(o.order_date)) - julianday(c.signup_date) AS INTEGER) AS days_to_first
+FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id
+GROUP BY c.customer_id, c.name, c.signup_date ORDER BY c.customer_id;
+x: MIN picks the first order; the LEFT JOIN keeps customers who never bought.
+n: Reporting only converted customers makes the average look better than it is, so show the non-converted count next to it.
+@ I|Analytics|Median salary
+p: Return the median salary across all employees without a built-in median function.
+sql:
+WITH r AS (
+  SELECT salary, ROW_NUMBER() OVER (ORDER BY salary) AS rn, COUNT(*) OVER () AS n FROM employees
+)
+SELECT AVG(salary) AS median FROM r WHERE rn IN ((n + 1) / 2, (n + 2) / 2);
+sf:
+SELECT MEDIAN(salary) FROM employees;
+x: With an even row count the two middle rows are averaged; with an odd count both expressions point to the same row.
+n: Exact medians need a full sort. APPROX_PERCENTILE is much cheaper on big data.
+@ I|Analytics|Most common value per group
+p: For each city return the most frequent order status among its customers. Break ties alphabetically.
+sql:
+WITH c AS (
+  SELECT cu.city, o.status, COUNT(*) AS n,
+         ROW_NUMBER() OVER (PARTITION BY cu.city ORDER BY COUNT(*) DESC, o.status) AS rn
+  FROM customers cu JOIN orders o ON o.customer_id = cu.customer_id
+  GROUP BY cu.city, o.status
+)
+SELECT city, status, n FROM c WHERE rn = 1 ORDER BY city;
+x: Window functions run after GROUP BY, so you can rank by COUNT(*) directly.
+n: The explicit tie-break makes the answer reproducible.
+@ I|Analytics|Bucket orders into size ranges
+p: Count orders in the ranges 0-99, 100-499 and 500+. Show ranges in size order, even though they are text.
+sql:
+SELECT CASE WHEN amount < 100 THEN '0-99' WHEN amount < 500 THEN '100-499' ELSE '500+' END AS size,
+       COUNT(*) AS orders
+FROM orders GROUP BY size ORDER BY MIN(amount);
+x: Ordering by MIN(amount) sorts the text labels by their real size.
+n: Keep the ranges in a lookup table when the business changes them often.
+@ I|DML|Update from another table
+p: In employees, set the salary of everyone in Billing to 5% more. Return name and new salary for Billing.
+sql:
+UPDATE employees SET salary = CAST(salary * 1.05 AS INTEGER)
+WHERE dept_id = (SELECT dept_id FROM departments WHERE dept_name = 'Billing');
+SELECT name, salary FROM employees WHERE dept_id = 20 ORDER BY name;
+x: This update is NOT idempotent: a retry gives another 5%. Compute from a stored base value in pipelines.
+n: Run the WHERE clause as a SELECT first and check the row count before updating production.
+@ I|DML|Delete and insert a partition
+p: Reload April 2025 orders safely: delete April from orders, insert (201, 5, '2025-04-20', 'complete', 75), and return April's order_ids.
+sql:
+BEGIN;
+DELETE FROM orders WHERE order_date >= '2025-04-01' AND order_date < '2025-05-01';
+INSERT INTO orders VALUES (201, 5, '2025-04-20', 'complete', 75);
+COMMIT;
+SELECT order_id FROM orders WHERE order_date >= '2025-04-01' AND order_date < '2025-05-01';
+x: Delete-then-insert for a whole period is idempotent: run it twice and the result is the same. The transaction stops readers seeing an empty month.
+n: Usually faster than MERGE when most of the partition changes.
+@ A|SCD Type 2|Load a full SCD Type 2 change
+p: Apply customer_updates to dim_customer as SCD Type 2: use the newest update per customer, close changed current rows with valid_to = updated_at, insert new versions and new customers. Return customer_id, city, valid_from, valid_to, is_current.
+sql:
+CREATE TEMP TABLE chg AS
+SELECT u.customer_id, u.name, u.city, u.updated_at
+FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY updated_at DESC) AS rn FROM customer_updates) u
+LEFT JOIN dim_customer d ON d.customer_id = u.customer_id AND d.is_current = 1
+WHERE u.rn = 1 AND (d.customer_id IS NULL OR d.city <> u.city OR d.name <> u.name);
+UPDATE dim_customer SET valid_to = (SELECT updated_at FROM chg WHERE chg.customer_id = dim_customer.customer_id), is_current = 0
+WHERE is_current = 1 AND customer_id IN (SELECT customer_id FROM chg);
+INSERT INTO dim_customer(customer_id, name, city, valid_from, valid_to, is_current)
+SELECT customer_id, name, city, updated_at, '9999-12-31', 1 FROM chg;
+SELECT customer_id, city, valid_from, valid_to, is_current FROM dim_customer ORDER BY customer_id, valid_from;
+sf:
+MERGE INTO dim_customer d
+USING (
+  SELECT customer_id AS merge_key, c.* FROM chg c
+  UNION ALL
+  SELECT NULL, c.* FROM chg c
+  JOIN dim_customer x ON x.customer_id = c.customer_id AND x.is_current
+) s ON d.customer_id = s.merge_key AND d.is_current
+WHEN MATCHED THEN UPDATE SET valid_to = s.updated_at, is_current = FALSE
+WHEN NOT MATCHED THEN INSERT (customer_id, name, city, valid_from, valid_to, is_current)
+  VALUES (s.customer_id, s.name, s.city, s.updated_at, '9999-12-31', TRUE);
+x: Three steps: detect real changes, close the old version, insert the new one. The single MERGE feeds each changed row twice, once to close and once (with a NULL key) to insert.
+n: Compute the change set once and reuse it. Compare a hash of the tracked columns when there are many. Run it all in one transaction.
+@ A|SCD Type 2|Find overlapping validity ranges
+p: Insert a bad row into dim_customer (customer 1, city 'Miami', valid 2025-02-01 to 2025-03-01, is_current 0), then return customer_ids that have overlapping versions.
+sql:
+INSERT INTO dim_customer(customer_id, name, city, valid_from, valid_to, is_current)
+VALUES (1, 'Maya', 'Miami', '2025-02-01', '2025-03-01', 0);
+SELECT DISTINCT a.customer_id
+FROM dim_customer a JOIN dim_customer b
+  ON a.customer_id = b.customer_id AND a.sk < b.sk
+ AND a.valid_from < b.valid_to AND b.valid_from < a.valid_to;
+x: Two half-open ranges overlap when each starts before the other ends. Overlaps make fact joins return duplicates.
+n: Ship this as a test on every SCD2 table. Using LEAD(valid_from) < valid_to avoids the self join.
+@ A|SCD Type 2|Build SCD2 ranges from a change log
+p: From customer_updates build versions per customer (removing exact duplicates) with valid_from and valid_to. Open rows end 9999-12-31.
+sql:
+WITH d AS (SELECT DISTINCT customer_id, city, updated_at FROM customer_updates)
+SELECT customer_id, city, updated_at AS valid_from,
+       COALESCE(LEAD(updated_at) OVER (PARTITION BY customer_id ORDER BY updated_at), '9999-12-31') AS valid_to
+FROM d ORDER BY customer_id, valid_from;
+x: The next change date closes the current version, so LEAD builds the history in one pass.
+n: This is how you backfill a dimension. If consecutive rows can carry the same value, collapse them first with LAG.
+@ A|CDC|Apply a CDC stream
+p: Apply cdc_events to tgt_accounts. Use only the last event per id: delete on D, otherwise upsert. Return id and balance.
+sql:
+CREATE TEMP TABLE last_evt AS
+SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY seq DESC) AS rn FROM cdc_events) WHERE rn = 1;
+DELETE FROM tgt_accounts WHERE id IN (SELECT id FROM last_evt WHERE op = 'D');
+INSERT INTO tgt_accounts(id, name, balance)
+SELECT id, name, balance FROM last_evt WHERE op <> 'D'
+ON CONFLICT(id) DO UPDATE SET name = excluded.name, balance = excluded.balance;
+SELECT id, balance FROM tgt_accounts ORDER BY id;
+sf:
+MERGE INTO tgt_accounts t USING (
+  SELECT * FROM cdc_events QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY seq DESC) = 1
+) s ON t.id = s.id
+WHEN MATCHED AND s.op = 'D' THEN DELETE
+WHEN MATCHED THEN UPDATE SET name = s.name, balance = s.balance
+WHEN NOT MATCHED AND s.op <> 'D' THEN INSERT (id, name, balance) VALUES (s.id, s.name, s.balance);
+x: Account 6 was inserted, updated and deleted in the same batch, so it must never appear. Reducing to the last event per key handles that.
+n: Order by a source sequence number (LSN or SCN), never by arrival time.
+@ A|CDC|Detect changes with a row comparison
+p: Without a timestamp, classify src_accounts against tgt_accounts as 'insert', 'update', 'delete' or 'same', comparing name and balance.
+sql:
+SELECT COALESCE(s.id, t.id) AS id,
+       CASE WHEN t.id IS NULL THEN 'insert'
+            WHEN s.id IS NULL THEN 'delete'
+            WHEN s.name IS NOT t.name OR s.balance IS NOT t.balance THEN 'update'
+            ELSE 'same' END AS change
+FROM src_accounts s FULL OUTER JOIN tgt_accounts t ON t.id = s.id
+ORDER BY id;
+sf:
+-- compare one hash instead of every column
+CASE WHEN HASH(s.name, s.balance) <> HASH(t.name, t.balance) THEN 'update' END
+x: Snapshot comparison is the fallback when the source has no CDC or updated_at. The comparison must be NULL-safe.
+n: Store the row hash on the target so you do not recompute it. HASH in Snowflake is fast but not collision-proof; use SHA2 when it must be.
+@ A|Late data|Late-arriving orders
+p: The orders watermark is 2025-03-15. Return orders to reprocess using a 14-day lookback, as order_id and order_date.
+sql:
+SELECT order_id, order_date FROM orders
+WHERE order_date >= (SELECT date(last_loaded, '-14 day') FROM etl_watermark WHERE table_name = 'orders')
+ORDER BY order_id;
+x: The overlap re-reads recent data so late records are caught. It is only safe when the load is idempotent.
+n: Set the lookback from measured lateness. A cleaner fix is to track ingestion time separately from event time.
+@ A|Late data|Late-arriving dimension
+p: Orders for a customer missing from dim_customer still need a key. Return order_id and the current sk, using -1 where there is no match. Orders 101, 108 and 104 only.
+sql:
+SELECT o.order_id, COALESCE(d.sk, -1) AS customer_sk
+FROM orders o LEFT JOIN dim_customer d ON d.customer_id = o.customer_id AND d.is_current = 1
+WHERE o.order_id IN (101, 104, 108) ORDER BY o.order_id;
+x: The "unknown member" row keeps the fact, so revenue totals stay right while you wait for the dimension.
+n: Alternatively insert a placeholder row with the real business key and fill in the details later. Monitor how many -1 keys you have.
+@ A|Window functions|Forward-fill missing readings
+p: Fill NULL temps with the last known value for each device. Return device_id, read_at and temp_filled.
+sql:
+WITH g AS (
+  SELECT *, COUNT(temp) OVER (PARTITION BY device_id ORDER BY read_at) AS grp FROM readings
+)
+SELECT device_id, read_at, MAX(temp) OVER (PARTITION BY device_id, grp) AS temp_filled
+FROM g ORDER BY device_id, read_at;
+sf:
+SELECT device_id, read_at,
+  LAST_VALUE(temp IGNORE NULLS) OVER (PARTITION BY device_id ORDER BY read_at
+    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS temp_filled
+FROM readings;
+x: COUNT(temp) only grows on real values, so each reading and the NULLs after it share a group.
+n: IGNORE NULLS is simpler where it exists. Cap how far you fill, or a dead sensor looks healthy.
+@ A|Window functions|Detect a sudden spike
+p: Return readings where temp rose by more than 20 from that device's previous non-NULL reading, with the change.
+sql:
+WITH r AS (
+  SELECT device_id, read_at, temp, LAG(temp) OVER (PARTITION BY device_id ORDER BY read_at) AS prev
+  FROM readings WHERE temp IS NOT NULL
+)
+SELECT device_id, read_at, temp - prev AS jump FROM r WHERE temp - prev > 20;
+x: Filtering NULLs first makes LAG return the last real reading.
+n: In telemetry, combine this with a time limit so two readings a day apart are not compared.
+@ A|Gaps and islands|Sessionize events
+p: Treat trips by the same unit as one shift when the next dispatch is within 120 minutes. Return unit_id, shift number, start, and trips in it.
+sql:
+WITH f AS (
+  SELECT *, CASE WHEN (julianday(dispatched_at) - julianday(LAG(dispatched_at) OVER (PARTITION BY unit_id ORDER BY dispatched_at))) * 1440 <= 120
+            THEN 0 ELSE 1 END AS new_shift
+  FROM trips
+), s AS (
+  SELECT *, SUM(new_shift) OVER (PARTITION BY unit_id ORDER BY dispatched_at) AS shift_no FROM f
+)
+SELECT unit_id, shift_no, MIN(dispatched_at) AS started, COUNT(*) AS trips
+FROM s GROUP BY unit_id, shift_no ORDER BY unit_id, shift_no;
+x: Flag the start of each session, then a running sum of flags gives every row its session number.
+n: The same pattern does web sessions with a 30-minute gap. Spark offers session_window for streams.
+@ A|Gaps and islands|Merge overlapping intervals
+p: Merge the overlapping ranges (1-4), (3-6), (8-10), (9-9) into continuous ranges.
+sql:
+WITH r(s, e) AS (VALUES (1,4),(3,6),(8,10),(9,9)),
+f AS (
+  SELECT s, e, CASE WHEN s <= MAX(e) OVER (ORDER BY s, e ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) THEN 0 ELSE 1 END AS new_grp
+  FROM r
+), g AS (SELECT s, e, SUM(new_grp) OVER (ORDER BY s, e) AS grp FROM f)
+SELECT MIN(s) AS range_start, MAX(e) AS range_end FROM g GROUP BY grp ORDER BY 1;
+x: Compare each start with the greatest end seen SO FAR, not just the previous row's end, because (9-9) sits inside (8-10).
+n: Used for insurance coverage periods, shift overlaps and SCD cleanup.
+@ A|Analytics|Cohort retention
+p: Group customers by the month of their first completed order. For each cohort return size and how many ordered again in the next calendar month.
+sql:
+WITH o AS (SELECT DISTINCT customer_id, date(order_date, 'start of month') AS m FROM orders WHERE status = 'complete'),
+f AS (SELECT customer_id, MIN(m) AS cohort FROM o GROUP BY customer_id)
+SELECT f.cohort, COUNT(DISTINCT f.customer_id) AS size,
+       COUNT(DISTINCT CASE WHEN o.m = date(f.cohort, '+1 month') THEN o.customer_id END) AS retained_m1
+FROM f JOIN o ON o.customer_id = f.customer_id
+GROUP BY f.cohort ORDER BY f.cohort;
+x: Fix each customer's cohort first, then count the ones active one month later.
+n: Precompute a customer-by-month activity table so any retention window becomes a cheap query.
+@ A|Analytics|Order funnel
+p: Count customers who signed up, placed any order, completed an order, and completed 2 or more. Return stage and n in funnel order.
+sql:
+WITH c AS (
+  SELECT cu.customer_id, COUNT(o.order_id) AS any_order,
+         SUM(CASE WHEN o.status = 'complete' THEN 1 ELSE 0 END) AS done
+  FROM customers cu LEFT JOIN orders o ON o.customer_id = cu.customer_id GROUP BY cu.customer_id
+)
+SELECT '1 signed up' AS stage, COUNT(*) AS n FROM c
+UNION ALL SELECT '2 ordered', COUNT(*) FROM c WHERE any_order > 0
+UNION ALL SELECT '3 completed', COUNT(*) FROM c WHERE done > 0
+UNION ALL SELECT '4 repeated', COUNT(*) FROM c WHERE done > 1;
+x: One row per customer first, then count at each threshold. Each stage is a subset of the one before.
+n: Do the heavy join once in the CTE; the four counts are cheap.
+@ A|Analytics|Pareto customers
+p: Return the customers who together make up the first 80% of completed revenue, with running percent to 1 decimal. Include the customer who crosses the line.
+sql:
+WITH s AS (SELECT customer_id, SUM(amount) AS spend FROM orders WHERE status = 'complete' GROUP BY customer_id),
+r AS (
+  SELECT customer_id, spend,
+         100.0 * SUM(spend) OVER (ORDER BY spend DESC, customer_id ROWS UNBOUNDED PRECEDING) / SUM(spend) OVER () AS running_pct
+  FROM s
+)
+SELECT customer_id, spend, ROUND(running_pct, 1) AS running_pct FROM r
+WHERE running_pct - 100.0 * spend / (SELECT SUM(spend) FROM s) < 80
+ORDER BY spend DESC;
+x: Subtracting the row's own share tests the total before this customer, so the one who crosses 80% is kept.
+n: Two window functions over a small aggregate cost very little; the aggregation is the main work.
+@ A|Analytics|Year-to-date by region with missing months
+p: From monthly_sales return region, month and year-to-date amount for Jan, Feb and Mar, including West in February.
+sql:
+WITH months(m, n) AS (VALUES ('Jan',1),('Feb',2),('Mar',3)),
+grid AS (SELECT r.region, m.m, m.n FROM (SELECT DISTINCT region FROM monthly_sales) r CROSS JOIN months m)
+SELECT g.region, g.m AS month,
+       SUM(COALESCE(s.amount, 0)) OVER (PARTITION BY g.region ORDER BY g.n) AS ytd
+FROM grid g LEFT JOIN monthly_sales s ON s.region = g.region AND s.month = g.m
+ORDER BY g.region, g.n;
+x: CROSS JOIN builds every combination that should exist, then the LEFT JOIN fills in the facts.
+n: Grid sizes multiply quickly. Limit each entity to its active date range.
+@ A|Joins|As-of join
+p: The two accounts never transact at exactly the same moment. For each transaction on account 500, return the latest account 501 transaction on or before that date. Return txn_id and matched_txn.
+sql:
+SELECT a.txn_id,
+       (SELECT b.txn_id FROM transactions b
+        WHERE b.account_id = 501 AND b.txn_date <= a.txn_date
+        ORDER BY b.txn_date DESC, b.txn_id DESC LIMIT 1) AS matched_txn
+FROM transactions a WHERE a.account_id = 500 ORDER BY a.txn_id;
+sf:
+SELECT a.txn_id, b.txn_id AS matched_txn
+FROM (SELECT * FROM transactions WHERE account_id = 500) a
+ASOF JOIN (SELECT * FROM transactions WHERE account_id = 501) b
+MATCH_CONDITION (a.txn_date >= b.txn_date);
+x: An as-of join picks the closest earlier row. Prices, exchange rates and sensor data need it.
+n: Without native ASOF JOIN, UNION the two streams and carry the last value forward with a window. That avoids a range-join explosion.
+@ A|Optimization|Rewrite a non-sargable filter
+p: Rewrite WHERE strftime('%Y', order_date) = '2025' AND amount + 0 > 500 so an index or pruning can be used. Return order_id.
+sql:
+SELECT order_id FROM orders
+WHERE order_date >= '2025-01-01' AND order_date < '2026-01-01' AND amount > 500
+ORDER BY order_id;
+x: Keep the column bare and move the work to the constant side. The engine can then compare it with min/max statistics or index keys.
+n: In Snowflake, compare "partitions scanned" with "partitions total" in the query profile before and after.
+@ A|Optimization|See the effect of an index
+p: Create an index on orders(customer_id, order_date), then run EXPLAIN QUERY PLAN for customer 1's orders from 2025-01-01 on. The plan should say SEARCH ... USING INDEX, not SCAN.
+sql:
+CREATE INDEX ix_orders_cust_date ON orders(customer_id, order_date);
+EXPLAIN QUERY PLAN
+SELECT * FROM orders WHERE customer_id = 1 AND order_date >= '2025-01-01';
+x: Without the CREATE INDEX line, the plan says SCAN, meaning it reads the whole table. With the index it becomes SEARCH. Put equality columns first and the range column last.
+n: Indexes speed up reads and slow down writes. Snowflake standard tables have none; clustering and search optimization do that job.
+@ A|Optimization|Replace a self join with a window
+p: Return each employee's name and the gap between their salary and the top salary in their department, reading employees once. Skip NULL departments.
+sql:
+SELECT name, MAX(salary) OVER (PARTITION BY dept_id) - salary AS gap
+FROM employees WHERE dept_id IS NOT NULL ORDER BY emp_id;
+x: The usual first attempt aggregates and joins back. The window gives the same answer in one scan.
+n: Check the plan for two scans of the same large table. It is one of the easiest wins to spot.
+@ A|Optimization|Pre-aggregate before joining
+p: Return dept_name, number of employees and total miles for all trips as a separate aggregate column called all_miles, without fan-out.
+sql:
+WITH e AS (SELECT dept_id, COUNT(*) AS n FROM employees GROUP BY dept_id),
+t AS (SELECT SUM(miles) AS all_miles FROM trips)
+SELECT d.dept_name, COALESCE(e.n, 0) AS n, t.all_miles
+FROM departments d LEFT JOIN e ON e.dept_id = d.dept_id CROSS JOIN t
+ORDER BY d.dept_name;
+x: Aggregate each fact to its final grain separately and join the small results. Never join two fact tables at detail level.
+n: This is called "drilling across". It shrinks the data before the join and prevents double counting.
+@ A|Reconciliation|Find duplicates introduced by a merge key
+p: Before merging customer_updates, prove the key is unique. Return customer_ids that would cause a MERGE to fail or act unpredictably, with row counts.
+sql:
+SELECT customer_id, COUNT(*) AS n FROM customer_updates
+GROUP BY customer_id HAVING COUNT(*) > 1 ORDER BY customer_id;
+x: If several source rows match one target row, Snowflake raises a nondeterministic-merge error by default, and Delta fails too.
+n: Make this a blocking test in front of the merge. It is much cheaper than repairing a target.
+@ A|Healthcare|Resubmitted claims
+p: Find trips with more than one claim where the first was unpaid (0) and a later one was paid. Return trip_id, first and final claim ids, and days between them.
+sql:
+WITH r AS (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY trip_id ORDER BY submitted) AS rn,
+         COUNT(*) OVER (PARTITION BY trip_id) AS n FROM claims
+)
+SELECT a.trip_id, a.claim_id AS first_claim, b.claim_id AS final_claim,
+       CAST(julianday(b.submitted) - julianday(a.submitted) AS INTEGER) AS days
+FROM r a JOIN r b ON b.trip_id = a.trip_id AND b.rn = b.n
+WHERE a.rn = 1 AND a.n > 1 AND a.paid = 0 AND b.paid > 0;
+x: Number the claims per trip, then compare the first with the last.
+n: Denial-and-resubmission time is a real revenue-cycle metric, which makes this a good example to mention in healthcare interviews.
+@ A|Stored procedure|Parameterized idempotent load
+p: Act as the body of a stored procedure: log a run in load_audit (run_id 6, table 'accounts', 4 read, 4 loaded, 'ok') only if run 6 has not been logged. Run the insert twice and return the count of run 6 rows as n.
+sql:
+INSERT INTO load_audit SELECT 6,'accounts',4,4,'ok','2025-05-04 01:00','2025-05-04 01:01'
+WHERE NOT EXISTS (SELECT 1 FROM load_audit WHERE run_id = 6);
+INSERT INTO load_audit SELECT 6,'accounts',4,4,'ok','2025-05-04 01:00','2025-05-04 01:01'
+WHERE NOT EXISTS (SELECT 1 FROM load_audit WHERE run_id = 6);
+SELECT COUNT(*) AS n FROM load_audit WHERE run_id = 6;
+sf:
+CREATE OR REPLACE PROCEDURE log_run(p_run INT, p_table STRING, p_rows INT)
+RETURNS STRING LANGUAGE SQL AS
+$$
+BEGIN
+  INSERT INTO load_audit SELECT :p_run, :p_table, :p_rows, :p_rows, 'ok', CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP()
+  WHERE NOT EXISTS (SELECT 1 FROM load_audit WHERE run_id = :p_run);
+  RETURN 'logged';
+EXCEPTION WHEN OTHER THEN
+  RETURN 'failed: ' || SQLERRM;
+END;
+$$;
+x: Every step of a procedure should be safe to run again, because schedulers retry.
+n: Keep procedures for orchestration and logging. Put transformations in dbt or views, where they can be tested.
+@ A|Data quality|Freshness check
+p: Treat '2025-05-04 01:00' as now. Return each table_name with hours since its last successful run and whether it is 'stale' (over 24 hours) or 'fresh'.
+sql:
+SELECT table_name,
+       CAST(ROUND((julianday('2025-05-04 01:00') - julianday(MAX(ended_at))) * 24) AS INTEGER) AS hours_old,
+       CASE WHEN (julianday('2025-05-04 01:00') - julianday(MAX(ended_at))) * 24 > 24 THEN 'stale' ELSE 'fresh' END AS state
+FROM load_audit WHERE status = 'ok'
+GROUP BY table_name ORDER BY table_name;
+x: Look at the last SUCCESSFUL run. Claims has a more recent run, but it failed.
+n: dbt source freshness does the same with loaded_at_field, warn_after and error_after.
+@ A|Analytics|Longest gap between orders
+p: For each customer with at least 2 orders, return the longest gap in days between consecutive orders.
+sql:
+WITH g AS (
+  SELECT customer_id, julianday(order_date) - julianday(LAG(order_date) OVER (PARTITION BY customer_id ORDER BY order_date)) AS gap
+  FROM orders
+)
+SELECT customer_id, CAST(MAX(gap) AS INTEGER) AS longest_gap
+FROM g WHERE gap IS NOT NULL GROUP BY customer_id ORDER BY customer_id;
+x: You cannot put a window function inside an aggregate at the same level, so compute the gap first.
+n: Remember the open gap from the last order to today when you use this for churn.

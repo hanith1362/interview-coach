@@ -1,0 +1,137 @@
+# powerbi
+v: Measure vs calculated column || A measure is calculated when you look at it. A column is calculated at refresh and stored. || Measure for totals and ratios. || Column to slice or group by.
+v: Import vs DirectQuery vs Direct Lake || Import copies data into memory. DirectQuery asks the source each time. Direct Lake reads Fabric's lake files. || Import for speed. || DirectQuery for live or very large data, Direct Lake inside Fabric.
+v: SUM vs SUMX || SUM adds one column. SUMX goes row by row and adds an expression. || SUM for a plain column. || SUMX for quantity times price.
+v: FILTER vs CALCULATE filter || A simple condition in CALCULATE is fast. FILTER goes through a table row by row. || Simple condition whenever possible. || FILTER when you compare with a measure.
+v: ALL vs ALLSELECTED vs ALLEXCEPT || ALL removes filters. ALLSELECTED keeps the user's slicers. ALLEXCEPT removes all but named columns. || ALL for share of the grand total. || ALLSELECTED for share of what is shown.
+v: Power Query vs DAX || Power Query cleans data before loading. DAX calculates after loading. || Power Query, or SQL, for cleaning and shaping. || DAX for business calculations.
+v: Report vs dashboard || A report has pages with interactive visuals. A dashboard is one page of tiles in the service. || Report for analysis. || Dashboard for a quick overview.
+p: Totals are wrong, rows are right || Each row looks right, but the total does not match their sum. || The measure is calculated again for the total. Use SUMX over the visible items, or explain why the total differs, as with distinct counts. || Totals are not sums of rows, they are their own calculation.
+p: Refresh fails every night || The dataset refresh stops after two hours. || Remove unused columns, let the filter run in the source through query folding, and use incremental refresh for the last 10 days. || Load less data before you buy more capacity.
+p: A manager sees another region's data || Row-level security was set, but it does not work for one user. || Security does not apply to people with edit rights in the workspace. Give the manager viewer access through an app, and test with "View as". || Always test security as the real user.
+k: B || What are the parts of Power BI? || Desktop to build, the Service to share, Mobile to view, and the Gateway to reach on-premises data.
+k: B || What is DAX? || The formula language of Power BI for measures, columns and tables.
+k: B || What is a slicer? || A filter that users see on the page.
+k: B || What is a gateway? || A program that lets the Power BI service refresh data from inside a private network.
+k: I || What is the difference between row context and filter context? || Row context is the current row, as in a calculated column. Filter context is the set of filters on a cell. CALCULATE turns the first into the second.
+k: I || Why do you need a date table? || Time functions need one row for each day. It also gives months, quarters and fiscal years.
+k: I || What is query folding? || Power Query sends its steps to the source as one SQL query, so less data is moved.
+k: I || What is the difference between a drill-down and a drill-through? || Drill-down goes deeper in the same visual. Drill-through opens another page filtered to one item.
+k: I || What are bookmarks? || Saved views of a page, for switching layouts or telling a story.
+k: A || What is a many-to-many relationship, and why be careful? || Both sides have repeated keys. Filters can give surprising results, so use a bridge table instead.
+k: A || What is a composite model? || One model that mixes Import and DirectQuery tables.
+k: A || What are calculation groups? || Reusable changes to measures, such as year to date or last year, so you do not write each version.
+tip: Say "star schema" early. It is the base of a good model.|Explain filter context with one table and one number.|Bring one dashboard story: who used it, and what they decided.
+
+# fabric
+v: Fabric vs Azure Synapse || Synapse is an Azure service you set up. Fabric is a complete online product with OneLake and Power BI. || Synapse for existing systems. || Fabric for new Microsoft analytics projects.
+v: Lakehouse vs warehouse in Fabric || A lakehouse suits Spark and files. A warehouse suits T-SQL. Both store Delta tables. || Lakehouse for engineers who write Python. || Warehouse for SQL teams.
+v: Shortcut vs copy || A shortcut points to data somewhere else. A copy stores it again. || Shortcut to avoid duplicates. || Copy when the source is slow or may change.
+v: Direct Lake vs Import || Import copies data into the model. Direct Lake reads the Delta files. || Import for small models and full DAX features. || Direct Lake for large tables in OneLake.
+v: Fabric vs Databricks || Fabric is simple and close to Power BI. Databricks is stronger for complex Spark and machine learning. || Fabric for BI-centered teams. || Databricks for engineering-centered teams.
+v: Dataflow Gen2 vs pipeline vs notebook || Dataflow is visual cleaning. Pipeline moves and orders steps. Notebook runs code. || Dataflow for analysts. || Pipeline and notebook for engineers.
+p: Reports are slow in the afternoon || All reports slow down after 2 PM. || The Capacity Metrics app shows a heavy notebook using the shared capacity. Move it to night, or give it its own capacity. || Shared capacity means one job can affect all.
+p: Direct Lake became slow || A report that took 2 seconds now takes 20. || The table has thousands of small files. Run OPTIMIZE with V-Order and write less often. || Direct Lake depends on healthy Delta files.
+p: Too many copies of one table || Five workspaces each hold the customer table. || Keep one official table and use shortcuts to it. || OneLake works best with one copy.
+k: B || What is OneLake? || One storage area for the whole company in Fabric. Every workspace uses it, and tables are in Delta format.
+k: B || What is a workspace? || A place where a team keeps its items and permissions.
+k: B || What are the Fabric workloads? || Data Factory, Data Engineering, Data Warehouse, Data Science, Real-Time Intelligence, Databases and Power BI.
+k: I || What is mirroring? || Fabric continuously copies a database, such as Azure SQL or Snowflake, into OneLake.
+k: I || What is a capacity? || The compute you buy for Fabric. All work in its workspaces shares it.
+k: I || What is V-Order? || A way of writing Parquet files that makes them faster to read, above all for Power BI.
+k: I || How do you move work from dev to production? || Git integration and deployment pipelines between workspaces.
+k: A || What is smoothing? || Fabric spreads the cost of background work over 24 hours. If you use too much for too long, it slows new requests.
+k: A || How is security handled? || Workspace roles, item permissions, OneLake security, and row or column rules in the warehouse and the semantic model.
+tip: Explain Fabric as "one copy of data, many tools".|Be honest about which parts you have used.|Compare it with ADF, Synapse and Databricks in one sentence each.
+
+# healthcare
+v: PHI vs PII || PII identifies a person. PHI is health information linked to a person, held by a healthcare organization or its partner. || PII: name, email. || PHI: name together with a diagnosis or a bill.
+v: Safe Harbor vs Expert Determination || Safe Harbor removes 18 identifiers. Expert Determination lets a specialist prove that the risk is very small. || Safe Harbor when exact dates and places are not needed. || Expert Determination when they are.
+v: HL7 v2 vs FHIR || HL7 v2 sends text messages between systems. FHIR uses web requests and JSON. || HL7 v2 for existing hospital links. || FHIR for new apps and interfaces.
+v: ICD-10 vs CPT vs HCPCS || ICD-10 is the diagnosis. CPT is the service by a doctor. HCPCS adds supplies and services such as ambulances. || ICD-10 answers why. || CPT and HCPCS answer what was done.
+v: EHR data vs claims data || EHR data has clinical detail from one provider. Claims data shows billed care across providers. || EHR for results, vitals and notes. || Claims for cost and use of services.
+v: Billed vs allowed vs paid || Billed is what the provider asks. Allowed is what the contract accepts. Paid is what the payer sends. || Allowed for fair comparison. || Paid for cash and collection.
+p: Patient data in a log file || An error message printed a full record with a name. || Report it to the privacy team, limit access to the log, remove it through the right process, and change the code to log only ids. || Treat logs like data tables.
+p: Two patients were merged || Two people with the same name and birth date became one record. || Undo the merge, ask for a stronger match (address, last digits of an id), and send uncertain cases to staff. || A wrong match is a safety problem.
+p: Denied claims are rising || Denials rose from 8% to 13% in two months. || Group by payer and reason. One payer now needs a prior approval number. Add a check before sending, and resubmit the denied claims. || Early checks cost less than corrections.
+k: B || What is HIPAA? || A US law that protects health information. It sets rules for privacy, security and reporting of breaches.
+k: B || What is "minimum necessary"? || Use, share and show only the health data needed for the task.
+k: B || What is a claim? || A request for payment, sent by a provider to an insurance company.
+k: B || What is an EHR? || An electronic health record: the digital record of a patient's care. Epic and Oracle Health (Cerner) are common systems.
+k: I || What is a BAA? || A business associate agreement. A vendor that handles PHI must sign it.
+k: I || What is the difference between Medicare and Medicaid? || Medicare is federal insurance, mostly for people over 65. Medicaid is for people with low income and is run by the states.
+k: I || What are 837 and 835 files? || 837 is the electronic claim. 835 is the electronic payment and explanation.
+k: I || What is HEDIS? || A set of measures for the quality of health plans, such as screening rates.
+k: I || What is utilization? || How much care is used, for example visits per 1,000 members.
+k: A || What happens in a data breach? || Contain it, assess the risk, and inform the people affected without unreasonable delay and within 60 days at the latest. Large breaches also go to the government and the media.
+k: A || What is risk adjustment? || Payment is changed according to how sick the patients are, so plans are compared fairly.
+tip: Show that privacy is a habit, not a final step.|Use the words payer, provider, member, encounter and denial correctly.|Connect data work to money or care: unbilled trips, denied claims, response times.
+
+# clinicalr
+v: R vs SAS || SAS has been the standard in clinical trials for decades. R is free, flexible and growing. || SAS for many existing teams. || R for graphics, new packages and modern workflows.
+v: tidyverse vs base R || tidyverse is readable and consistent. Base R needs no packages. || tidyverse for daily data work. || Base R where few packages are allowed.
+v: left_join vs merge || left_join keeps the row order and warns about many-to-many matches. merge is base R and sorts the result. || left_join in most programs. || merge without extra packages.
+v: Production vs QC program || Production creates the official output. QC is written separately and compared. || Production by programmer A. || QC by programmer B, without seeing A's code.
+v: Table vs listing vs figure || A table summarizes, a listing shows single records, a figure is a graph. || Table for counts and means. || Listing for review of cases, figure for trends and survival.
+p: QC does not match || Production shows 48 subjects with an event, QC shows 47. || Compare subject by subject. One subject has a missing start date. Read the analysis plan for the rule, fix the wrong program, and write it down. || The specification decides, not the majority.
+p: The program breaks on new data || A new data transfer has a new visit name. || The code listed visits by hand. Read them from the specification and add a check for unknown values. || Programs must run again on each transfer.
+p: Results changed after an update || The same program gives a slightly different value on a new computer. || A package version changed. Restore versions with renv and record them. || Fix package versions at the start of the study.
+k: B || What is a data frame? || A table in R: columns of equal length that can have different types. A tibble is the modern version.
+k: B || What does the pipe do? || |> passes the result on the left into the function on the right, so steps read from top to bottom.
+k: B || How does R show missing values? || As NA. Test with is.na(), and use na.rm = TRUE in summaries.
+k: B || What is ggplot2? || The most used package for graphs. You add layers for data, axes, shapes and labels.
+k: I || What is the pharmaverse? || A group of open R packages for clinical reporting, such as admiral, rtables and xportr.
+k: I || What is the safety population? || Usually all subjects who received at least one dose. The exact definition is in the analysis plan.
+k: I || What is a treatment-emergent adverse event? || An event that starts, or gets worse, after the first dose.
+k: I || How do you read a SAS file in R? || With haven::read_sas() for sas7bdat, or haven::read_xpt() for transport files.
+k: A || How do you make a survival curve? || Use survfit(Surv(time, event) ~ treatment) from the survival package, then plot it, for example with ggsurvfit.
+k: A || How are missing dates imputed? || By the rule in the analysis plan, for example the first day of the month, with a flag that shows it was imputed.
+tip: Always say "I would check the SAP" for definitions.|Compare your pipeline knowledge with SDTM, ADaM and tables.|Be honest about your level in SAS and with submissions.
+
+# sdtm
+v: SDTM vs ADaM || SDTM is collected data in a standard shape. ADaM is prepared for analysis. || SDTM to show what was collected. || ADaM to calculate results.
+v: BDS vs OCCDS || BDS has one row per subject, parameter and time. OCCDS has one row per event. || BDS for labs and vital signs. || OCCDS for adverse events and medications.
+v: --ORRES vs --STRESN || ORRES is the result as collected. STRESN is the standard numeric result. || ORRES for tracing back. || STRESN for calculations.
+v: TRT01P vs TRT01A || TRT01P is the planned treatment. TRT01A is the treatment really received. || Planned for efficacy, by common practice. || Actual for safety.
+v: SUPPQUAL vs custom domain || SUPPQUAL stores extra variables for an existing domain. A custom domain stores a topic that has none. || SUPPQUAL for one or two extra fields. || Custom domain for a new type of data.
+v: Define-XML vs reviewer's guide || Define-XML describes datasets for software. The guide explains decisions for people. || Define-XML for structure. || Guide for problems and special choices.
+p: A value is not in the codelist || Raw data has "Femal", and validation fails. || Ask data management to correct it at the source. Do not change it silently in the program. Record the query. || Corrections belong at the source, with a trace.
+p: Two baseline values || A subject has two measurements before the first dose. || Follow the plan, usually the last one, and set ABLFL = "Y" on that row only. || One baseline per subject and parameter.
+p: Validation reports 200 issues || The check tool shows many warnings before submission. || Fix real errors first, then explain the rest in the reviewer's guide. || A warning is acceptable when it is explained.
+k: B || What is CDISC? || The organization that writes data standards for clinical research, including SDTM and ADaM.
+k: B || What is a domain? || A dataset for one topic, such as DM for demographics or AE for adverse events.
+k: B || What is USUBJID? || An id that is unique for each subject across all studies of a sponsor.
+k: B || Which domains are found in nearly every study? || DM, AE, CM, EX, DS, LB, VS and MH.
+k: I || What is controlled terminology? || Official lists of allowed values, such as M and F for sex.
+k: I || What does ADSL contain? || One row per subject: treatment, dates, population flags, age and other baseline facts.
+k: I || What is --SEQ? || A number that makes each record unique within a subject and domain.
+k: I || What is ADTTE? || A dataset for time to an event, with AVAL as the time and CNSR to show censoring.
+k: I || What is PARAMCD? || A short code for the parameter in a BDS dataset, up to 8 characters.
+k: A || What is an analysis flag such as ANL01FL? || It marks the rows used in one analysis, so each table can be reproduced with a simple filter.
+k: A || How do you handle partial dates in SDTM? || Keep only the known part, such as 2025-03. Imputation is done in ADaM, with a flag.
+tip: Connect each dataset to a question: who, what happened, what was measured.|Say traceability early and explain it with one number.|Check the version that applies to the study before you answer details.
+
+# ai
+v: RAG vs fine-tuning || RAG gives the model your text when it answers. Fine-tuning changes the model. || RAG for facts that change and need sources. || Fine-tuning for style, format or a special task.
+v: Keyword vs vector search || Keyword search finds exact words. Vector search finds meaning. || Keyword for codes and names. || Vector for questions in natural language. Combining both is often best.
+v: FAISS vs Pinecone vs pgvector || FAISS is a library on your own server. Pinecone is a managed service. pgvector adds vectors to PostgreSQL. || FAISS for private or small tools. || Pinecone for managed scale, pgvector if you already use Postgres.
+v: Local vs cloud model || A local model keeps data inside and has a fixed cost. A cloud model is usually stronger and easier to run. || Local for strict privacy. || Cloud, with the right contract, for harder tasks.
+v: Embedding model vs LLM || An embedding model turns text into numbers for search. An LLM writes text. || Embedding model to find. || LLM to answer.
+v: Agent vs RAG || RAG searches and answers. An agent plans several steps and uses tools. || RAG for questions about documents. || Agent for tasks such as "check the ticket and update it".
+v: Precision vs recall || Precision: how many results are right. Recall: how many right ones were found. || Precision when wrong results are costly. || Recall when missing one is costly.
+p: The answer is outdated || The assistant quotes last year's policy. || Both versions are in the index. Store version and date, remove old files, and prefer the newest in search. || The index must follow the document's life.
+p: It shows confidential text || An employee sees salary details in an answer. || Search ignored permissions. Filter by the user's rights before retrieval. || Security belongs in the search step, not in the prompt.
+p: Costs and waiting time grow || Answers take 12 seconds and cost more each week. || Too much text is sent. Fetch fewer, better pieces, reorder them, store repeated answers, and use a smaller model for simple questions. || More context is not always better.
+k: B || What is an LLM? || A large language model: a model trained on much text that predicts and writes language.
+k: B || What is a prompt? || The instructions and information you give the model.
+k: B || What is a token? || A piece of a word. Models read, and are billed, by tokens.
+k: B || What is hallucination? || A confident answer that is not true. Sources and clear limits reduce it.
+k: I || What is a context window? || The amount of text a model can read at once.
+k: I || What does temperature do? || Low values give steady answers. High values give more variety. Use low values for facts and SQL.
+k: I || What is cosine similarity? || A measure of how closely two vectors point in the same direction. 1 means the same direction.
+k: I || How do you choose the chunk size? || Large enough to make sense alone, small enough to be specific. Test several sizes with real questions.
+k: I || What is prompt injection? || Hidden instructions in a document or question that try to change what the model does. Limit its rights and check its output.
+k: A || How do you evaluate a RAG system? || Use real questions with known answers. Measure if the right text was found, and if the answer is supported by it.
+k: A || What is HNSW? || A graph index for vectors. It finds close neighbors quickly, but uses more memory.
+k: A || What is MCP? || The Model Context Protocol, an open standard that lets AI applications connect to tools and data in the same way.
+tip: Explain RAG in one sentence, then draw the two parts: preparing and answering.|Say how you measured quality. Few candidates do.|Connect it to data engineering: fresh data, permissions, monitoring.

@@ -1,0 +1,328 @@
+# python | Python for real data jobs
+## Why Python and not something else
+Python is easy to read, and it has a library for nearly everything: files, APIs, databases, cloud services, machine learning. It is not the fastest language. But the heavy work usually runs in a database, in Spark or in a library written in C or Rust. Python connects these parts.
+## Choose the right container
+| Type | Think of it as | Use it for |
+| list | A line of people | Values in order, going through all of them |
+| dict | A phone book | Finding something by its key at once |
+| set | A stamp on the hand | "Have I seen this before?" |
+| tuple | A sealed envelope | Values that belong together and do not change |
+This choice matters more than small tricks. To check if an id is in a list, Python looks at each value. In a set, it goes directly to the right place.
+```py!
+import time
+ids = list(range(200_000)); as_set = set(ids); look_for = [199_999] * 200
+t = time.perf_counter(); [x in ids for x in look_for]; slow = time.perf_counter() - t
+t = time.perf_counter(); [x in as_set for x in look_for]; fast = time.perf_counter() - t
+print("the set is more than 1000 times faster:", slow / fast > 1000)
+```
+## How to work with a file that is larger than memory
+A generator gives one value and then waits. The word yield does this. The file can have any size, because only one row is in memory.
+```py!
+def read_rows(lines):            # in real work: "with open(path) as f: for line in f"
+    for line in lines:
+        yield line.strip().split(",")
+
+def only_paid(rows):
+    for order_id, amount, state in rows:
+        if state == "paid":
+            yield order_id, float(amount)
+
+lines = ["1,50,paid", "2,20,open", "3,30,paid"]
+total = 0
+for order_id, amount in only_paid(read_rows(lines)):   # nothing is read before this loop asks
+    total += amount
+print(total)
+```
+Each function does one small thing. You can test each one alone and connect them like pipes.
+## Clean up, also when something fails
+A file, a connection or a lock must be closed. If an error comes in the middle, your last line is never reached. The word with solves this. It closes the resource in every case.
+```py!
+from contextlib import contextmanager
+
+@contextmanager
+def transaction(log):
+    log.append("begin")
+    try:
+        yield log
+        log.append("commit")        # only if no error happened
+    except Exception:
+        log.append("rollback")
+        raise                       # do not hide the error
+    finally:
+        log.append("close")         # always
+
+log = []
+try:
+    with transaction(log):
+        raise ValueError("bad row")
+except ValueError as e:
+    print(e, "->", log)
+```
+## Three kinds of errors and three answers
+- **It will pass:** a timeout, or "too many requests". Wait and try again, a few times, with longer waits.
+- **One row is bad:** put it aside with the reason and continue. Stop if too many rows are bad.
+- **It will never work:** a wrong password, a missing column. Stop at once with a clear message.
+## A small pipeline with a good structure
+```py!
+import pandas as pd
+
+def extract():                                  # only reads
+    return pd.DataFrame({"id": [1, 2, 2, 3], "amount": ["50", "20", "20", "x"], "currency": ["USD", "EUR", "EUR", "USD"]})
+
+def transform(df, rates):                       # only calculates, so it is easy to test
+    df = df.drop_duplicates("id").copy()
+    df["amount"] = pd.to_numeric(df["amount"], errors="coerce")
+    bad = df[df["amount"].isna()]
+    good = df.dropna(subset=["amount"]).copy()
+    good["usd"] = good["amount"] * good["currency"].map(rates)   # whole column at once, no loop
+    return good, bad
+
+good, bad = transform(extract(), {"USD": 1.0, "EUR": 1.1})
+print(good[["id", "usd"]].round(2).to_string(index=False))
+print("bad rows:", len(bad))
+```
+Look at what is not inside: no password, no file path, no print of private data. The transform function does not know where the data comes from. So a test can give it four rows and compare the result.
+## Make it faster, in this order
+1. Measure. Use a profiler or simple times for each step.
+2. Do less: read fewer columns, filter early, do not load the same thing twice.
+3. Replace loops over rows in pandas with work on whole columns.
+4. For many API calls, use threads or asyncio, because the program only waits.
+5. For heavy calculation, use several processes, Polars or DuckDB.
+6. If one machine is not enough, go to Spark or to the warehouse.
+## Common mistakes
+- A default value like `def add(x, items=[])`. The list is made one time and shared by all calls. Use None.
+- `except: pass`. The job is green and the data is wrong.
+- Times without a time zone. Save everything in UTC.
+- Money as float. 0.1 + 0.2 is not exactly 0.3. Use Decimal or whole cents.
+- Packages without fixed versions. The job works today and fails next month.
+= Good pipeline code is boring: small functions, clear errors, settings outside the code, and a test for each rule.
+
+# pyspark | PySpark step by step
+## Why not simply pandas
+pandas loads everything into the memory of one computer. With 500 GB this is not possible. PySpark looks similar, but your code is only a plan. Spark divides the data and lets many machines do the work.
+## What really happens with your line of code
+> Python: you write the plan > Catalyst: Spark improves it > Driver: makes stages and tasks > Executors: do the work > Result: to a table or to you
+Your Python code does not touch the rows. It describes columns. This is why built-in functions are fast: the work happens inside Spark. A Python UDF breaks this. Each row must go to a Python process and come back.
+## A complete small job
+```spark!
+from pyspark.sql import functions as F, Window
+raw = spark.createDataFrame([
+    ("c1", "2026-01-05", "100.0", "BlueCare"), ("c1", "2026-01-07", "90.0", "BlueCare"),
+    ("c2", "2026-01-06", "n/a", "Medico"), ("c3", "2026-01-06", "40.0", "Medico")],
+    "claim_id string, updated string, paid string, payer string")
+
+# 1. set types: text that is not a number becomes NULL, so nothing crashes
+typed = (raw.withColumn("updated", F.to_date("updated"))
+            .withColumn("paid", F.when(F.col("paid").rlike(r"^\d+(\.\d+)?$"), F.col("paid").cast("decimal(12,2)"))))
+
+# 2. keep only the newest row of each claim
+w = Window.partitionBy("claim_id").orderBy(F.col("updated").desc())
+latest = typed.withColumn("rn", F.row_number().over(w)).filter("rn = 1").drop("rn")
+
+# 3. calculate the result
+latest.groupBy("payer").agg(F.count("*").alias("claims"), F.sum("paid").alias("paid")).orderBy("payer").show()
+```
+Read it from top to bottom. Nothing runs until show(). Then Spark sees the whole plan and reads only what it needs.
+## Reading files the right way
+```python
+schema = "claim_id string, updated date, paid decimal(12,2), payer string"
+df = (spark.read.schema(schema)               # do not let Spark guess in production
+          .option("header", True)
+          .option("mode", "PERMISSIVE")       # bad rows stay visible
+          .csv("s3://bucket/claims/2026-01-05/"))
+```
+If Spark guesses the types, it reads the file one time more, and the guess can change from day to day. A fixed schema is faster and safer.
+## Writing so that a rerun is safe
+```python
+(df.write.mode("overwrite")
+   .option("replaceWhere", "day = '2026-01-05'")   # Delta: replace only this day
+   .saveAsTable("silver.claims"))
+```
+A plain overwrite replaces the whole table. A plain append makes duplicates in the second run. Replace one day, or use MERGE with a key.
+## Nested data
+JSON often has a list inside a row, for example an order with several items. explode makes one row for each item.
+```spark!
+o = spark.createDataFrame([(1, ["pen", "book"]), (2, [])], "order_id int, items array<string>")
+o.select("order_id", F.explode("items").alias("item")).show()
+o.select("order_id", F.explode_outer("items").alias("item")).show()
+```
+Order 2 has no items. explode drops it, and explode_outer keeps it with NULL. Interviewers like this detail.
+## Test it without a cluster
+Put each rule into a function that takes a DataFrame and returns one. In a test, make a DataFrame with three rows, call the function and compare the rows. Spark runs in local mode on a laptop.
+## Common mistakes
+- collect() or toPandas() on a large table. All rows go to one machine.
+- withColumn in a loop for 200 columns. The plan becomes huge. Use one select.
+- A join with two columns of the same name. Rename one before the join.
+- Two empty keys never match in a join. Use eqNullSafe if they should.
+- cache() on everything. It fills the memory. Use it only for data that you read several times.
+= Write what you want with built-in functions, let Spark plan the work, and make each write safe to repeat.
+
+# spark | How Spark works inside
+## The problem it solves
+One computer needs hours to read 10 TB. One hundred computers can each read a small part. But someone must divide the work, collect the results and repeat a part if a machine dies. This is Spark's job.
+## The people in the building
+- **Driver:** the manager. It holds your program, makes the plan and gives out tasks.
+- **Executors:** the workers. Each has some cores and memory. One core does one task at a time.
+- **Cluster manager:** the office that gives rooms and workers, for example YARN, Kubernetes or Databricks.
+- **Partition:** one package of data. One task works on one partition.
+## From your code to tasks
+> Your code: filter, join, group > Logical plan: what is wanted > Optimized plan: filter early, read less > Physical plan: which join, which scan > Stages: cut at each shuffle > Tasks: one for each partition
+Suppose you read 200 files, filter them and count by city. Reading and filtering need no other data, so they are one stage with about 200 tasks. For the count, all rows of one city must come together. Here Spark cuts and starts a second stage.
+## The shuffle, the most expensive moment
+In a shuffle, every task of the first stage sorts its rows into boxes, one for each task of the next stage. The boxes are written to disk. Then each new task collects its box from all machines over the network.
+| Without shuffle (narrow) | With shuffle (wide) |
+| select, filter, withColumn | groupBy, distinct |
+| union | join of two large tables |
+| coalesce | repartition, orderBy |
+You cannot avoid all shuffles. But you can send less data into them: filter first, select fewer columns, and count in part before.
+## Three ways to join
+1. **Broadcast hash join:** one table is small. Spark copies it to every executor. The big table stays where it is. This is the fastest.
+2. **Sort-merge join:** both tables are large. Both are shuffled by the key, sorted and read side by side.
+3. **Shuffle hash join:** both are shuffled, and the smaller side fits into memory for each partition.
+```spark!
+big = spark.range(1000).withColumn("city_id", F.col("id") % 3)
+small = spark.createDataFrame([(0, "Rome"), (1, "Oslo"), (2, "Lima")], "city_id int, city string")
+j = big.join(F.broadcast(small), "city_id").groupBy("city").count().orderBy("city")
+j.show()
+plan = j._jdf.queryExecution().executedPlan().toString()
+print("broadcast join used:", "BroadcastHashJoin" in plan)
+```
+## Skew: one worker has all the work
+Imagine 200 tasks. 199 finish in 20 seconds and one needs 40 minutes. The reason is a key that appears too often, such as an empty customer id or one very large client. More machines do not help, because one key goes to one task.
+1. Look at the stage in the Spark UI. Compare the median with the maximum.
+2. Count the rows for each key and find the hot one.
+3. If the hot key is NULL, handle these rows separately.
+4. Switch on adaptive query execution. It splits large partitions in joins.
+5. If this is not enough, add a random number to the key (salting) and join in smaller parts.
+## Memory in simple words
+Each executor uses its memory for two things: working (sorts and joins) and keeping (cache). If the work does not fit, Spark writes to disk. This is called spill. The job continues but is slow. If it does not fit at all, you see "out of memory". Then make the partitions smaller before you buy larger machines.
+## Numbers that help
+| Setting | Start value | Why |
+| Size of a partition | 100 to 200 MB | Large enough to be worth a task, small enough for memory |
+| Shuffle partitions | 200 by default | Too many for small data, too few for very large data |
+| Broadcast limit | 10 MB by default | You can raise it if memory allows |
+| File size in the lake | 128 MB to 1 GB | Many small files are slow to open |
+## A slow job: what to do first
+1. Open the Spark UI and find the longest stage.
+2. Does it read much more than it needs? Check the filter and the columns.
+3. Does it shuffle a lot? Check for a missing broadcast or a join too early.
+4. Is one task much slower than the others? This is skew.
+5. Does it spill? Use more partitions.
+6. Change one thing and measure again.
+= Spark is fast when machines can work alone, and slow when they must exchange data. Most tuning means: read less, move less, and divide the work fairly.
+
+# streaming | Streaming, from the first event to the result
+## Why someone needs data in seconds
+A bank wants to stop a stolen card before the next payment. A dispatcher needs to know which ambulance is free. For these, a report tomorrow is useless. But many people say "real time" and look at the report once a day. So your first question is always: who will act on it, and how fast?
+## A table that never ends
+Spark treats a stream like a table that grows. You write a normal query. Spark takes the new rows every few seconds, updates the result and remembers where it stopped. This is called micro-batch.
+> Source: Kafka or files > Read: new rows since the last offset > State: what Spark must remember > Write: to a table > Checkpoint: save the position
+## Two clocks
+Event time is when something happened. Processing time is when you received it. A driver goes through a tunnel, and the events from 10:01 arrive at 10:20. If you count by arrival, the numbers for 10:01 are too small and those for 10:20 too large. So count by event time.
+Then a question comes up: how long do I wait for late events? The watermark is the answer. With a watermark of 30 minutes, Spark looks at the newest event time it has seen, goes back 30 minutes, and closes all windows before that.
+```spark!
+rows = [("10:01", 1), ("10:04", 1), ("10:12", 1), ("10:03", 1)]   # the last one arrives late
+e = spark.createDataFrame([(f"2026-01-05 {t}:00", n) for t, n in rows], "ts string, n int").withColumn("ts", F.to_timestamp("ts"))
+(e.groupBy(F.window("ts", "10 minutes")).agg(F.sum("n").alias("events"))
+  .select(F.date_format("window.start", "HH:mm").alias("start"), "events").orderBy("start").show())
+```
+The late event from 10:03 is counted in its own window, because we group by event time. In a stream the code is the same, with a watermark before the groupBy.
+## A stream as it looks in real work
+```python
+events = (spark.readStream.format("kafka")
+            .option("kafka.bootstrap.servers", servers)
+            .option("subscribe", "trips")
+            .load()
+            .select(F.from_json(F.col("value").cast("string"), schema).alias("d")).select("d.*"))
+
+per_window = (events.withWatermark("ts", "30 minutes")      # wait 30 minutes for late rows
+                    .groupBy(F.window("ts", "10 minutes"), "station")
+                    .count())
+
+(per_window.writeStream.outputMode("append")                 # write a window when it is closed
+    .option("checkpointLocation", "/checkpoints/trips_v1")   # one folder for each query
+    .trigger(processingTime="1 minute")
+    .toTable("gold.trips_per_window"))
+```
+## The three output modes
+| Mode | What is written | Use it for |
+| append | Only finished rows | Simple loads, windows with a watermark |
+| update | Rows that changed | A target that can update rows |
+| complete | Everything again | Small totals only |
+## What "exactly once" really means
+A job reads 100 events, writes them, and dies before it saves its position. After the restart it reads the same 100 again. You have three choices:
+- At most once: save the position first. You may lose data.
+- At least once: write first. You may get duplicates.
+- Effectively once: write first, but in a way that a repeat does no harm, for example MERGE on the event id.
+The third is what people want. It needs a source that can be read again, a checkpoint, and a target that accepts repeats.
+## Tools: Spark, Flink, Kafka Streams
+| | Spark Structured Streaming | Flink | Kafka Streams |
+| Way of working | Small batches, usually seconds | Each event, milliseconds | A library inside your Java app |
+| Strong at | One API for batch and stream | Complex event logic, large state | Simple work from Kafka to Kafka |
+| Choose it when | The team knows Spark | Very low delay is needed | You do not want a cluster |
+## When the stream is behind
+1. Compare input rows per second with processed rows per second.
+2. If the input is larger, add partitions and machines, or do less work for each row.
+3. Look at the state size. Without a watermark it grows forever.
+4. Look at the target. Many tiny writes are slow.
+5. For a short peak, limit the size of a batch, so that the job stays stable.
+## Common mistakes
+- Two queries share one checkpoint folder.
+- The checkpoint is deleted to "fix" an error. Then the stream starts again from the beginning or skips data.
+- No plan for events that cannot be read. Send them to a dead-letter table.
+- Streaming for a report that people open once a day.
+= A good stream knows two times, saves its position, and can repeat work without harm. If nobody acts within minutes, use a batch.
+
+# kafka | Kafka, explained with a post office
+## The problem before Kafka
+Five systems create data, and eight systems need it. If each one talks to each other, you have forty connections, and every change breaks something. Kafka stands in the middle. The senders put messages in, and the readers take what they need. They do not have to know each other.
+## The parts
+- **Topic:** a named list of messages, for example "trips".
+- **Partition:** a topic is cut into several lists. New messages always go to the end.
+- **Offset:** the number of a message in its partition.
+- **Broker:** one Kafka server. Partitions are spread over several brokers.
+- **Replica:** a copy of a partition on another broker. One is the leader, the others follow.
+- **Consumer group:** readers that share the work. Each partition has exactly one reader in the group.
+> Producer: sends with a key > Partition: chosen by the key > Broker: saves and copies > Consumer group: reads from its offset > Target: table or service
+## Why the key is so important
+Kafka makes a number from the key and chooses the partition with it. The same key always goes to the same partition, and inside a partition the order is safe. So all events of trip 7 stay in order. If you send without a key, "trip finished" can be read before "trip started".
+```py!
+from zlib import crc32
+events = [("trip7", "started"), ("trip8", "started"), ("trip7", "arrived"), ("trip7", "finished"), ("trip8", "finished")]
+parts = {0: [], 1: [], 2: []}
+for key, what in events:
+    parts[crc32(key.encode()) % 3].append(f"{key} {what}")   # Kafka uses another hash, but the idea is the same
+for p, m in parts.items(): print(p, m)
+```
+## What happens when a message is sent
+1. The producer collects several messages into one batch and compresses it.
+2. The leader of the partition writes the batch to its log.
+3. The followers copy it.
+4. With acks=all, the producer hears "saved" only after all in-sync copies have it.
+5. If there is no answer, the producer sends it again. With idempotence on, Kafka notices the repeat.
+A common safe setting is three copies, min.insync.replicas = 2 and acks = all. Then one broker can fail and no message is lost.
+## What happens when a message is read
+The consumer asks for messages from its offset. It does the work. Then it commits the offset, which means "I am done up to here". The order of these two steps decides what happens in a crash.
+| Order | After a crash | Name |
+| Commit first, then work | A message can be lost | At most once |
+| Work first, then commit | A message can come twice | At least once |
+| Work and commit in one transaction | Neither, inside Kafka | Exactly once |
+For a database as target, use "work first, then commit" and an upsert with a key.
+## Messages stay after reading
+Kafka keeps messages for a time, by default 7 days. So a new team can start from the beginning, and after a bug you can read last week again. A compacted topic keeps at least the newest message for each key. It is like a table of the current state.
+## Schema: an agreement for messages
+If a sender changes a field, all readers can break. A schema registry stores the allowed structure and refuses a change that is not compatible. Adding an optional field is fine. Removing a needed field is not.
+## How many partitions?
+Suppose the peak is 30 MB per second and one consumer handles 5 MB per second. You need at least 6 partitions. Take 12, so you can grow. More partitions later are possible, but then keys move to other partitions and the old order is lost.
+## When messages wait
+1. Is the lag growing or only high for a moment?
+2. Is the input higher than usual?
+3. Is one partition behind? Then the key is not balanced, or one message blocks the reader.
+4. Is the target slow? Write in larger groups.
+5. Are consumers leaving and joining all the time? Then each message takes too long. Read fewer per poll.
+6. Add consumers, but never more than partitions.
+## Common mistakes
+- Large files inside messages. Put the file in storage and send the path.
+- One bad message blocks everything. After a few tries, move it to a dead-letter topic.
+- Private data in a topic that everyone can read.
+= Kafka is a log that remembers. The key gives you order, the group gives you speed, and your own upsert gives you correctness.

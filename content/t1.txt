@@ -1,0 +1,1130 @@
+# sql|SQL|Core
+what: SQL is the language for asking questions of, and changing, data stored in tables. You describe the result you want and the engine decides how to get it.
+why: It is the one skill nearly every data job tests. It works, with small differences, in Snowflake, Redshift, SQL Server, Postgres, Databricks and Fabric.
+how: The engine parses the query, builds a logical plan, uses statistics to choose a physical plan (join types, scan order), then executes it. Logical order: FROM and JOIN, WHERE, GROUP BY, HAVING, SELECT, window functions, DISTINCT, ORDER BY, LIMIT.
+core: Tables and views|Joins|Aggregation|Window functions|CTEs and subqueries|DML and MERGE|Execution plans|Transactions
+terms: Grain = what one row represents|Predicate = a filter condition|Sargable = a filter that can use an index or pruning|Cardinality = number of distinct values, or rows, at a step|Fan-out = rows multiplying in a join|Idempotent = safe to run twice
+pros: Works everywhere|Declarative, so the optimizer does the hard part|Easy to review and test
+cons: Dialects differ in dates, MERGE and pivots|Complex logic can become unreadable|Easy to get a wrong answer with no error
+uses: Warehouse transformations, reporting, data quality checks, reconciliation and ad hoc analysis.
+flow: FROM / JOIN: choose rows > WHERE: drop rows > GROUP BY: make groups > HAVING: drop groups > SELECT: compute columns > Window: rank and compare > ORDER BY / LIMIT: present
+## C Logical order of execution|B|High
+s: SQL runs in a different order from how you write it. SELECT is written first but runs late.
+t: FROM, WHERE, GROUP BY, HAVING, SELECT, window functions, DISTINCT, ORDER BY, LIMIT. That is why WHERE cannot see a SELECT alias or a window result.
+e: Filtering ROW_NUMBER() = 1 needs a CTE, or QUALIFY in Snowflake.
+w: Use it to explain "column not found" errors and to place filters correctly.
+m: Putting an aggregate in WHERE.
+## C Joins and grain|B|High
+s: A join matches rows from two tables. Always know what one row means in each.
+t: INNER keeps matches; LEFT keeps all left rows; FULL keeps both; CROSS makes every combination; semi and anti joins only test existence. One-to-many joins multiply rows.
+e: One trip has two claims, so joining trips to claims and summing miles counts those miles twice.
+w: Before every join ask: is this key unique on at least one side?
+m: Using DISTINCT to hide duplicates from a bad join.
+flow: Trips: one row per trip > Claims, summarized: one row per trip > Safe join: still one row per trip
+## C NULL handling|B|High
+s: NULL means "unknown", not zero or empty.
+t: Comparisons with NULL give UNKNOWN, which WHERE treats as false. Aggregates skip NULLs, except COUNT(*). NOT IN with a NULL in the list returns nothing.
+e: A claim with paid = NULL is pending; paid = 0 is denied. Those are different business facts.
+w: Use COALESCE, NULLIF and IS [NOT] DISTINCT FROM.
+m: Averaging a column where NULL should have counted as 0, or the reverse.
+## C CTEs, subqueries, temp tables and views|B|High
+s: Four ways to name a step of a query.
+t: A CTE lasts for one statement. A subquery is inline. A temp table is stored for the session. A view stores only the query text.
+e: Use a CTE for readability, a temp table when three later statements need the same heavy result.
+w: Start with CTEs and materialize only when you measure a benefit.
+m: Assuming a CTE is always cached. Many engines run it again each time it is referenced.
+## C Window functions|I|High
+s: They calculate across related rows while keeping every row.
+t: function() OVER (PARTITION BY ... ORDER BY ... frame). ROW_NUMBER, RANK and DENSE_RANK rank; LAG and LEAD look sideways; SUM and AVG with a frame give running and moving values.
+e: The latest status for each claim: ROW_NUMBER over claim_id ordered by updated_at descending.
+w: Dedup, top N per group, change detection, running totals, sessions.
+m: Forgetting the default frame, which makes LAST_VALUE return the current row.
+## C Gaps and islands|A|Med
+s: Finding unbroken runs, or the holes between them.
+t: Date minus ROW_NUMBER is constant within a run. Or flag each new start with LAG and take a running sum of the flags.
+e: Continuous days a device reported telemetry.
+w: Streaks, outages, sessions, coverage periods.
+m: Not removing duplicate days first.
+## C MERGE and upserts|I|High
+s: Insert new rows and update existing ones in a single statement.
+t: MERGE matches source to target on a key and runs WHEN MATCHED or WHEN NOT MATCHED actions. The source must be unique on that key.
+e: Loading a daily customer file where most rows already exist.
+w: Incremental loads, SCD, applying CDC.
+m: No dedup of the source, and no "is it newer" condition.
+## C Slowly changing dimensions|I|High
+s: How you store attributes that change over time.
+t: Type 1 overwrites. Type 2 adds a new row with valid_from, valid_to and is_current. Type 3 keeps a previous-value column.
+e: A customer moves from Peoria to Chicago. Type 2 keeps last year's sales under Peoria.
+w: Type 2 when history affects reports or audits; Type 1 for corrections.
+m: Joining facts to a Type 2 table on the business key alone.
+## C Change data capture|I|High
+s: Moving only what changed instead of everything.
+t: Log-based CDC reads the database log and sees deletes. Query-based CDC uses updated_at and misses them. Snapshot comparison compares two full copies.
+e: Insert, update and delete events in order, applied by last event per key.
+w: Large sources, near-real-time needs, or when deletes matter.
+m: Ordering events by arrival time instead of the source's log position.
+## C Incremental loads and watermarks|I|High
+s: Load only rows newer than the last successful run.
+t: Store the greatest loaded timestamp. Next run reads past it, with a small overlap, and merges. Save the watermark only after commit.
+e: updated_at > last watermark minus 1 hour, then MERGE on the key.
+w: Any table too large to reload every time.
+m: Setting the watermark to the current time, which skips rows that arrive late.
+## C Indexing|I|Med
+s: A sorted lookup structure that saves reading the whole table.
+t: A clustered index defines the row order; nonclustered ones point to rows. In a composite index, equality columns come first. Covering indexes include all needed columns.
+e: SQL Server source tables behind an SSIS extract need an index on the modified date.
+w: Selective lookups in row-store databases. Snowflake uses micro-partition pruning instead.
+m: Indexing every column, which slows every write.
+## C Partitioning and pruning|I|High
+s: Split a table so queries can skip most of it.
+t: The engine compares your filter with partition values or min/max statistics and skips files that cannot match.
+e: Filtering on event_date reads 1 day out of 3 years.
+w: Large tables that are nearly always filtered on the same column.
+m: Partitioning by a column with millions of values, which creates tiny files.
+## C Execution plans|A|High
+s: The engine's description of how it will run your query.
+t: Look for full scans, row estimates far from actual rows, sorts or spills, and joins that output more rows than they read.
+e: A nested loop chosen because statistics said 10 rows when there were 10 million.
+w: The first step whenever a query is slow.
+m: Adding compute before reading the plan.
+## C Data quality and reconciliation|I|High
+s: Proving that the data is right, not only that the job finished.
+t: Check nulls, uniqueness, ranges, referential integrity, freshness and volume. Reconcile counts, sums and then keys against the source.
+e: Billing totals per day in Snowflake must match SQL Server within a small tolerance.
+w: On every load. Most engineer and analyst job postings ask for it.
+m: Checking row counts only. Counts can match while values differ.
+## C Pivot, unpivot and recursive CTEs|I|Med
+s: Turn rows into columns, columns into rows, or walk a hierarchy.
+t: The portable pivot is SUM(CASE WHEN ...). A recursive CTE has an anchor, UNION ALL and a part that refers to itself.
+e: An org chart, a bill of materials, or a generated calendar.
+w: Final reports (pivot), cleaning wide spreadsheets (unpivot), hierarchies (recursion).
+m: A recursive CTE with no stop condition.
+## C Transactions, stored procedures and audit columns|I|Med
+s: Make a set of changes all-or-nothing, and record who loaded what and when.
+t: ACID transactions commit or roll back together. Procedures wrap logic with parameters and error handling. Audit columns hold load time, source file and batch id.
+e: Delete a day, insert the day, commit. Readers never see an empty day.
+w: Multi-step loads and anything you may have to explain later.
+m: Swallowing the error in a CATCH block so the scheduler thinks it worked.
+## Q B|What is the difference between WHERE and HAVING?
+s: WHERE filters rows before grouping. HAVING filters groups after aggregation.
+b: Both keep some rows and remove others, but at different moments. SQL first reads the table and applies WHERE to each single row. Then GROUP BY puts the remaining rows into groups. Only now do counts and sums exist. HAVING then looks at each finished group and keeps or removes it.
+t: WHERE cannot use aggregates because groups do not exist yet. Moving a row filter into WHERE also makes the query cheaper.
+e: Trips from June go in WHERE; units with more than 100 trips go in HAVING.
+i: That you know rows are filtered before grouping and groups after it.
+g1: Can WHERE use an aggregate such as COUNT? || No. The groups do not exist yet when WHERE runs. Put the aggregate in HAVING, or calculate it in a CTE and filter outside.
+g2: Which one is faster? || Filter in WHERE when you can. Fewer rows go into the grouping, so less memory is used and partitions can be skipped.
+ex: sql-departments-with-average-salary-above-85-000
+```sql
+SELECT unit_id, COUNT(*) FROM trips
+WHERE status = 'complete'
+GROUP BY unit_id HAVING COUNT(*) > 100;
+```
+v: WHERE filters rows before they are grouped, and HAVING filters the groups afterwards. So if I want completed trips only, that goes in WHERE, and if I want units with more than a hundred of them, that goes in HAVING. I put as much as possible in WHERE, because it means fewer rows to aggregate.
+f: Can you use HAVING without GROUP BY? Yes. The whole result is treated as one group.
+m: Saying they are interchangeable.
+## Q B|Explain the types of joins.
+s: INNER keeps matches, LEFT keeps everything on the left, FULL keeps everything, CROSS gives every combination.
+b: A join puts columns from two tables next to each other, using a shared key. The type of join decides what happens to rows that have no partner. An inner join drops them. A left join keeps all rows of the first table and fills the missing side with NULL. A full join keeps the lonely rows of both tables.
+t: Add semi join (EXISTS) and anti join (NOT EXISTS), and mention that a one-to-many join multiplies rows.
+e: Trips LEFT JOIN claims, where the claim is NULL, gives unbilled trips.
+v: Inner join gives only the matching rows, left join keeps everything from the left table, and full outer keeps both sides. The one I find most useful in practice is the anti join. With dispatch and billing data, for example, the interesting question is what's in one system and not in the other. The thing I always check first is the grain, because joining one-to-many quietly inflates totals.
+f: Why did my LEFT JOIN behave like an INNER JOIN? Because a filter on the right table was in WHERE instead of ON.
+m: Reciting definitions without mentioning row multiplication.
+i: That you know what happens to rows without a match, and that a join can multiply rows.
+g1: What is an anti join? || It returns rows from the left table that have no match on the right. I write it with NOT EXISTS, or a LEFT JOIN and IS NULL on the right key.
+g2: Why can NOT IN give no rows at all? || If the list contains a NULL, every comparison becomes unknown, so nothing passes. NOT EXISTS does not have this problem.
+ex: sql-filter-in-on-versus-where
+## Q B|What is the difference between DELETE, TRUNCATE and DROP?
+s: DELETE removes chosen rows, TRUNCATE empties the table, DROP removes the table itself.
+b: All three remove something, but not the same thing. DELETE removes the rows that match a condition, or all rows, and writes each change to the log. TRUNCATE empties the whole table at once and is much faster. DROP removes the table itself, with its structure and rights.
+t: DELETE takes a WHERE and logs rows. TRUNCATE is a quick metadata operation. Rollback behavior depends on the database: SQL Server can roll back TRUNCATE inside a transaction, while Oracle commits it. In Snowflake, Time Travel can recover from all three.
+e: TRUNCATE a staging table before each load; DELETE one day before reloading it.
+v: DELETE removes specific rows, TRUNCATE empties the table but keeps its structure, and DROP removes the table completely. In a pipeline I'd truncate staging tables between loads and use DELETE with a date filter to reload a single day safely.
+f: How would you recover a dropped Snowflake table? UNDROP TABLE, within the retention period.
+m: Claiming TRUNCATE can never be rolled back.
+i: That you think about logging, recovery and speed, not only the definition.
+g1: Does DELETE free the space? || Usually not at once. The rows are marked as deleted, and a later cleanup frees the space. TRUNCATE frees it directly.
+g2: Can you roll back a TRUNCATE? || It depends on the database. In SQL Server and PostgreSQL yes, inside a transaction. In Oracle no. In Snowflake you can use Time Travel.
+## Q I|How do you remove duplicates from a table?
+s: Define what a duplicate is, rank rows inside that key, and keep the first.
+b: A duplicate is a row that describes the same real thing twice, for example the same payment loaded two times. First you must decide which columns say "this is the same thing". Then you number the rows inside each group, with the best row first. Number 1 stays, and the others go.
+t: ROW_NUMBER partitioned by the business key and ordered by the most reliable "latest" column, with a tie-breaker. Then find out why the duplicates arrived.
+e: A CDC feed sends the same customer three times in one batch.
+i: A clear rule for which row stays, and a check that the duplicates do not come back.
+g1: How do you find duplicates first? || Group by the business key and keep groups with a count above one. Then I look at some examples to see why they are there.
+g2: How do you stop them from coming back? || Load with MERGE on the business key, and add a unique test to the pipeline.
+ex: sql-delete-duplicates-keep-one-row
+```sql
+SELECT * FROM stg_customer
+QUALIFY ROW_NUMBER() OVER (
+  PARTITION BY customer_id ORDER BY updated_at DESC, _loaded_at DESC) = 1;
+```
+v: First I'd agree on what makes a row a duplicate, so exact copies or the same business key. Then I use ROW_NUMBER partitioned by that key, ordered by the latest timestamp, and keep row number one. I also add a uniqueness test afterwards so I hear about it if it comes back. In dbt that means unique and not-null tests on the key in staging.
+f: Why not SELECT DISTINCT? It removes only rows that match in every column, so two versions of one customer both survive.
+m: Using ROW_NUMBER with no tie-breaker, so results change between runs.
+## Q I|How would you implement SCD Type 2?
+s: Close the current row and insert a new one whenever a tracked attribute changes.
+b: A slowly changing dimension answers the question: what did we know at that time? With Type 2, a change does not overwrite the old value. The old row gets an end date, and a new row starts. So a customer who moved has two rows, and each order can use the right address.
+t: Find changed keys by comparing against current rows, set valid_to and is_current = false on the old row, and insert the new version. Use a surrogate key, half-open date ranges and one transaction. dbt snapshots automate it.
+e: The Billing team needs last year's report by the address at that time.
+i: The two steps: close the old row and add the new row, in one transaction.
+g1: Which columns do you need? || A surrogate key, the business key, the tracked columns, valid_from, valid_to and a current flag.
+g2: What if the same customer changes twice in one load? || Keep only the last change if one version per load is enough. If every version matters, order the changes and build the ranges with LEAD.
+ex: sql-load-a-full-scd-type-2-change
+```sql
+-- dbt snapshot, check strategy
+{{ config(unique_key='CUSTOMER_ID', strategy='check',
+   check_cols=['ANNUAL_INCOME','CREDIT_AMOUNT','ANNUITY_AMOUNT','GOODS_PRICE']) }}
+```
+v: Type 2 keeps history by adding a new row for each change, with valid-from and valid-to dates. In dbt I'd do this with a snapshot. If the source has no updated-at column, I'd use the check strategy on the columns that matter, such as income and credit amount. To test it, I'd change one customer in the raw table, run the snapshot again, and confirm that the old row was closed and a new one opened.
+f: Check or timestamp strategy? Timestamp is cheaper and more precise, but only when the source has a trustworthy updated_at.
+m: Forgetting to say how facts join: on the version valid at the time of the event.
+## Q I|A query that used to take 2 minutes now takes 40. What do you do?
+s: Find out what changed, read the plan, fix the largest step, then prove it.
+b: A slow query usually changes for a reason: more data, a new plan, old statistics, or another job that blocks it. The database has an optimizer that chooses a plan based on its estimates. If the estimates are wrong, it may choose a bad join or read the whole table. The plan shows you where the time goes.
+t: Check data volume, plan change, statistics, blocking or a busy warehouse, and code changes. In the plan look for full scans, exploding joins, spills and skew. Typical fixes: a sargable filter, pre-aggregation, fewer columns, better clustering.
+e: A function around the date column stopped partition pruning after a code change.
+v: I start with what changed: the data, the code, or the load on the system. Then I open the query profile and find the most expensive step instead of guessing. Usually it's a scan that isn't pruning or a join that's producing far more rows than it should. After a fix I compare runtime and data scanned, so I know it really worked.
+f: What if the plan is fine but it is still slow? Look at queueing, locks and warehouse size.
+m: Answering "add an index" or "scale up" straight away.
+i: A calm order: compare plans, check data volume, statistics and blocking, before you rewrite anything.
+g1: What do you compare first? || The current plan with the old plan. I look for a new full scan, a changed join order, or a row estimate that is far from reality.
+g2: What does sargable mean? || The filter can use an index or partition pruning. A function around the column, such as YEAR(order_date), often prevents this.
+ex: sql-rewrite-a-non-sargable-filter
+## Q A|How do you design an incremental load that handles late data and deletes?
+s: Use a watermark with an overlap, an idempotent merge, and a separate way to find deletes.
+b: An incremental load moves only new and changed rows. It remembers a point in time, called a watermark, and reads everything after it. This is fast, but there are two holes. A row can arrive late with an old date, and a deleted row is simply not there, so you do not see it.
+t: Read updated_at >= watermark minus the overlap, dedupe, MERGE on the key only when the row is newer, and advance the watermark after commit. A timestamp never shows hard deletes, so use log-based CDC, a soft-delete flag from the source, or a periodic key comparison.
+e: Claims can be edited 30 days later, so the lookback is 30 days, with a weekly key reconciliation.
+v: I'd use a high-water mark on the modified date, but read a bit further back than the last run to catch late rows. Then I dedupe and merge on the business key, so rerunning is harmless. The watermark only moves after a successful commit. The gap in that design is hard deletes, because a deleted row has no timestamp. For that I'd want CDC from the database log, or a scheduled comparison of keys.
+f: What if updated_at is not reliable? Compare row hashes, or enable CDC on the source.
+m: Not mentioning deletes. Interviewers often wait for it.
+i: That you separate late rows, changed rows and deleted rows, because each needs its own solution.
+g1: How do you catch late rows? || I read a few days again before the last watermark, for example 14 days, and merge on the key. Rows that I already have do not become duplicates.
+g2: How do you find deletes? || With change data capture if the source has it. If not, I compare the list of keys and mark missing rows as deleted.
+ex: sql-late-arriving-orders
+## Q A|Two reports show different revenue. How do you find out why?
+s: Agree on the definition, then compare from the total down to single rows.
+b: Two reports can both be correct and still show different numbers. They may use another definition, another time zone, other filters or another refresh time. So do not search for a bug first. Make both sides equal step by step, and see at which step the difference appears.
+t: Compare filters, date field, time zone, currency, status rules and refresh time. Then compare totals, totals by day, and individual keys with a FULL OUTER JOIN. Common causes: join fan-out, dates by order or payment, cancelled rows, a stale extract.
+e: One report counts billed amounts by trip date, the other by claim submission date.
+v: I'd first check that both reports mean the same thing by revenue, because often they don't. Then I compare totals by day to find where they separate, and drill down to the exact records with a full outer join on the key. The usual causes are a join that duplicates rows, a different date column, or one report being refreshed earlier. Once I find it, I'd put the definition in one shared model with a test, so it can't drift apart again.
+f: How do you stop it happening again? One governed metric definition and a reconciliation check.
+m: Going straight into SQL before asking about definitions.
+i: A method: same period, same filters, same definition, then compare down to one row.
+g1: What is your first query? || Count and total for both sides for one closed day. Then I join by key and list the rows that differ.
+g2: What is the most common reason? || Different definitions, for example one report includes cancelled orders or taxes. After that come time zones and joins that multiply rows.
+ex: sql-compare-counts-and-totals
+## Q A|When would you NOT use a window function?
+s: When a simple aggregate is enough, or when one partition is too big to sort.
+b: A window function calculates something across several rows but keeps each row. That is perfect for ranks, running totals and previous values. But the database must sort the rows of each group to do it. If you only need one number for each group, GROUP BY does less work and is easier to read.
+t: Windows sort every partition. With no PARTITION BY, all rows go to one worker in Spark. max_by, GROUP BY or an incremental state table can be much cheaper.
+e: The latest status for 2 billion events: MAX_BY avoids sorting all of history.
+v: If I only need one value per group, a GROUP BY with MAX or MAX_BY is cheaper than ranking every row. I'm also careful about windows with no partition or with one huge key, since all of that data has to be sorted in one place. On big tables I'd limit the scan to recent partitions first.
+f: How do you deal with one very large key? Pre-aggregate it, or process it separately.
+m: Saying window functions are always faster than joins.
+i: That you know the cost of sorting and when a simple GROUP BY is enough.
+g1: Why are window functions expensive? || The rows of each partition must be brought together and sorted. With one very large partition, this work cannot be split.
+g2: What do you use for one total per group? || A normal GROUP BY. It returns fewer rows and needs no sort of every detail row.
+ex: sql-pre-aggregate-before-joining
+
+# python|Python|Core
+what: Python is a general-purpose language, and the default for data pipelines, APIs, automation and machine learning.
+why: It is readable, has a library for almost every system, and is the main language for Spark, Airflow and AI work.
+how: CPython compiles your code to bytecode and runs it in an interpreter. Heavy work is handed to compiled libraries such as NumPy, pandas and Spark's JVM.
+core: Data structures|Functions and decorators|Generators|Classes|Exceptions and logging|pandas and NumPy|requests and APIs|pytest
+terms: Mutable = can change in place|Iterable = can be looped over|Generator = produces values one at a time|GIL = Global Interpreter Lock: a lock that lets one thread run Python bytecode at a time|Vectorized = operates on whole columns in compiled code
+pros: Quick to write|Huge ecosystem|Same language from script to Spark job
+cons: Slow for pure Python loops|The GIL limits CPU-bound threads|Type errors appear at run time
+uses: API ingestion, file processing, validation, orchestration (Airflow DAGs), Lambda functions and RAG applications.
+flow: Extract: requests, csv, DB driver > Validate: schema and rules > Transform: pandas or plain Python > Load: bulk, idempotent > Observe: logs, counts, alerts
+## C Lists, tuples, dicts and sets|B|High
+s: Ordered and changeable, ordered and fixed, key to value, and unique values.
+t: Lists have O(1) append and O(n) search. Dicts and sets are hash tables with O(1) average lookup. Tuples can be dict keys because they do not change.
+e: A set of loaded ids makes "have I seen this?" instant.
+w: Dict for lookups and joins, set for membership and differences, tuple for fixed records.
+m: Writing "if x in big_list" inside a loop, which becomes O(n squared).
+## C Mutability and references|B|High
+s: Variables are names pointing at objects, so two names can share one list.
+t: Assignment never copies. A slice or copy() is shallow; copy.deepcopy copies nested objects. Default arguments are created once.
+e: A function that appends to a default list remembers data from earlier calls.
+w: Any time you pass lists or dicts into functions.
+m: Using [] or {} as a default argument.
+## C Functions, lambda and comprehensions|B|High
+s: Reusable blocks, tiny unnamed functions, and compact loops that build collections.
+t: *args and **kwargs collect extra arguments. Functions are objects, so you can pass them around. Comprehensions run faster than append loops.
+e: sorted(rows, key=lambda r: r["ts"]).
+w: Comprehension for one simple step; a named function for anything you would test.
+m: Three nested comprehensions that nobody can read.
+## C Generators and iterators|I|High
+s: They produce one item at a time instead of building the whole list.
+t: yield pauses the function and keeps its state. Memory stays constant. A generator can be read only once.
+e: Reading a 20 GB log on a laptop, line by line.
+w: Large files, paginated APIs, streaming steps.
+m: Looping twice over a generator and wondering why the second loop is empty.
+## C Decorators|I|Med
+s: A function that wraps another to add behavior.
+t: @retry(3) above def f is the same as f = retry(3)(f). Use functools.wraps to keep the name and docstring.
+e: Retrying API calls; Airflow's @task.
+w: Logging, timing, retries, caching, authentication.
+m: Forgetting to return the wrapped function's result.
+## C OOP and inheritance|I|Med
+s: Bundle data with the functions that work on it, and share behavior between types.
+t: Classes, instances, super(), abstract base classes, dataclasses. Composition ("has a") is often better than inheritance ("is a").
+e: A base Extractor with ApiExtractor and FileExtractor subclasses.
+w: Several sources that follow the same steps.
+m: Building deep class trees for a 50-line script.
+## C Exception handling|B|High
+s: Deal with expected failures and let unexpected ones stop the job loudly.
+t: try, except SpecificError, else, finally. Re-raise with "raise" to keep the trace. Custom exceptions show the failure type.
+e: Retry a timeout, quarantine a bad row, stop on a missing file.
+w: At system boundaries: files, networks, databases.
+m: except: pass. The pipeline goes green and the data is missing.
+## C Files, JSON and APIs|B|High
+s: Reading, writing and calling other systems.
+t: Use "with open", set the encoding, stream large files. For APIs: timeout, status check, retries with backoff, pagination, rate limits, secrets from environment variables.
+e: A pipeline calls a stock quote endpoint for each symbol and stops on any non-200 status.
+w: Almost every ingestion job.
+m: requests.get without a timeout, which can hang forever.
+## C pandas and NumPy|I|High
+s: Tables and arrays with fast column operations.
+t: Vectorized operations run in compiled code. Know merge(validate=), groupby.agg, dtypes, chunksize and category. pandas 3 uses copy-on-write by default.
+e: 1 million rows: np.where takes milliseconds, iterrows takes a minute or more.
+w: Data that fits in memory. Beyond that use DuckDB, Polars or Spark.
+m: apply(axis=1) for something that is simple column arithmetic.
+## C Data validation|I|High
+s: Check the data before you trust it.
+t: Schema (columns, types), row rules, uniqueness, volume. Good rows continue, bad rows go to quarantine with a reason. Tools: Pydantic, Pandera, Great Expectations.
+e: Reject PHI records with an impossible birth date and report them.
+w: Straight after ingestion, before anything downstream.
+m: Fixing bad data silently.
+## C Logging|B|Med
+s: Messages with a time and level that explain what happened.
+t: Use the logging module, one logger per module, INFO for milestones with counts, ERROR with logger.exception. Structured JSON logs are searchable.
+e: "loaded table=claims rows=48,201 seconds=12".
+w: Every production job.
+m: print statements, or logging passwords and patient data.
+## C Threads, processes and async|A|Med
+s: Three ways to do more than one thing.
+t: Threads and asyncio suit waiting on I/O, because the GIL is released. Processes suit CPU work, at the cost of copying data. Python 3.13+ also ships an optional build without the GIL.
+e: Downloading 200 files: 16 threads. Parsing them: a process pool.
+w: First measure whether you are waiting or computing.
+m: Using threads to speed up a heavy calculation.
+## C Memory management|A|Low
+s: Python frees objects when nothing refers to them.
+t: Reference counting plus a garbage collector for cycles. Reduce use with generators, chunks, smaller dtypes and deleting large frames.
+e: Reading only 5 of 80 columns cuts memory by more than 90%.
+w: When a job is killed for running out of memory.
+m: Loading everything first and filtering afterwards.
+## Q B|What is the difference between a list and a tuple?
+s: A list can change, a tuple cannot.
+b: Both hold several values in order. A list is made to change: you can add, remove and replace values. A tuple is fixed after you create it. That sounds like a limit, but it is useful. Other people see that these values belong together and will not change, and Python can use the tuple as a key.
+t: Tuples are hashable when their contents are, so they can be dict keys or set members. They use slightly less memory and signal a fixed record.
+e: (unit_id, date) as the key of a totals dictionary.
+v: A list is mutable and a tuple isn't. I use lists for collections that grow, and tuples for fixed records, such as a composite key of unit and date in a dictionary, which a list can't do because it isn't hashable.
+f: Can a tuple contain a list? Yes, but then it is not hashable.
+m: Saying only "square brackets versus round brackets".
+i: Mutable or not, and one practical reason to choose a tuple.
+g1: Why can a tuple be a dictionary key? || Because it cannot change, so its hash stays the same. All values inside must also be hashable.
+g2: When do you use a named tuple or a dataclass? || When positions are hard to remember. A dataclass gives names, types and default values, so the code is easier to read.
+## Q B|How does exception handling work, and how do you use it in a pipeline?
+s: try runs the code, except handles named errors, finally always cleans up.
+b: When something goes wrong, Python raises an exception and stops, unless your code catches it. With try you mark the risky lines, and with except you say what to do for a certain error. In a pipeline there are two kinds of errors: those that go away by themselves, and those that need a person.
+t: Separate temporary errors (retry), bad records (quarantine) and fatal errors (stop and alert).
+e: A timeout is retried 3 times; a malformed row is set aside; a missing table stops the run.
+v: I catch specific exceptions rather than everything. In a pipeline I think in three groups: temporary errors like a timeout, which I retry with a delay, bad records, which I set aside with a reason, and real failures, which should stop the job and raise an alert. What I avoid is catching everything and carrying on, because then the job looks successful with data missing.
+f: What does finally do if there is a return in try? It still runs before the function returns.
+m: Showing a bare except.
+i: That you catch specific errors, log enough detail, and do not hide failures.
+g1: Why is a bare except bad? || It catches everything, also typing mistakes and a stop by the user. The job then looks successful while the data is wrong.
+g2: Which errors do you retry? || Temporary ones, such as a timeout or status 429 or 503. A wrong password or a bad file will fail again, so I stop.
+ex: py-retry-decorator
+## Q I|How do you process a file that is bigger than memory?
+s: Stream it or read it in chunks, and never load it whole.
+b: If you load a whole file, all of it must fit into memory, and pandas often needs several times the file size. The solution is to read a part, work on it, keep only the small result and forget the part. At the end you combine the small results.
+t: Iterate over lines, use read_csv(chunksize=, usecols=, dtype=), or use DuckDB or Polars lazily. Aggregate per chunk and combine. If it happens daily and grows, move to Spark or load it into the warehouse.
+e: Sum by customer for each chunk, then sum the partial results.
+i: That you read in parts and combine partial results.
+g1: Which other tools would you use? || Polars or DuckDB can read and group large files on one machine. For very large data I would use Spark.
+g2: How do you save memory in pandas? || Read only the needed columns, set smaller data types, and use category for text with few different values.
+ex: py-process-a-large-csv-in-chunks
+```python
+total = {}
+for chunk in pd.read_csv("big.csv", usecols=["cust", "amt"], chunksize=500_000):
+    for k, v in chunk.groupby("cust")["amt"].sum().items():
+        total[k] = total.get(k, 0) + v
+```
+v: I'd read it in chunks, only the columns I need with explicit types, aggregate each chunk and then combine the partial results. If it's a regular job, I'd rather not do it in Python at all. I'd land the file in cloud storage and let Snowflake load it with COPY INTO.
+f: How would you compute a median this way? Not from chunks directly. Use an external sort or an approximate quantile.
+m: Suggesting a bigger machine first.
+## Q I|How do you ingest data from an API reliably?
+s: Handle pagination, rate limits, retries and restarts, and save the raw response.
+b: An API gives data in pages and does not promise to be always available. A reliable program therefore asks page by page, waits when the server says "too many requests", tries again after a short error, and remembers where it stopped. It also saves the answers as they came.
+t: Timeouts, backoff with jitter on 429 and 5xx, stop on other 4xx, key from a secret store, save raw JSON before parsing, load idempotently, and store the last page or timestamp.
+e: openFDA pages of adverse events sent to Kafka by a Python producer.
+v: For an API such as openFDA, the parts that matter are pagination, a timeout on each call, and retrying only temporary errors with a growing delay. I also like to keep the raw response, so if my parsing is wrong I can reprocess without calling the API again. The load should be an upsert, so retries can't create duplicates.
+f: What if the API has no updated-since filter? Pull it all, hash the rows and load only the changes.
+m: Forgetting the timeout and the rate limit.
+i: Pages, limits, retries, a watermark, and saving the raw answer.
+g1: How do you handle a rate limit? || I read the Retry-After header if it is there. If not, I wait longer after each try and add a small random time.
+g2: Why do you save the raw response? || If the parsing has a bug, I can process the data again without calling the API.
+ex: py-collect-all-pages-from-an-api
+## Q I|Explain generators and when you use them.
+s: Functions that yield values one at a time, so memory stays flat.
+b: A normal function creates its whole result before it returns. A generator creates one value, gives it to you, and waits. The next value is made only when you ask. So you can work with a file of any size, because only one row or batch is in memory at a time.
+t: Each next() resumes after the last yield. They are lazy, single use, and can be chained.
+e: read lines, then filter, then batch, then bulk insert.
+v: A generator gives me one item at a time instead of building a full list. I use them for big files or paginated APIs, where I want to read, clean and load in small batches without holding everything in memory. The thing to remember is that you can only go through it once.
+f: Difference between [x for x in y] and (x for x in y)? The first builds a list now; the second is a lazy generator.
+m: Not mentioning memory.
+i: That you know a generator gives one value at a time and can be used only once.
+g1: What does yield do? || It returns one value and pauses the function. The next call continues from the same place.
+g2: What is the disadvantage? || You cannot go back or ask for the length. If I need the data twice, I create it again or save it in a list.
+ex: py-batch-a-stream
+## Q A|What is the GIL and how does it affect data pipelines?
+s: A lock that lets only one thread run Python bytecode at a time.
+b: The GIL is a lock in standard Python. Only one thread at a time can run Python code, even if the computer has many cores. When a thread waits for a network or a disk, it gives the lock away. So threads help when you wait, but not when you calculate.
+t: It limits CPU-bound threads, not I/O. NumPy and many C libraries release it. Use processes for CPU work. A free-threaded build has been available since 3.13.
+e: Threads speed up 50 API calls but not 50 regex-heavy parses.
+v: The GIL means only one thread runs Python code at a time. For pipelines that's often fine, because most of the time is spent waiting on APIs or databases, and threads help there. For heavy computation I'd use multiple processes, or better, push the work into pandas, SQL or Spark, which don't have that limit.
+f: Does PySpark suffer from the GIL? Not for DataFrame operations, since they run in the JVM. Python UDFs run in separate worker processes.
+m: "Python cannot do multithreading."
+i: The difference between work that waits and work that calculates.
+g1: What do you use for many API calls? || Threads or asyncio, because the program is mostly waiting. The GIL is released while it waits.
+g2: And for heavy calculation? || Several processes, or a library such as NumPy or Polars that does the work outside Python code. There is also a build of Python without the GIL, but not all packages support it yet.
+ex: py-fetch-several-sources-with-threads
+## Q A|How would you structure and test a production ETL script?
+s: Separate extract, transform and load; make transforms pure functions; test them; keep settings outside the code.
+b: A script that works once on your laptop is not yet a production job. Another person must be able to run it, change settings, see what happened and find errors. So you separate reading, transforming and writing. The transform part gets data and returns data, and that makes it easy to test.
+t: Small functions, type hints, config from environment, logging with counts, idempotent load, pytest for transforms, one integration test on a small sample, CI on every pull request.
+e: transform(df) takes and returns a DataFrame, so it is tested with five rows and no database.
+v: I'd keep extract, transform and load separate, and make the transform a plain function that takes data in and returns data out, so I can test it without a database. Settings and secrets come from the environment. The load should be safe to rerun. Then I'd have unit tests for the edge cases, such as nulls, duplicates and empty files, running in CI before anything merges.
+f: How do you test code that calls an API? Mock the response and keep one real sample as a fixture.
+m: Describing tests only as "I check the output manually".
+i: Small functions, settings outside the code, logging, and tests with small data.
+g1: What do you test first? || The transformation functions, because they contain the business rules. I use a small table with known results.
+g2: Where do you keep passwords? || In a secret manager or environment variables. Never in the code or in Git.
+ex: py-audit-a-pipeline-step
+
+# pyspark|PySpark|Core
+what: PySpark is the Python interface to Apache Spark. You write DataFrame code in Python and Spark runs it on many machines.
+why: It handles data that does not fit on one computer, using a style close to pandas and SQL.
+how: Your Python calls build a plan. Spark optimizes it, turns it into JVM code and runs it on executors. Only Python UDFs actually run Python on the workers.
+core: SparkSession|DataFrame and Column|pyspark.sql.functions|Window|Reader and writer|UDF and pandas UDF|Structured Streaming API
+terms: Transformation = lazy step that returns a DataFrame|Action = step that triggers work|Shuffle = moving rows between machines by key|UDF = User-Defined Function: your own function applied to a column
+pros: Scales from laptop to cluster|Same optimizer as SQL|Large function library
+cons: Overhead makes it slow on small data|Errors can be long and confusing|Python UDFs are slow
+uses: Lakehouse transformations, joins of very large tables, streaming, feature engineering.
+flow: Python code: DataFrame calls > Logical plan: what you want > Catalyst: optimized plan > Executors: JVM tasks > Result: table or files
+## C DataFrame API essentials|B|High
+s: select, filter, withColumn, groupBy, join and write cover most of the work.
+t: Column expressions are descriptions, not values. Chain calls and use F.col. Prefer select over many withColumn calls, because each one adds a projection to the plan.
+e: Clean 20 columns in one select.
+w: Always, before thinking about RDDs or UDFs.
+m: Calling withColumn in a loop hundreds of times.
+## C Built-in functions, UDFs and pandas UDFs|I|High
+s: Use Spark's own functions first, a pandas UDF second and a plain UDF last.
+t: Built-ins are optimized and run in the JVM. A Python UDF sends rows to a Python process and hides logic from the optimizer. pandas UDFs use Arrow batches, so they are far faster.
+e: regexp_extract instead of a Python re function.
+w: UDFs only when no built-in can do it.
+m: Writing a UDF to upper-case text.
+## C Reading and writing data|B|High
+s: Read with a declared schema, write partitioned files or tables.
+t: Modes: append, overwrite, errorifexists, ignore. partitionBy creates folders. With dynamic partition overwrite only the partitions you write are replaced.
+e: Reprocess one day without touching the others.
+w: Every batch job.
+m: Overwriting the whole table when you wanted one partition.
+## C Window functions in PySpark|I|High
+s: The same as SQL windows, built with a Window object.
+t: Window.partitionBy().orderBy().rowsBetween(). Needs a shuffle and a sort per partition key.
+e: Latest record per device.
+w: Dedup, lag and lead, running totals.
+m: Leaving out partitionBy, which sends all data to one task.
+## C Joins in PySpark|I|High
+s: inner, left, right, full, left_semi, left_anti, cross.
+t: df.join(other, "key") keeps one key column; joining on an expression keeps both. Use F.broadcast for a small side.
+e: Facts joined to a 500-row lookup.
+w: Check key uniqueness and nulls on both sides first.
+m: Ambiguous column errors from joining on an expression with equal names.
+## C Nested data|I|Med
+s: Working with structs, arrays and maps from JSON.
+t: from_json with a schema, dot paths for structs, explode or explode_outer for arrays, and higher-order functions such as transform and filter.
+e: One openFDA report holds arrays of drugs and reactions.
+w: API and event data.
+m: Exploding two arrays in one step, which multiplies the rows.
+## C Null-safe and type-safe code|I|Med
+s: Nulls and silent casts cause most wrong results.
+t: In Spark 3 a failed cast returns null by default. Spark 4 turns ANSI mode on, so bad casts raise an error; try_cast returns null.
+e: "N/A" in a numeric column becomes null without warning.
+w: Count nulls before and after each cast.
+m: Assuming a successful job means every value was converted.
+## C Testing PySpark|A|Med
+s: Test transforms on tiny DataFrames.
+t: Functions take and return DataFrames. A local SparkSession fixture and pyspark.testing.assertDataFrameEqual (Spark 3.5+).
+e: Five input rows that include a duplicate and a null.
+w: Every reusable transform.
+m: Only testing in a notebook by looking at display().
+## Q B|What is the difference between a transformation and an action?
+s: Transformations are lazy and build the plan; actions run it.
+b: In Spark you first describe what you want. Filter, select and join only add a step to the plan. These are transformations. Nothing is calculated yet. When you ask for a result, for example with count or write, Spark looks at the whole plan, improves it and starts the work. This is an action.
+t: select, filter, join and groupBy are transformations. count, show, collect and write are actions. Each action reruns the whole chain unless you cache.
+e: Three counts on the same DataFrame read the source three times.
+v: A transformation such as filter or join only adds a step to the plan. Nothing happens until an action such as count or write. That lets Spark optimize the whole chain together. In practice it means I avoid extra counts for debugging, because each one can run the full job again.
+f: Why is lazy evaluation useful? Spark can push filters down and skip unneeded columns.
+m: Calling cache() an action. It is lazy too.
+i: Lazy evaluation, with one example of each.
+g1: Give three actions. || count, collect and write. Each one starts a job.
+g2: Why is collect dangerous? || It brings all rows to the driver. With large data the driver runs out of memory, so I use show, take or a write instead.
+ex: ps-filter-add-a-column-and-aggregate
+## Q B|How is a Spark DataFrame different from a pandas DataFrame?
+s: pandas is in memory on one machine and runs at once. Spark is distributed and lazy.
+b: Both look like a table with columns. A pandas DataFrame is in the memory of one computer and calculates at once. A Spark DataFrame is divided into partitions on many machines and is only a plan until an action runs. So Spark can handle much more data, but it has a start cost for small data.
+t: Spark rows have no index or guaranteed order, and DataFrames are immutable. toPandas() brings everything to the driver.
+e: 100 MB: pandas. 500 GB: Spark.
+v: A pandas DataFrame lives in one machine's memory and runs each step straight away. A Spark DataFrame is split across machines and only runs when I ask for a result. For small data pandas is simpler and often faster, so I don't use Spark just because it's there.
+f: What is the pandas API on Spark? pyspark.pandas, which gives pandas-style syntax running on Spark.
+m: collect() or toPandas() on a large table.
+i: Distributed and lazy against local and immediate.
+g1: When do you still use pandas? || For small data, for example a result with a few thousand rows that I want to plot or export.
+g2: What happens with toPandas? || All rows move to the driver. It is fine for a small result, and Arrow makes it faster.
+## Q I|Why are Python UDFs slow, and what do you use instead?
+s: Rows have to travel between the JVM and Python, and Spark cannot optimize what is inside.
+b: Spark runs in the Java world, and its own functions work there directly on the data. A Python function lives outside. So Spark must turn each row into a form that Python understands, send it to a Python process, and bring the result back. The optimizer also cannot look inside your function.
+t: Costs: serialization, row-by-row execution, and no predicate pushdown. Order of preference: built-in functions, SQL expressions, pandas UDF, Python UDF.
+e: Replacing a date-parsing UDF with to_date.
+i: That you know the cost of moving rows between the JVM and Python.
+g1: What is a pandas UDF? || It gets a batch of rows as a pandas Series, moved with Arrow. It is usually much faster than a UDF that handles one row at a time.
+g2: How do you find a UDF in a plan? || I look for BatchEvalPython or ArrowEvalPython in explain().
+```python
+# slow
+clean = F.udf(lambda s: s.strip().lower() if s else None)
+# fast
+F.lower(F.trim("city"))
+```
+v: With a normal Python UDF, every row is sent from the JVM to a Python process and back, and the optimizer can't see inside the function. So I check the built-in functions first, since there's usually one that does the job. If I really need Python, a pandas UDF works on batches through Arrow and is much quicker.
+f: When is a UDF justified? Custom parsing or a model call that no built-in covers.
+m: Forgetting null handling in the UDF.
+## Q I|How do you deduplicate in PySpark while keeping the latest row?
+s: row_number over the key ordered by time descending, then keep 1.
+b: Often a table has several versions of the same record, for example after each update. You want only the newest one. So you group the rows by key, sort them by time with the newest first, and give each row a number. Then you keep number 1.
+t: dropDuplicates keeps an arbitrary row. max_by or max(struct(...)) avoids the sort. In streams use dropDuplicatesWithinWatermark.
+e: CDC events for one id arriving several times in a batch.
+i: row_number with a clear order, and why dropDuplicates is not enough.
+g1: Why not dropDuplicates? || It keeps any one of the rows, and you cannot say which. For the latest row I need an order.
+g2: What if two rows have the same time? || I add a second column to the order, such as a sequence number, so the result is always the same.
+ex: ps-latest-record-per-key
+```python
+w = Window.partitionBy("id").orderBy(F.col("updated_at").desc(), F.col("offset").desc())
+df.withColumn("rn", F.row_number().over(w)).filter("rn = 1").drop("rn")
+```
+v: I partition by the business key, order by the updated timestamp descending with a tie-breaker, and keep row number one. I don't use dropDuplicates for this, because it doesn't promise which row survives. It matters before a CDC merge, since a merge needs one row per key.
+f: How would you do it on a stream? Set a watermark and drop duplicates within it, so the state stays limited.
+m: orderBy followed by dropDuplicates. The order is not guaranteed.
+## Q A|Your PySpark job fails with an out-of-memory error. How do you troubleshoot it?
+s: Work out whether the driver or an executor failed, then find the cause in the Spark UI.
+b: Spark divides memory between the driver, which plans the work, and the executors, which do it. An error can come from either. The driver fails when too much data is collected in one place. An executor fails when one partition is too large, for example because one key has most of the rows.
+t: Driver: collect, toPandas, too large a broadcast. Executor: skew, too few partitions, huge explode, too much caching, Python memory overhead. Look at max versus median task size, and spill.
+e: One task reads 40 GB while the median is 200 MB: skew.
+v: First I check whether it's the driver or an executor. Driver problems usually come from collecting too much data or broadcasting a table that's too big. For executors I open the Spark UI and compare the largest task with the median. If one is far bigger, it's skew. If all are big, I need more partitions. I'd fix the cause first, and only add memory once I know the job really needs it.
+f: What does spill mean? Data did not fit in memory, so Spark wrote it to disk. It is slow but not a failure.
+m: "Increase executor memory" as the first answer.
+i: That you ask if the driver or an executor failed, and look for skew and wide rows.
+g1: What are typical driver problems? || collect or toPandas on large data, or a broadcast of a table that is too large.
+g2: What do you try before more memory? || Read fewer columns, use more partitions, fix the skew, and remove unneeded cache.
+ex: ps-fix-a-skewed-join-by-salting
+## Q A|How do you make a PySpark job safe to rerun?
+s: Make the write replace or merge, never blindly append.
+b: Jobs fail, and somebody starts them again. If the job adds rows each time, a second run makes duplicates. A safe job replaces something: the partition of that day, or the row with the same key. Then you can run it once or five times, and the table looks the same.
+t: Overwrite only the affected partition, or MERGE on a key with a version check. Pass the run date as a parameter instead of using the current date. In streaming, foreachBatch with a merge or a batch id.
+e: Rerunning June 1 replaces only June 1.
+v: I make the output depend only on the input and the run date, so running it again gives the same table. For daily data I overwrite just that date's partition, and for tables with updates I merge on the key. What I avoid is a plain append, because one retry gives you duplicates.
+f: Why not use today's date in the code? A backfill for last week would write the wrong partition.
+m: Not mentioning partial failures.
+i: That a second run gives the same result as the first.
+g1: How do you do that with files? || I overwrite only the partition of that date, or I use MERGE on a key with Delta.
+g2: What if the job stops in the middle? || Delta commits all or nothing, so readers still see the old version. I start the run again with the same date.
+ex: ps-upsert-without-delta
+
+# spark|Apache Spark|Core
+what: Apache Spark is an engine that splits large data jobs across a cluster and runs them mostly in memory.
+why: It replaced MapReduce for most work because it is faster and has one API for batch, SQL, streaming and machine learning.
+how: A driver plans the work, a cluster manager provides executors, and executors run tasks on partitions. Jobs are cut into stages wherever a shuffle is needed.
+core: Driver|Cluster manager|Executors|Catalyst optimizer|Tungsten engine|Structured Streaming|Spark UI
+terms: Job = work started by one action|Stage = tasks that run without a shuffle|Task = work on one partition|Partition = a slice of the data|Shuffle = redistributing data by key|Spill = writing to disk when memory is full|DAG = Directed Acyclic Graph: steps with arrows and no circles
+pros: Scales sideways|Batch and streaming in one engine|Recovers lost work automatically
+cons: Shuffles are expensive|Tuning takes experience|Too heavy for small data
+uses: ETL on terabytes, lakehouse tables, event streaming, large joins.
+flow: Driver: plans the job > Cluster manager: gives resources > Executors: run tasks > Shuffle: exchange by key > Output: files or table
+## C Driver, executors and cluster manager|B|High
+s: The driver is the planner, executors are the workers, and the cluster manager assigns machines.
+t: Each executor has cores (parallel tasks) and memory split between execution, storage and overhead. Managers: YARN, Kubernetes, standalone, or Databricks' own.
+e: 10 executors with 4 cores run 40 tasks at the same time.
+w: Explaining any Spark job, or sizing a cluster.
+m: Doing heavy work on the driver with collect().
+## C RDD, DataFrame and Dataset|B|Med
+s: RDD is the low-level collection, DataFrame the optimized table, Dataset the typed version for Scala and Java.
+t: DataFrames go through Catalyst and Tungsten. RDD code is a black box to the optimizer.
+e: The same aggregation is usually several times faster with DataFrames in Python.
+w: DataFrames nearly always.
+m: Choosing RDDs "for control".
+## C Lazy evaluation, DAG, stages and tasks|B|High
+s: Spark waits for an action, draws the graph of steps, cuts it at shuffles and runs tasks.
+t: One action makes one or more jobs; each wide step starts a new stage; the number of tasks in a stage equals its partitions.
+e: read, filter, groupBy, write gives two stages.
+w: Reading the Spark UI.
+m: Mixing up a job and a stage.
+flow: Action: count or write > Job: whole graph > Stage 1: read and filter > Shuffle: by key > Stage 2: aggregate
+## C Narrow and wide transformations|B|High
+s: Narrow steps stay inside a partition; wide steps move data between machines.
+t: Narrow: filter, select, union. Wide: groupBy, distinct, most joins, repartition, orderBy. Wide steps write shuffle files and start a new stage.
+e: Filtering before the join reduces what is shuffled.
+w: Estimating which step will hurt.
+m: Adding distinct() "just in case".
+## C Shuffle and partitions|I|High
+s: A shuffle sends rows with the same key to the same place.
+t: spark.sql.shuffle.partitions defaults to 200. Aim for about 100 to 200 MB per partition. AQE can merge small ones.
+e: 1 TB shuffled into 200 partitions is 5 GB each, which spills badly.
+w: Any slow join or aggregation.
+m: Leaving 200 for both 1 GB and 10 TB.
+## C Repartition and coalesce|I|High
+s: repartition reshuffles evenly; coalesce merges without a full shuffle.
+t: repartition(n, col) also controls placement by key. coalesce can only reduce and may be uneven.
+e: coalesce(10) before writing, to avoid 200 tiny files.
+w: repartition for balance, coalesce for fewer output files.
+m: coalesce(1) on a big job.
+## C Join strategies|I|High
+s: Broadcast copies the small table, sort-merge sorts both sides, shuffle-hash builds a hash per partition.
+t: Broadcast avoids shuffling the large side and is automatic under 10 MB. Sort-merge is the default for two large tables. AQE can switch to broadcast at run time.
+e: 2 billion rows joined to 5,000 payers: broadcast.
+w: Check the physical plan for the join name.
+m: Forcing a broadcast on a 5 GB table.
+## C Data skew|A|High
+s: A few keys hold most of the rows, so a few tasks take forever.
+t: Signs: max task time far above the median. Fixes in order: filter null or junk keys, broadcast, AQE skew join, salting, handling the hot key separately.
+e: 60% of rows have customer_id = NULL and all land on one task.
+w: When 199 tasks finish and one keeps running.
+m: Adding executors. The one large task still runs on one core.
+## C Caching and persistence|I|Med
+s: Keep a result so it is not calculated again.
+t: DataFrame cache() uses MEMORY_AND_DISK. It is lazy and needs an action to fill it. Unpersist when finished.
+e: A cleaned table used by four aggregations.
+w: Reused, expensive to calculate, and it fits.
+m: Caching everything, which pushes out memory needed for joins.
+## C Catalyst and Tungsten|A|Med
+s: Catalyst improves the plan; Tungsten makes it run efficiently.
+t: Catalyst: analysis, logical optimization (pushdown, pruning), physical planning, code generation. Tungsten: binary memory format and whole-stage code generation.
+e: A filter you wrote after a join is moved below it.
+w: Explaining why DataFrames beat RDDs.
+m: Expecting it to look inside UDFs.
+## C Adaptive Query Execution|A|High
+s: Spark changes the plan while running, using real sizes.
+t: On by default since 3.2. It merges small shuffle partitions, switches sort-merge to broadcast and splits skewed partitions.
+e: 200 planned partitions become 12 for a small result.
+w: Leave it on; know what it does and does not fix.
+m: Believing AQE solves every skew. It mainly helps joins, not a skewed groupBy.
+## C Structured Streaming|I|High
+s: Treat a stream as a table that keeps growing.
+t: Micro-batches by default. Triggers: processingTime, availableNow. Output modes: append, update, complete.
+e: Kafka to a Bronze Delta table every minute.
+w: When results are needed within seconds or minutes.
+m: Using streaming when an hourly batch is enough.
+## C Checkpointing, watermarks and exactly-once|A|High
+s: A checkpoint remembers progress, a watermark limits how late data can be, and both support correct results after a crash.
+t: The checkpoint stores offsets and state. Exactly-once needs a replayable source, a checkpoint and an idempotent or transactional sink such as Delta.
+e: After a crash the query continues from the saved Kafka offsets.
+w: Every production stream.
+m: Deleting the checkpoint to "fix" an error, which replays or skips data.
+flow: Kafka: replayable offsets > Spark: state and watermark > Checkpoint: progress saved > Delta: atomic commit
+## Q B|Explain Spark's architecture.
+s: A driver plans, a cluster manager gives resources, executors run tasks on partitions.
+b: Spark divides one big task into many small ones. The driver is the planner. It reads your code, makes a plan and splits it into tasks. The executors are the workers on other machines. Each works on its own part of the data and keeps it in memory. The cluster manager gives Spark the machines.
+t: Follow one job: action, DAG, stages split at shuffles, tasks sent to executors, results written or returned.
+e: Reading 100 files creates about 100 tasks across the executors.
+v: The driver holds the Spark session, builds the plan and splits it into stages and tasks. The cluster manager provides executors, and the executors run the tasks, each on one partition of data. If an executor dies, Spark can recalculate the lost partitions from the lineage. In Databricks, the platform manages the cluster for you.
+f: What happens if the driver fails? The application fails. Streams can restart from the checkpoint.
+m: Listing components without following a job through them.
+i: Driver, executors, tasks and the cluster manager, in a clear order.
+g1: What is the difference between a job, a stage and a task? || An action starts a job. A shuffle divides the job into stages. Each stage has one task per partition.
+g2: Where does the Catalyst optimizer work? || On the driver. It turns the query into a better plan before the executors start.
+## Q B|What are narrow and wide transformations?
+s: Narrow works within a partition. Wide needs a shuffle.
+b: Your data lies in partitions on different machines. If each output partition needs only one input partition, the machine can work alone. That is narrow, like a filter. If rows with the same key must come together from everywhere, the data has to travel. That is wide, like a group by.
+t: Wide transformations create a stage boundary, and involve disk, network and sorting.
+e: filter is narrow; groupBy is wide.
+v: A narrow transformation, like filter, only needs data from its own partition, so it's cheap. A wide one, like groupBy or a join, has to move rows with the same key together over the network. That's the shuffle, and it's usually where the time goes, so I filter and select columns before it.
+f: Is a join always wide? No. A broadcast join does not shuffle the large side.
+m: Forgetting why it matters: cost.
+i: That you connect wide transformations with the shuffle and its cost.
+g1: Give two examples of each. || Narrow: filter and select. Wide: groupBy and a normal join.
+g2: Why is a shuffle slow? || Data is written to disk, sent over the network and often sorted. It is usually the most expensive part of a job.
+ex: spark-x-see-lazy-execution-and-shuffles-in-a-plan
+## Q I|When would you use a broadcast join?
+s: When one side is small enough to copy to every executor.
+b: In a normal join, both tables are sorted and sent through the network, so that equal keys meet. If one table is small, there is a better way. Spark copies the small table to every machine. The large table does not move, and each machine can join its own part.
+t: Removes the shuffle of the large side and skew on the join key. The limit is 10 MB by default and can be raised to a few hundred MB with enough memory. It cannot broadcast the preserved side of an outer join.
+e: Claims joined to a payer lookup.
+v: I use it when one table is small, such as a lookup or a filtered dimension. Spark copies it to every executor, so the big table doesn't need to be shuffled, and skew on the key stops mattering. I check the physical plan to see that it really chose a broadcast hash join. The risk is forcing it on a table that's too large and running out of memory.
+f: Why did Spark not broadcast my small table? Missing statistics, or the size is estimated before a filter.
+m: "Always broadcast, it is faster."
+i: The size limit and the memory risk.
+g1: What is the default limit? || 10 MB for the automatic choice. You can raise it or give a hint, but the table must fit in the memory of the driver and each executor.
+g2: What if the table is too large to broadcast? || Then the driver or executors can run out of memory. A sort-merge join is safer.
+ex: ps-broadcast-a-small-table
+## Q I|How do you choose the number of partitions?
+s: Aim for even partitions of roughly 100 to 200 MB, with enough tasks to keep all cores busy.
+b: A partition is one piece of data, and one task works on one partition. With too few partitions, each piece is too big and many cores wait. With too many, Spark spends more time starting tasks than working. The right number depends on the data size and on the number of cores.
+t: Input partitions come from file splits (128 MB). Shuffle partitions come from the setting, adjusted by AQE. Too few means spill; too many means overhead and small files.
+e: 200 GB of shuffle divided by 150 MB is about 1,300 partitions.
+v: I work back from size. Around a hundred to two hundred megabytes per partition is a good target, so for two hundred gigabytes of shuffle I'd want over a thousand partitions, not the default two hundred. With adaptive execution on, I can set it a bit high and let Spark merge the small ones. Then I check the Spark UI for spill or uneven tasks.
+f: What is the small-file problem? Thousands of tiny files make listing and opening slower than reading. Fix with OPTIMIZE or a coalesce before writing.
+m: Quoting a number with no reasoning.
+i: A starting rule, and that you check it with the Spark UI.
+g1: What size do you aim for? || About 100 to 200 MB per partition is a common start. Then I look at task time and spill.
+g2: What does adaptive query execution do? || It joins small shuffle partitions during the run and can split skewed ones, so I tune this by hand less often.
+ex: ps-repartition-versus-coalesce
+## Q I|Cache or checkpoint: what is the difference?
+s: Cache keeps data for reuse. A checkpoint saves progress, or cuts the lineage, in reliable storage.
+b: Both save a result in the middle, but for different reasons. Cache keeps the data in memory, so you do not calculate it again. Spark still remembers how it was made. A checkpoint writes the data to safe storage and forgets the steps before. In streaming, the checkpoint also remembers what was already read.
+t: A cached partition can be lost and recalculated. A streaming checkpoint holds offsets and state for recovery.
+e: Cache a DataFrame used twice; checkpoint a Kafka stream.
+v: Cache is for speed: I keep a result in memory because I'll use it again. A checkpoint is for recovery. In Structured Streaming it stores which offsets were processed, so after a failure the query continues from there. Each query needs its own checkpoint location.
+f: Can two streams share a checkpoint folder? No, that corrupts progress.
+m: Treating them as the same thing.
+i: Cache is for speed, checkpoint is for safety and a shorter plan.
+g1: When do you use cache? || When the same DataFrame is used several times and is expensive to calculate. I call unpersist after it.
+g2: What if the cache does not fit in memory? || For DataFrames, Spark writes the rest to disk by default. That can be slower than calculating again.
+## Q A|A stage has 200 tasks. 199 finish in 1 minute and one takes 50 minutes. Why?
+s: Skew: one key has most of the data.
+b: If almost all tasks are fast and one is very slow, the work is not divided fairly. After a shuffle, all rows with the same key go to one task. If one customer has half of all rows, one task gets half of the work. More machines do not help, because one task runs on one core.
+t: Confirm in the Spark UI (shuffle read max against median), find the key with a group count, then fix it: remove null keys, broadcast, AQE, salt, or process the hot key separately.
+e: A default customer id of 0 used for all walk-ins.
+v: That's a classic sign of data skew: one partition has far more data than the others. I'd confirm it in the Spark UI by comparing max and median shuffle read, then count rows by key to find the one responsible. Often it's a null or default value that shouldn't be in the join at all. If it's a real hot key, I'd try a broadcast join or adaptive skew handling first, and salt the key if that isn't enough.
+f: Would more executors help? No. A single task runs on a single core.
+m: Going straight to salting.
+i: Skew, how you prove it, and more than one solution.
+g1: How do you prove it? || In the Spark UI I compare the median and the maximum of input size and time in that stage. Then I count rows per key.
+g2: Which solution do you try first? || Adaptive execution with skew join is the easiest. Then a broadcast join, then salting. Null keys I handle separately.
+ex: spark-x-fix-a-skewed-key-with-salting
+## Q A|How do you get exactly-once results with Kafka and Spark?
+s: Replayable offsets, a checkpoint, and a sink that ignores repeats.
+b: "Exactly once" sounds like each message is processed one time. In reality, a job can fail after writing and before it saves its position. After the restart it reads the same messages again. You cannot fully avoid the repeat, but you can write so that a repeat changes nothing.
+t: Spark may process a batch again after a failure, so the effect is exactly once only when the sink is atomic (Delta records the batch id) or the write is an idempotent merge. Duplicates sent by the producer still need a key-based dedup.
+e: foreachBatch with MERGE on event_id.
+v: I'd be careful with the phrase, because it's really about the end result. Spark tracks Kafka offsets in the checkpoint, so it can replay a batch after a crash. Delta commits that batch atomically, so it isn't applied twice. But if the producer sends the same event twice, that's a different problem, and you need a dedup on the business key. In a medallion design, that's what the Silver step and the merge are for.
+f: What if the sink is a normal database? Upsert on a key, or store the batch id in the same transaction.
+m: Claiming exactly-once with no mention of the sink.
+i: That you say "at least once plus an idempotent write", not only "exactly once".
+g1: What does the checkpoint store? || The offsets that were read and the state. After a restart, Spark knows where to continue.
+g2: Why is the sink important? || Spark may repeat the last batch. If the sink merges on a key, the repeat changes nothing.
+## Q A|How would you tune a slow Spark job, step by step?
+s: Measure in the Spark UI, find the slowest stage, then fix scan, shuffle, skew or files, in that order.
+b: Tuning is like finding the slowest worker in a chain. First you measure. The Spark UI shows each stage with its time, the data it read and the data it moved. You fix the slowest stage and measure again. Often the best change is to read less data, not to add machines.
+t: 1) Read less: columns, partition filters. 2) Shuffle less: broadcast, pre-aggregate. 3) Balance: partitions, skew. 4) Replace UDFs. 5) Fix small files. 6) Size the cluster last.
+e: Adding a date filter cut input from 3 TB to 60 GB.
+v: I start in the Spark UI with the slowest stage, not with settings. First question: am I reading more than I need? Then I look at the shuffle and see if a join could be a broadcast. Then I check skew and spill. After that I look for Python UDFs and small files. I change one thing at a time and compare the run, and I only change the cluster size once the job itself is reasonable.
+f: Which single metric do you look at first? Shuffle read and write on the longest stage.
+m: Listing configuration settings from memory.
+i: An order of work with measurement, not a list of settings.
+g1: How do you know if the problem is reading? || The scan reads much more data than the result needs, or PartitionFilters is empty in the plan.
+g2: When do you change the cluster? || Last. A bigger cluster hides a bad join and costs more every day.
+ex: spark-x-read-a-physical-plan
+
+# databricks|Databricks|Platforms
+what: Databricks is a cloud platform built around Spark and Delta Lake, for engineering, SQL analytics, streaming and AI on one copy of the data.
+why: Teams get managed Spark, governance, scheduling and SQL warehouses without running clusters themselves.
+how: The control plane (workspace, jobs, notebooks) is run by Databricks. Compute runs either in your cloud account (classic) or in Databricks' (serverless). Data stays in object storage as Delta or Iceberg tables.
+core: Workspace|Compute and SQL warehouses|Unity Catalog|Delta Lake|Lakeflow (Connect, pipelines, Jobs)|Genie and AI/BI|MLflow
+terms: Lakehouse = warehouse features on data-lake storage|DBU = Databricks Unit: the billing unit for compute|Photon = fast C++ query engine|Metastore = top container in Unity Catalog|Three-level name = catalog.schema.table
+pros: One platform for batch, streaming, SQL and AI|Open table formats|Strong governance with Unity Catalog
+cons: Costs rise quickly if compute is left running|Many product names that change|Heavier than needed for small data
+uses: Medallion lakehouses, streaming ingestion, governed analytics, machine learning.
+flow: Sources: files, Kafka, databases > Bronze: raw, append > Silver: clean, deduped > Gold: business tables > Consume: BI, Genie, ML
+## C Workspace, compute and SQL warehouses|B|High
+s: The workspace is where you work; compute is what runs the code.
+t: All-purpose compute for exploring, job compute for scheduled work (cheaper), SQL warehouses for BI, serverless for quick start. Use auto-termination and cluster policies.
+e: The nightly job uses job compute that disappears when it ends.
+w: Choosing where a workload runs.
+m: Running production jobs on an all-purpose cluster.
+## C Unity Catalog|I|High
+s: One place to control who can see which data, across workspaces.
+t: Metastore, catalog, schema, then tables, volumes, functions and models. GRANT-based access, row filters, column masks, lineage and audit.
+e: Analysts can read gold but not the PHI columns in silver.
+w: Every new project.
+m: Giving permissions to individuals instead of groups.
+flow: Metastore: per region > Catalog: dev, prod > Schema: bronze, silver, gold > Objects: tables, volumes, functions
+## C Medallion architecture|B|High
+s: Raw, clean, then business-ready.
+t: Bronze keeps source data plus load metadata, Silver applies types, dedup and merges, Gold has facts, dimensions and aggregates.
+e: openFDA JSON in Bronze, one row per report in Silver, counts by drug in Gold.
+w: Lakehouse projects that need replay and clear ownership.
+m: Cleaning data on the way into Bronze, which loses the original.
+## C Auto Loader|I|High
+s: Picks up new files from storage as they arrive.
+t: spark.readStream.format("cloudFiles"). Tracks processed files in the checkpoint, infers and evolves the schema, and puts surprises in _rescued_data.
+e: Partners drop CSV files at random times.
+w: Ongoing file ingestion with many files.
+m: Listing folders by hand and tracking file names yourself.
+## C Lakeflow pipelines (formerly Delta Live Tables)|I|High
+s: You declare the tables and rules; Databricks works out order, retries and incremental processing.
+t: Streaming tables, materialized views, expectations (warn, drop, fail) and AUTO CDC for SCD 1 and 2. The Python module is now pyspark.pipelines, and old dlt code still runs.
+e: CREATE OR REFRESH STREAMING TABLE silver ... CONSTRAINT valid_id EXPECT (id IS NOT NULL) ON VIOLATION DROP ROW.
+w: Standard medallion pipelines with quality rules.
+m: Not knowing the rename. Say "Lakeflow Declarative Pipelines, which used to be Delta Live Tables".
+## C Lakeflow Jobs (Workflows)|B|Med
+s: The scheduler for notebooks, SQL, pipelines and dbt.
+t: Tasks with dependencies, retries, parameters, conditions, repair run, file-arrival triggers and alerts.
+e: Ingest, then the pipeline, then refresh the dashboard.
+w: When everything runs in Databricks. Use Airflow to coordinate many systems.
+m: Rerunning the whole job when "repair run" can restart only the failed tasks.
+## C Batch versus streaming|I|High
+s: Process in groups on a schedule, or continuously as data arrives.
+t: The same code can do both: trigger(availableNow=True) processes everything new and then stops.
+e: Hourly incremental loads with streaming's bookkeeping but no 24/7 cluster.
+w: Choose by the freshness the business really needs.
+m: Offering real time when nobody needs it.
+## C Metric views and Genie|I|Med
+s: Define business metrics once, then let people ask questions in plain English.
+t: Metric views in Unity Catalog hold measures and dimensions. Genie turns questions into SQL using table metadata, synonyms, relationships and example queries.
+e: "Average delay by route last quarter" gives governed SQL.
+w: Self-service analytics on trusted Gold tables.
+m: Pointing Genie at raw tables with unclear column names.
+## C Databricks versus Snowflake|I|High
+s: Databricks grew from Spark and open files; Snowflake grew from a managed SQL warehouse.
+t: Databricks: more control, strong for streaming, Python and ML. Snowflake: simpler to run, excellent SQL concurrency. Both now overlap heavily, including Iceberg support.
+e: Heavy Kafka processing suits Databricks; a BI-first team suits Snowflake.
+w: Compare on workload, team skills, governance and cost.
+m: Declaring one of them "better".
+## C Unity Catalog versus Hive metastore|I|Med
+s: Hive metastore is per workspace with basic control. Unity Catalog is central, with fine-grained security and lineage.
+t: Three-level names against two-level, plus row and column security, audit, and Delta Sharing.
+e: One set of permissions across three workspaces.
+w: Explaining a migration.
+m: Saying Unity Catalog stores the data itself.
+## Q B|What is a lakehouse, and why use one?
+s: Warehouse reliability on data-lake storage.
+b: For a long time companies had two systems. A data lake kept cheap files of every kind, and a warehouse kept clean tables for reports. Data was copied between them. A lakehouse puts table features, such as transactions and access rules, directly on the files in the lake. So one copy can serve both.
+t: Open files in object storage plus a table format that adds transactions, schema rules and history. One copy serves BI, streaming and ML.
+e: No need to copy lake data into a separate warehouse for reports.
+v: A lakehouse keeps data in cheap cloud storage but adds what you'd expect from a warehouse, like transactions, schema enforcement and access control. In Databricks that's Delta Lake with Unity Catalog. The benefit is that BI, streaming and data science all work from one copy.
+f: When is a plain warehouse better? When the team is SQL-only and the data is structured.
+m: Defining it only as "lake plus warehouse".
+i: One copy of the data for BI and machine learning, with an open format and transactions.
+g1: What makes it different from a data lake? || Table format, transactions, schema checks and access rules. A plain data lake has only files.
+g2: What is Unity Catalog for? || One place for access rules, lineage and search across tables, files and models.
+## Q B|Explain the medallion architecture.
+s: Bronze is raw, Silver is clean, Gold is ready for the business.
+b: Medallion means that data gets better in steps. Bronze is the raw copy, so you can always start again. Silver is cleaned: right types, no duplicates, bad rows removed. Gold is prepared for a purpose, such as a sales report. Each step has a clear job, so you know where to look for an error.
+t: Say what happens at each step and why: replay, quality, usability.
+e: Bronze: Kafka messages. Silver: typed, deduplicated, merged. Gold: aggregates.
+v: Bronze stores the events as they arrive, for example from Kafka, so I can always replay them. Silver parses and types them, removes duplicates and applies the CDC merge. Gold holds the summary tables for analysis. It's all governed with Unity Catalog. The biggest advantage is that when I find a bug in the cleaning logic, I can rebuild Silver from Bronze without calling the source again.
+f: Do you always need three layers? No. A small, clean source may need only two.
+m: Describing colors, not decisions.
+i: What each layer is for, with one real rule per layer.
+g1: Which layer do analysts use? || Gold for reports. Some use Silver for questions that Gold does not answer.
+g2: What do you never do in Bronze? || I do not correct values there. Bronze keeps the source as it came, so I can process it again.
+ex: databricks-x-bronze-silver-and-gold-in-one-small-example
+## Q I|What are Delta Live Tables, and what did they become?
+s: Declarative pipelines with built-in quality and dependency handling, now called Lakeflow Declarative Pipelines.
+b: Normally you write the code for a table and also the code around it: order, retries, checks and updates. With declarative pipelines you say only what each table should contain and which rules it must follow. Databricks finds the order, runs it, tests the rules and shows the result.
+t: You define streaming tables and materialized views; the engine handles order, retries, checkpoints and scaling. Expectations warn, drop or fail. The same model is open source in Spark 4.1.
+e: Bad ids dropped and counted automatically.
+i: That you know the current name and what the tool does for you.
+g1: What are they called now? || Lakeflow Spark Declarative Pipelines. Older names were Delta Live Tables and DLT, and people still use them.
+g2: What happens with rows that break a rule? || You choose: keep and count them, drop them, or stop the update.
+```sql
+CREATE OR REFRESH STREAMING TABLE silver_events (
+  CONSTRAINT valid_id EXPECT (report_id IS NOT NULL) ON VIOLATION DROP ROW
+) AS SELECT * FROM STREAM(bronze_events);
+```
+v: They're declarative pipelines: I describe the tables and the quality rules, and Databricks works out the order, the retries and the incremental processing. It used to be called Delta Live Tables and is now Lakeflow Declarative Pipelines. Compared with writing Structured Streaming by hand, I don't have to manage the checkpoints and dependencies myself.
+f: What are the limits? Less control over execution, and you are tied to its table types.
+m: Not knowing the new name.
+## Q I|How does Auto Loader compare with COPY INTO?
+s: Both load only new files. Auto Loader is for many files and changing schemas; COPY INTO is simple SQL for fewer files.
+b: Both load files from cloud storage and remember which files are done. COPY INTO is one SQL command that you run on a schedule. It looks at the folder each time. Auto Loader is a stream. It is made for folders with very many files, and it can also notice new columns.
+t: Auto Loader is a stream with a checkpoint and optional file notifications. COPY INTO tracks loaded files on the table.
+e: Millions of small JSON files: Auto Loader. A monthly CSV: COPY INTO.
+v: Both are idempotent, so a file isn't loaded twice. I'd choose Auto Loader when files keep arriving or the schema can change, because it scales to very large numbers of files and has schema evolution with a rescued data column. For an occasional load of a few files, COPY INTO is simpler. Snowflake has its own COPY INTO, and the idea is the same.
+f: What is the rescued data column? It keeps values that did not match the schema, so nothing is lost.
+m: Not mentioning how processed files are remembered.
+i: The number of files and how often new ones arrive.
+g1: When is COPY INTO enough? || For a few thousand files on a schedule. It is simple SQL and also skips files that were loaded before.
+g2: How does Auto Loader find files? || It lists the folder or uses file notifications, and keeps the list of loaded files in its checkpoint.
+ex: databricks-x-bronze-ingestion-with-auto-loader
+## Q A|How would you design access control for PHI in Databricks?
+s: Least privilege by group, separate catalogs, masking and audit.
+b: Patient data needs protection at several levels. First, who can open the table at all? Second, which columns can they read? Third, which rows? In Unity Catalog you set these rules one time for a table or a group, and they work in notebooks, jobs and SQL. Every access is also written to a log.
+t: Catalogs by environment, PHI in a restricted schema, groups instead of users, column masks and row filters, service principals for jobs, audit logs, encryption, and a business associate agreement (BAA) with the vendor.
+e: Billing sees the member id, analysts see a masked value.
+v: I'd start with least privilege in Unity Catalog: grant to groups, never to individuals, and keep PHI in its own restricted schema. Analysts would work from de-identified Gold tables, with column masks for anything sensitive. Jobs run as service principals and access is audited. The habit that matters most is asking who really needs to see each field.
+f: How do you give data scientists realistic data? De-identified or synthetic data in a separate catalog.
+m: Discussing only encryption.
+i: Few groups, masks and row filters, and an audit trail.
+g1: How do you give access? || To groups, never to single people. Each group gets only the schemas that it needs.
+g2: How do you check who read the data? || With the audit logs in the system tables.
+## Q A|Your Databricks bill doubled this month. What do you check?
+s: Find which jobs and compute grew, then fix idle time, wrong compute types and inefficient queries.
+b: Databricks bills for the time that compute runs, and the cloud provider also bills for the machines. So a higher bill means more machines, bigger machines, or more hours. Something changed: a new job, a cluster that never stops, or a query that reads more. The system tables show who used what.
+t: System tables (system.billing.usage) by job, user and SKU. Look for all-purpose clusters running jobs, missing auto-termination, continuous streams, small files and full reloads. Then add tags, budgets and policies.
+e: A development stream left running all month.
+v: I'd look at the billing system tables and break the cost down by job, cluster and owner, to see what really changed. The common causes are scheduled jobs on all-purpose clusters, clusters that never shut down, and streams running all day for data people read once a day. After fixing those, I'd add tags, auto-termination policies and a budget alert, so we notice early next time.
+f: How do you cut streaming cost? trigger(availableNow=True) on a schedule.
+m: "Use smaller clusters" with no diagnosis.
+i: A cost list by job and warehouse first, then the biggest one.
+g1: Where do you see the cost? || In the billing system tables, grouped by job, warehouse and tag.
+g2: What are quick savings? || Job clusters and not all-purpose clusters for jobs, a short auto-stop, and the right size.
+
+# delta|Delta Lake|Platforms
+what: Delta Lake is an open table format that adds transactions, history and schema rules to Parquet files.
+why: Plain files cannot be updated safely, have no history, and can be read half-written.
+how: Data sits in Parquet files. A _delta_log folder records every commit in order as JSON, with regular checkpoints. Readers use the log to know which files make up the current version.
+core: Parquet files|Transaction log|Optimistic concurrency|MERGE, UPDATE, DELETE|OPTIMIZE and VACUUM|Change Data Feed
+terms: Commit = one numbered version|Tombstone = file marked removed but not deleted|Deletion vector = marks deleted rows without rewriting the file|Data skipping = using min/max statistics to avoid files
+pros: ACID on object storage|Time travel|Batch and streaming on one table
+cons: Needs maintenance (small files, old versions)|MERGE can be costly|Some features need recent readers
+uses: Lakehouse tables, CDC targets, audit history, streaming sinks.
+flow: Write new Parquet files > Commit JSON to _delta_log > Readers use the latest version > OPTIMIZE merges small files > VACUUM deletes old files
+## C Transaction log and ACID|I|High
+s: The log is the single truth about which files belong to the table.
+t: Each commit lists files added and removed. Writers use optimistic concurrency: check for conflicts at commit and retry or fail.
+e: A job dies halfway; its files were never committed, so nobody sees them.
+w: Explaining reliability on S3 or ADLS.
+m: Deleting Parquet files by hand.
+## C Time travel|B|High
+s: Read the table as it was at an earlier version or time.
+t: VERSION AS OF or TIMESTAMP AS OF, plus RESTORE. Limited by retention (7 days for removed files by default).
+e: Undo a bad merge in one command.
+w: Audits, debugging, rollback.
+m: Using it as a long-term backup.
+## C Schema enforcement and evolution|I|High
+s: Enforcement rejects data that does not fit; evolution lets you add columns on purpose.
+t: mergeSchema adds new columns on append. MERGE WITH SCHEMA EVOLUTION does it for merges. Type widening is supported for safe changes.
+e: openFDA adds a field: Bronze accepts it, Silver changes only after review.
+w: Evolution in Bronze, strict rules in Silver and Gold.
+m: Turning evolution on everywhere, so a typo becomes a new column.
+## C MERGE and deletion vectors|I|High
+s: Upserts into a Delta table.
+t: MERGE finds matching files and rewrites them. Deletion vectors mark rows as removed, so less is rewritten. Filter on the partition or cluster key to limit the search.
+e: Apply 50,000 changes to a table of 2 billion rows.
+w: CDC, SCD, late data.
+m: Duplicate keys in the source, which makes MERGE fail.
+## C OPTIMIZE and VACUUM|I|High
+s: OPTIMIZE makes files bigger. VACUUM deletes files no longer needed.
+t: OPTIMIZE improves reads and adds a commit. VACUUM frees storage and removes the ability to time travel past the retention. Predictive optimization can run both.
+e: A stream writes 10,000 small files a day; OPTIMIZE turns them into 50.
+w: OPTIMIZE for read speed, VACUUM for cost and deletion rules.
+m: VACUUM with 0 hours, which can break running readers.
+## C Z-ordering versus liquid clustering|A|High
+s: Both put related rows together so queries can skip files. Liquid clustering is the newer, flexible option.
+t: ZORDER is applied during OPTIMIZE and reworks data. Liquid clustering (CLUSTER BY) is incremental, and keys can be changed without rewriting old data. It replaces partitioning and cannot be combined with ZORDER.
+e: CLUSTER BY (customer_id, event_date).
+w: Liquid for new tables, high-cardinality filters and changing access patterns.
+m: Partitioning by customer_id and creating millions of folders.
+## C Change Data Feed|A|Med
+s: Gives you the row-level changes between versions.
+t: Turn on delta.enableChangeDataFeed and read table_changes(). Rows carry _change_type, version and timestamp.
+e: Update Gold using only the customers that changed in Silver.
+w: Incremental downstream updates.
+m: Expecting changes from before it was enabled.
+## C Delta versus Parquet|B|High
+s: Parquet is a file format; Delta is Parquet plus a log.
+t: Delta adds transactions, updates, history and schema enforcement. Columnar storage and compression are the same.
+e: Updating one row: impossible in place with Parquet, one MERGE with Delta.
+w: Parquet for simple exchange, Delta for tables that change.
+m: Saying Delta replaces Parquet.
+## Q B|How does Delta Lake provide ACID transactions?
+s: Through an ordered log of commits.
+b: A folder of Parquet files has a problem: when a job writes ten files and stops after five, readers see half of the data. Delta adds a log. New files count only after the log says so, and this happens in one step. Readers follow the log, so they see the old state or the new state.
+t: Files are written first and become visible only when the commit file is created atomically. Readers keep a consistent snapshot. Conflicting writers are detected at commit.
+e: A dashboard reads version 41 while version 42 is being written.
+v: Everything goes through the transaction log. A write first creates new Parquet files, and they only count once a commit entry is added to the log. If the job crashes before that, readers never see the partial data. Readers always see one complete version, even while someone else is writing.
+f: What if two jobs update the same files? One commits; the other detects the conflict and retries or fails.
+m: Not naming the transaction log.
+i: The transaction log and what a reader sees during a write.
+g1: What is in the _delta_log folder? || JSON files with each commit: files added, files removed and schema. Regular checkpoints make reading the log faster.
+g2: What does isolation mean here? || A reader sees one complete version, even when another job writes at the same time.
+ex: delta-x-versions-time-travel-and-history
+## Q B|What is the difference between Delta and Parquet?
+s: Delta is Parquet with a transaction log on top.
+b: Parquet is a file format. It stores columns together, which makes reading fast. But a table has many files, and Parquet does not know which ones belong to it today. Delta adds that knowledge. With it you get updates, deletes, history and protection against wrong columns.
+t: You gain updates, deletes, history, schema enforcement and safe concurrent writes.
+e: Correcting a wrong billing amount.
+v: Parquet is the file format and Delta is a table format built on it. The data is still in Parquet files, but the log adds updates and deletes, schema enforcement, and time travel. If I'm only exporting a file for someone, Parquet is fine. If the table changes, I want Delta.
+f: How is Iceberg different? A similar idea with different metadata. Databricks and Snowflake both work with Iceberg.
+m: Saying Delta has its own storage format.
+i: Delta is Parquet files plus a log.
+g1: Can other tools read a Delta table? || Yes, many can, for example Spark, Trino and DuckDB. With UniForm, Iceberg readers can also read it.
+g2: Why not read the Parquet files directly? || You would also read old files that were already replaced, so the result can be wrong.
+## Q I|OPTIMIZE or VACUUM: what does each one do?
+s: OPTIMIZE merges small files for speed. VACUUM removes old files to save space.
+b: Delta never changes a file. An update writes new files and marks the old ones as not needed. After some time there are two problems: many small files, which are slow to read, and old files, which cost storage. OPTIMIZE solves the first problem, and VACUUM solves the second.
+t: They work together: OPTIMIZE leaves the old files behind, and VACUUM deletes them after the retention period.
+e: Storage does not go down after OPTIMIZE until VACUUM runs.
+v: OPTIMIZE is about read performance: it combines many small files into fewer large ones. VACUUM is about cleanup: it deletes files that the current table no longer uses. The thing to be careful about is that after VACUUM you can't time travel to versions that needed those files, so I'd leave the default seven days unless there's a good reason to change it.
+f: Why can VACUUM matter for privacy? A deleted patient's rows still exist in old files until it runs.
+m: Saying VACUUM makes queries faster.
+i: Files made larger against old files deleted.
+g1: How often do you run them? || OPTIMIZE after many small writes, for example daily. VACUUM weekly is often enough. Managed tables can do both automatically.
+g2: What is the risk of a short VACUUM? || Time travel to older versions stops working, and long queries may fail. The default is 7 days.
+## Q I|Z-ordering or liquid clustering?
+s: Liquid clustering for new tables; Z-order mostly on older ones.
+b: Delta saves the smallest and largest value of each column in each file. If you look for one customer, it can skip files that cannot contain this customer. That works only when similar values are together. Both methods sort the data for this. Z-ordering is the older way, and liquid clustering the newer one.
+t: Liquid is incremental, lets you change keys, and handles high-cardinality columns. With both, choose the columns you filter on most.
+e: Filters moved from region to customer_id: with liquid, one ALTER TABLE.
+v: Both organize data so that filters skip more files. Z-ordering has to be rerun as part of OPTIMIZE, and your partitioning is fixed. Liquid clustering is incremental and you can change the keys later without rewriting the table, so for a new table that's what I'd choose. I'd pick the columns that queries really filter on.
+f: How many clustering keys? Up to four; one or two are often enough.
+m: Clustering by a column nobody filters on.
+i: That you choose clustering for new tables and can say why.
+g1: What is the problem with partitions? || With too many different values you get thousands of small files. Clustering has no fixed folders.
+g2: Can you change the clustering keys later? || Yes, with ALTER TABLE. New data uses the new keys, and OPTIMIZE FULL also rewrites the old data.
+## Q A|A MERGE into a large Delta table takes hours. How do you speed it up?
+s: Reduce the number of files it has to look at and rewrite.
+b: A MERGE has two parts: find the rows that match, and write the changed files. Finding can be slow because Spark compares your changes with the whole table. Writing can be slow because one changed row can mean a whole new file. So you make both parts smaller.
+t: Add a partition or cluster filter to ON, cluster by the merge key, dedupe and shrink the source, enable deletion vectors, compact small files, skip rows that did not change, and check for skew.
+e: Adding event_date >= the oldest source date took the files scanned from 40,000 to 900.
+i: That you make the target scan smaller first.
+g1: Why is a filter on the date helpful? || Spark then reads only files for those dates and not the whole table.
+g2: What do deletion vectors do? || They mark rows as deleted without writing the whole file again, so small updates are faster.
+ex: delta-x-merge-that-is-safe-to-run-twice
+```sql
+MERGE INTO silver t USING updates s
+ON t.id = s.id AND t.event_date >= '2025-06-01'
+WHEN MATCHED AND s.hash <> t.hash THEN UPDATE SET *
+WHEN NOT MATCHED THEN INSERT *;
+```
+v: A merge has two costs: finding the matching files and rewriting them. So I'd add a filter to the join condition, such as a date range, and cluster the table on the key, so it can skip most files. I'd make sure the source is deduplicated and leave out rows that haven't really changed. Deletion vectors help with the rewrite. The operation metrics in the table history show how many files were scanned and rewritten, so I can see if it helped.
+f: What if updates touch every file? Then a rebuild of the partition may be cheaper than a merge.
+m: Only suggesting a larger cluster.
+## Q A|How do you handle a source that adds, renames or changes columns?
+s: Accept additions in Bronze, block breaking changes in Silver, and alert.
+b: A source system changes without asking you. One day there is a new column, a new name, or text where a number was. If you accept everything, errors move into the reports. If you refuse everything, the load stops each week. So you need a rule for each kind of change.
+t: Compare the incoming schema with the expected one. New column: evolve Bronze and review. Rename looks like a drop plus an add. Type change: read as text in Bronze and cast with checks. Use data contracts for important sources.
+e: "patient.age" changes from a number to text.
+v: I separate the layers. Bronze should accept new columns, so I don't lose data, and Silver should be strict. Schema evolution handles new fields. The dangerous case is a rename or a type change, because the pipeline can keep running with nulls. So I'd compare the incoming schema with what I expect, alert on differences, and stop the load if a required column is missing.
+f: How would you notice a column that has become all null? A null-rate check against recent history.
+m: "I turn on mergeSchema."
+i: A rule for each kind of change, and that surprises are visible.
+g1: Which changes are safe? || New columns that can be empty. A changed type or a removed column needs a decision.
+g2: What do you do with a renamed column? || I map the old and new name in Silver, so the reports do not change.
+
+# kafka|Apache Kafka|Core
+what: Kafka is a distributed log that stores streams of events so many applications can publish and read them independently.
+why: It separates systems that produce data from those that use it, handles very high volume, and lets consumers replay.
+how: Producers write to topics, which are split into partitions and replicated across brokers. Consumers read at their own pace and record their position (offset).
+core: Topics and partitions|Brokers|Producers|Consumers and groups|Offsets|Schema Registry|Kafka Connect
+terms: Offset = position in a partition|Consumer lag = how far behind a reader is|ISR = In-Sync Replicas: replicas that are up to date|Compaction = keep the latest value per key|KRaft = built-in metadata management that replaced ZooKeeper
+pros: Very high throughput|Replay|Many independent consumers
+cons: Operating it is complex|Order only within a partition|Too much for small batch needs
+uses: CDC streams, clickstream, telemetry, event-driven services.
+flow: Producer: Python, openFDA API > Topic: partitions, replicated > Consumer group: Spark > Bronze: Delta table
+## C Topics, partitions and offsets|B|High
+s: A topic is a named stream, partitions split it, and offsets number the messages.
+t: The key's hash chooses the partition. Order is guaranteed only inside one partition. More partitions means more parallel consumers.
+e: Key by device id to keep each device's readings in order.
+w: Designing any topic.
+m: Expecting order across the whole topic.
+## C Consumer groups and rebalancing|I|High
+s: Consumers in a group share the partitions.
+t: Each partition goes to one consumer per group. Joining or leaving causes a rebalance. Extra consumers beyond the partition count are idle.
+e: 6 partitions, 3 consumers: 2 each.
+w: Scaling out processing.
+m: Adding a 7th consumer to 6 partitions and expecting more speed.
+## C Delivery guarantees|A|High
+s: At most once can lose data, at least once can repeat it, exactly once needs more work.
+t: Commit offsets after processing for at-least-once. The idempotent producer removes retry duplicates; transactions cover read-process-write inside Kafka. Outside Kafka you need an idempotent sink.
+e: At-least-once plus MERGE on event id.
+w: Any question about duplicates.
+m: Saying Kafka alone gives exactly-once into a database.
+## C Replication and durability|I|Med
+s: Copies on several brokers protect against failures.
+t: Replication factor 3, min.insync.replicas 2 and acks=all is the usual safe setup.
+e: One broker dies and a follower takes over.
+w: Production topics.
+m: acks=1 for billing events.
+## C Retention and compaction|I|Med
+s: Keep messages for a time or size, or keep only the latest per key.
+t: Reading does not delete messages. Compacted topics act like a changelog of current state.
+e: 7 days of events for replay; a compacted topic for customer profiles.
+w: Planning replays and storage.
+m: Treating Kafka as a queue that empties itself.
+## C Schema Registry|I|Med
+s: A shared store of message formats that blocks incompatible changes.
+t: Avro, Protobuf or JSON Schema with compatibility modes such as BACKWARD.
+e: A producer cannot remove a required field without the check failing.
+w: More than one team on a topic.
+m: Sending JSON with no contract.
+## C Consumer lag and backpressure|A|High
+s: Lag shows that consumers cannot keep up.
+t: Compare the end offset with the committed offset. Fix with more partitions and consumers, faster processing, or limits such as maxOffsetsPerTrigger in Spark.
+e: Lag climbs every morning at peak.
+w: The main alert for any stream.
+m: Alerting only when the job fails.
+## Q B|What is Kafka and when would you use it?
+s: A durable event log for streaming between systems.
+b: Kafka is like a diary that many systems can read. A program writes events at the end, and nobody changes what is already there. Other programs read at their own speed and remember their page. So the sender does not need to know the readers, and a new reader can start from the beginning.
+t: Use it when several consumers need the same events, volume is high, or replay matters. Avoid it for a small nightly file.
+e: Telemetry read by both an alerting system and a lakehouse.
+v: Kafka is a distributed log. Producers write events to topics, and consumers read them at their own speed, so the systems don't depend on each other. A typical setup is a producer that publishes events and Spark in Databricks that consumes them. I'd use Kafka when several systems need the same events, when volume is high, or when replay matters. If the source only updates once a day, a batch job is simpler.
+f: Why not a simple queue? A queue usually removes messages once read; Kafka keeps them for others and for replay.
+m: Claiming everything needs streaming.
+i: A log that many readers can read again, and a real reason to use it.
+g1: What are a topic, a partition and an offset? || A topic is a named stream. A partition is one ordered part of it. The offset is the position of a message in the partition.
+g2: When would you not use Kafka? || For one daily file or a few messages. A file load or a simple queue is cheaper.
+ex: kafka-x-a-safe-python-producer
+## Q B|How do partitions and consumer groups work together?
+s: Partitions are shared out among a group's consumers, one owner each.
+b: A topic can be too large for one machine, so Kafka divides it into partitions. Readers can also work as a team, called a consumer group. Each partition is given to exactly one member of the team. So the number of partitions limits how many members can work at the same time.
+t: Partition count is the upper limit on parallelism. Different groups each get all the messages.
+e: 12 partitions allow up to 12 active consumers in one group.
+v: A topic is split into partitions, and within a consumer group each partition is read by exactly one consumer. So the partition count is my maximum parallelism. Another group reading the same topic gets its own full copy of the stream. When a consumer dies, its partitions are given to the others.
+f: How do you choose the partition count? Peak throughput divided by what one consumer can handle, with room to grow.
+m: Forgetting that order is per partition.
+i: That one partition has only one reader in a group.
+g1: What happens with more consumers than partitions? || The extra consumers wait and do nothing.
+g2: What is a rebalance? || Kafka divides the partitions again when a consumer joins or leaves. Reading stops for a short time.
+ex: kafka-x-how-a-key-chooses-the-partition
+## Q I|How do you handle duplicate messages?
+s: Expect them, and make the consumer idempotent.
+b: Kafka prefers to send a message twice rather than lose it. A reader takes a message, writes the result, and then tells Kafka "done". If it stops before it says "done", the message comes again. So duplicates are normal, and your program must expect them.
+t: Sources: producer retries, reprocessing after a crash, the source itself. Use enable.idempotence, a stable event id, dedup within a watermark, and MERGE.
+e: The same report is fetched twice from the API.
+v: I assume duplicates will happen, because at-least-once delivery is the normal setup. So each event needs a stable key. I deduplicate in the Silver layer and then merge on the key, so processing the same message twice doesn't change the result. The producer's idempotence setting helps with its own retries, but not with the source sending the same record again.
+f: How long do you remember ids? As long as the watermark, or forever if you merge into a keyed table.
+m: Relying on auto-commit.
+i: That you expect duplicates and make the write safe.
+g1: Where do duplicates come from? || From a producer that sends again, or a consumer that stops after the write but before the commit.
+g2: What does an idempotent producer solve? || Repeats from the producer's own retries. It does not solve duplicates from the source or the consumer.
+ex: kafka-x-commit-after-processing-and-handle-duplicates
+## Q I|How do you preserve ordering?
+s: Give related events the same key, so they share a partition.
+b: Kafka keeps the order inside one partition, but not between partitions. The key of a message decides its partition. So if all events of one order have the same key, they stay in the right order. Events of different orders can mix, and that is usually fine.
+t: Limit in-flight requests or use the idempotent producer. Adding partitions changes key placement. Downstream, order by a source sequence number.
+e: All status updates for one trip use trip_id as the key.
+v: Kafka only guarantees order inside a partition, so I choose a key that groups the events that must stay in order, such as a trip ID. I also keep a sequence number or event time in the message, so that downstream I can sort correctly even if something arrives late.
+f: What if one key has too much traffic? Then you have a hot partition, and need a finer key plus reordering later.
+m: Using one partition for everything as the solution.
+i: Order only inside a partition, so the key matters.
+g1: Which key would you choose? || The thing that needs order, such as the trip or account id. All its events go to the same partition.
+g2: What happens if you add partitions later? || The same key can go to another partition. Old and new events are then in different places, so I plan enough partitions at the start.
+## Q A|Consumer lag keeps growing. What do you do?
+s: Find out if input rose or processing slowed, then fix the bottleneck.
+b: Lag means that messages arrive faster than you process them. It is like a line at a shop. A short line after a busy moment is normal. A line that grows all day is not. You must find out if more customers came, or if the cashier became slower.
+t: Check input rate against processing rate, batch duration, slow sink, skewed partitions, rebalances. Short term: scale consumers up to the partition count. Long term: more partitions, faster writes, smaller state.
+e: The sink wrote row by row; batching fixed it.
+v: I'd compare the input rate with the processing rate to see which one changed. If the input jumped, I'd scale consumers, up to the number of partitions. If processing slowed down, I'd look at the slowest part, which is often the write to the target. I'd also check that the lag isn't on just one partition, because that means a hot key. And I'd check retention, since if lag gets older than the retention, we lose data.
+f: How do you catch up safely? Limit the offsets per batch so that each batch finishes.
+m: Restarting from the latest offset, which skips data.
+i: Measure first: more input or slower processing?
+g1: What is lag? || The difference between the newest offset and the offset that the consumer has committed.
+g2: When does another consumer not help? || When every partition already has a consumer, or when the database behind it is the slow part.
+## Q A|How would you replay a week of events after finding a bug?
+s: Start again from older offsets with a new checkpoint, into an idempotent or new table.
+b: Kafka does not delete a message when someone reads it. It keeps it for a set time. So you can go back to an older position and read again. This is very useful after a bug. But the results of the first, wrong run are already in your table, so you need a safe way to replace them.
+t: Check retention first. Reset by timestamp, use a new group or checkpoint, write to a shadow table, compare and swap. If Bronze keeps raw data, replay from there.
+e: Rebuild Silver from Bronze without touching Kafka.
+v: If I have a Bronze table with the raw events, I'd rebuild from there, since it doesn't depend on Kafka retention. If I need Kafka, I'd start a new consumer with a new checkpoint from the timestamp before the bug, write to a separate table, compare the results, and then swap. I wouldn't rerun into the live table unless the write is a merge.
+f: What if retention was only 3 days? Then only Bronze or the source can help, which is why Bronze keeps raw data.
+m: Deleting the production checkpoint.
+i: That you test the repair next to the live table.
+g1: How do you find the right start? || By timestamp. Kafka can give the first offset at or after a time.
+g2: How do you check the result? || I compare counts and totals per day with the source and the old table, before I swap.

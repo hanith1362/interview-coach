@@ -1,0 +1,732 @@
+# analyst|Data Analyst Toolkit|Analytics
+what: The skills Data Analyst interviews test beyond SQL: business questions, metrics, statistics, Excel, dashboards and explaining results clearly.
+why: In a sample of 285 analyst postings, 229 mention reports or dashboards, 172 communication, 91 statistics and 85 Excel.
+how: Understand the decision, define the metric, get and check the data, analyze it, then explain what to do next.
+core: Metric definition|Exploratory analysis|Statistics|Excel|Power BI and Tableau|A/B testing|Data storytelling
+terms: KPI = Key Performance Indicator: a measure tied to a goal|Baseline = what you compare with|Segment = a group analyzed separately|p-value = how surprising the data would be if there were no effect|Leading indicator = moves before the outcome does
+pros: Close to business decisions|Results are visible quickly
+cons: Requests are often vague|Correlation is easily mistaken for cause
+uses: Operations reporting, healthcare utilization, finance, marketing, product.
+flow: Ask: which decision? > Define: metric and grain > Get and check data > Analyze: compare, segment > Explain: finding, impact, action
+## C Turning a vague request into a question|B|High
+s: Find out what decision the person needs to make.
+t: Ask: what will you do with this, who is it for, what period, how exact, by when? Repeat it back in one sentence.
+e: "Show me trips" becomes "Which stations miss the response target, so we can move staff?"
+w: Before opening any tool.
+m: Building exactly what was asked and missing what was needed.
+## C Defining KPIs|B|High
+s: A KPI needs a formula, a grain, filters, an owner and a target.
+t: Write the numerator, denominator, exclusions, time zone and refresh. Balance it with a second measure so it cannot be gamed.
+e: Collection rate = paid / billed, latest claim per trip, by service month.
+w: Every dashboard.
+m: Averaging percentages instead of dividing the totals.
+## C Descriptive statistics|B|High
+s: Center, spread and shape.
+t: Mean, median, percentiles, standard deviation, IQR. With skewed data, prefer the median and percentiles.
+e: Response time: median 8 minutes, 90th percentile 19 minutes.
+w: The first look at any numeric column.
+m: Reporting only the average.
+## C Hypothesis testing and A/B tests|I|High
+s: Decide whether a difference is real or could be chance.
+t: Null hypothesis, significance level, p-value, confidence interval, power, sample size. t-test for means, chi-square for proportions. Do not stop early.
+e: Reminder texts reduced no-shows from 12% to 9%, 95% interval 1 to 5 points.
+w: Experiments and before/after comparisons.
+m: "p = 0.03 means a 97% chance it works."
+## C Correlation and causation|B|High
+s: Moving together does not mean one causes the other.
+t: Watch for confounders, reverse cause, selection and Simpson's paradox. Randomized tests give the best evidence.
+e: More ambulances and more accidents both increase with traffic.
+w: Any "what drove this?" question.
+m: Recommending action from a scatter plot.
+## C Regression basics|I|Med
+s: Estimate how an outcome changes with several factors.
+t: Coefficients, R-squared, residuals, multicollinearity. Logistic regression for yes/no outcomes.
+e: Predicting diabetes from age, BMI and glucose.
+w: Explaining drivers and simple prediction.
+m: Judging a model on accuracy alone when classes are unbalanced.
+## C Excel for analysts|B|High
+s: Fast analysis, checks and sharing.
+t: XLOOKUP, INDEX/MATCH, SUMIFS, PivotTables, Power Query, conditional formatting, data validation, FILTER, UNIQUE.
+e: Combining twelve monthly files with Power Query and summarizing them in a PivotTable.
+w: Small data, quick checks, business users.
+m: Pasting monthly files by hand when Power Query can combine them.
+## C Dashboard design|B|High
+s: Show the answer first, then the detail.
+t: One purpose per page, key numbers on top, trends in the middle, detail below, few colors, clear titles, comparison to a target.
+e: "On-time response fell to 86%, mainly at night" as a chart title.
+w: Power BI, Tableau or any tool.
+m: 15 visuals and 9 slicers on one page.
+## C Tableau essentials|I|Med
+s: Build charts by dragging fields; understand dimensions, measures and levels of detail.
+t: Discrete vs continuous, extracts vs live, filters order, LOD expressions such as {FIXED [Customer]: MIN([Order Date])}, parameters, dashboard actions. Compared with Power BI: LOD is similar in purpose to CALCULATE with ALLEXCEPT.
+e: First order date per customer with a FIXED LOD.
+w: Many analyst postings name Tableau. If you know Power BI better, build one public Tableau dashboard.
+m: Claiming deep Tableau experience. Explain how your Power BI skills carry over.
+## C Exploratory analysis and cohorts|I|High
+s: Look at the data from several sides before concluding.
+t: Shape, missing values, distributions, outliers, segments, time. Cohorts follow a group from its start.
+e: Retention by signup month shows that newer customers leave sooner.
+w: Take-home assignments.
+m: Jumping to a model before looking at the rows.
+## C Data storytelling|B|High
+s: Finding, evidence, meaning, action.
+t: Lead with the conclusion, use one chart per point, state uncertainty, end with a recommendation and next step.
+e: "Night shifts cause 70% of late responses. Adding one unit at Station 4 would cover most of them."
+w: Presentations, emails, video interviews.
+m: Explaining your method for five minutes before the result.
+## Q B|A key metric dropped 15% this week. How do you investigate?
+s: Check that it is real, then find where, then why.
+b: A number that falls does not tell you why. There are three possible reasons: the measurement is wrong, something normal happened, or something really changed. You check them in this order. After that you cut the number into parts, for example by region, until you see where the fall is.
+t: 1) Data: refresh, missing source, definition change. 2) Context: holiday, seasonality, last year. 3) Segment by location, channel, customer type. 4) Break the metric into parts. 5) Test causes. 6) Recommend.
+e: Revenue = trips x claims per trip x paid per claim. Only paid per claim fell, for one payer.
+v: First I'd make sure the drop is real, by checking that the data refreshed fully and nothing changed in the definition. Then I'd compare with the same week last year, in case it's seasonal. If it's real, I'd break it down by location, payer, and time to see where it comes from, and split the metric into its parts. Once I've found the segment, I'd speak to the people there, because they often know the reason. Then I'd come back with the cause, the size, and a suggested action.
+f: What if the drop is the same in every segment? That points to a tracking, pricing or definition change.
+m: Guessing causes before checking the data.
+i: First check the data, then split the metric.
+g1: What do you check first? || Is the data complete, did the definition change, and is it a holiday?
+g2: How do you split it? || By time, region, product and customer type. I look for the part that explains most of the drop.
+ex: analyst-x-find-where-customers-leave-a-funnel
+## Q B|Mean or median: which would you report?
+s: Median when data is skewed or has outliers; mean when totals matter or data is symmetric.
+b: The mean adds all values and divides by their number. The median is the value in the middle. If one person in a room is very rich, the mean income is high, but the median is still normal. So for prices, incomes and waiting times, the median often describes a typical case better.
+t: Show both when they differ, and add a percentile.
+e: Ten claims of $500 and one of $50,000: mean 5,000, median 500.
+v: It depends on the shape of the data. For something skewed, such as response times or claim amounts, a few extreme values pull the mean up, so the median describes a typical case better. If I need totals or a budget, the mean is right because it multiplies back to the total. Usually I'd show the median with the ninetieth percentile, so the slow cases stay visible.
+f: What does it tell you if the mean is far above the median? The data is right-skewed, with some very high values.
+m: "Always the median."
+i: That you look at the shape of the data.
+g1: When is the mean right? || When values are balanced, or when the total matters, for example the average cost for a budget.
+g2: What else do you show? || Percentiles, such as the 90th. They show the slow or expensive cases.
+## Q B|How do you explain a technical result to a non-technical person?
+s: Start with the decision, use their words, one chart, no jargon.
+b: People do not need your method. They need to know what it means for them. So turn the order around: first the result, then why you believe it, then what to do. Replace technical words with their words. One good example helps more than a long explanation.
+t: Conclusion, why it matters, evidence, uncertainty, next step. Check that it was understood.
+e: "About 1 in 10 claims comes back unpaid the first time, and most of these have a missing code."
+v: I start with the answer and what it means for them, not with my method. I use their terms and one simple chart, and I say how sure I am. People who read an operations dashboard care about trips and billing, not about tables. I also ask them what they would do with the result, because that shows whether I explained it well.
+f: What if they disagree with the data? Ask what they see in practice. They may know something the data does not show.
+m: Listing tools used.
+i: Start with the decision, use their words, and give one example.
+g1: How long should it be? || One sentence with the result, one with the reason and one with the next step.
+g2: Which chart do you use? || One simple chart with a title that says the message.
+## Q I|Explain a p-value to a manager.
+s: It says how surprising our result would be if nothing had really changed.
+b: You run a test and see a difference. It may be real, or it may be chance. The p-value asks: if there were no real difference, how often would I see something like this, or stronger? If the answer is "very rarely", chance is not a good explanation.
+t: Small p-value: chance alone is an unlikely explanation. It is not the probability that the idea works, and it says nothing about size. Give the effect and interval as well.
+e: p = 0.02 and an improvement of 0.1%: real, but not worth it.
+v: I'd say it like this: suppose the change had no effect at all. The p-value tells us how often we'd still see a difference this big, just by luck. If that's only two times in a hundred, luck is not a good explanation. But I'd also tell them how large the effect is, because a real improvement can still be too small to matter.
+f: What is a Type II error? Missing an effect that really exists, often because the sample is too small.
+m: "It is the chance that the result is wrong."
+i: Simple words, and that it is not the chance of being right.
+g1: What do you show with it? || The size of the effect and a range. A small p-value can belong to a very small effect.
+g2: What does 0.05 mean? || A limit that people choose before the test. It is not a law of nature.
+ex: analyst-x-test-whether-a-change-in-rate-is-significant
+## Q I|You are given a messy dataset for a take-home. What are your steps?
+s: Understand, profile, clean with notes, analyze, answer, recommend.
+b: A take-home task checks how you think, not only the final number. Real data is messy: missing values, strange dates, double rows. Nobody expects perfect data. They want to see that you notice problems, decide what to do, write it down, and still answer the question.
+t: Read the question twice; check grain, types, nulls, duplicates and ranges; write down assumptions; answer first with a summary; keep code clean and rerunnable.
+e: Page one: three findings and a recommendation. Appendix: the checks.
+v: I read the question carefully first, because that decides what matters. Then I profile the data: how many rows, what one row means, missing values, duplicates, and strange ranges. I write down every assumption and cleaning step. Then I do the simplest analysis that answers the question. I'd put the conclusion and recommendation at the top, and the method after it, since the reviewer may only have five minutes.
+f: How long should you spend? Within the limit they give; say what you would do with more time.
+m: A 30-chart notebook with no conclusion.
+i: Question, look, clean, analyze, tell. And you write down your assumptions.
+g1: What do you clean first? || Types, duplicates and missing values. I write down what I changed and how many rows.
+g2: What do you send? || A short summary with the answer first, one or two charts, the code, and the limits.
+## Q I|Excel or SQL or Power BI: when do you use each?
+s: SQL to get and shape large data, Excel for quick small work, Power BI for repeated reports.
+b: The three tools have different jobs. SQL gets and prepares data where it is stored, also for millions of rows. Excel is flexible for one person and a small table. Power BI shows the same numbers to many people, again and again. Often you use all three, one after the other.
+t: Consider size, repetition, audience and control of definitions.
+e: SQL summary, Power BI dashboard, Excel for a one-time what-if.
+v: I use SQL to pull and combine data at scale, because it's repeatable and I can check it. Power BI is for reports that people look at regularly, with shared definitions. Excel is great for a quick check, or when a colleague needs to change the numbers themselves.
+f: What are the limits of Excel? About one million rows, weak version control, and easy manual errors.
+m: Dismissing Excel. Most business teams use it.
+i: The right tool for size, repeat and sharing.
+g1: When is Excel right? || For a quick question, a small table, or a calculation that others want to change.
+g2: When do you move to Power BI? || When people need the same report again, with access rules and automatic refresh.
+## Q A|Two teams ask for conflicting priorities on the same day. What do you do?
+s: Compare impact and deadlines, make the trade-off visible, let the owner decide.
+b: Both teams believe that their work is the most important. You cannot see the full picture alone, and you should not decide it by who speaks louder. So you compare facts: what happens if we wait, who is affected, how much work is it? Then you make the order visible to both.
+t: Ask what decision depends on each, estimate effort, propose an order, agree with both or go to the manager, offer a quick partial answer.
+e: A regulatory report due tomorrow goes before a new chart.
+v: I'd ask each team what depends on the request and when. A report with a legal deadline usually comes before a nice-to-have. Then I'd estimate the effort, suggest an order, and tell both teams openly. If they both see it as urgent, I'd bring it to my manager with the options, instead of deciding quietly. Often I can also give one team a quick version, so they aren't blocked.
+f: What if the lower-priority request comes from a senior person? Same process, with the reason clearly explained.
+m: "I would work late and do both."
+i: Impact and deadline, open talk, and one person who decides.
+g1: What do you ask both teams? || What happens if it comes tomorrow? Often one date is flexible.
+g2: How do you share the decision? || Both teams get the same message with the order and the dates.
+## Q A|How would you measure whether a new ambulance station is a success?
+s: Define success first, choose metrics, compare with a fair baseline.
+b: "Success" must be a number before the station opens, or everyone will find their own proof later. You choose the goal, such as faster response. You measure how it was before. And you compare with a place that did not change, because calls and traffic also change by themselves.
+t: Goal: faster response. Metrics: median and 90th percentile response time, share under target; guardrails: cost per trip, coverage elsewhere. Compare with similar areas and the same season.
+e: 90th percentile fell from 19 to 14 minutes, while similar areas did not change.
+v: I'd agree on the goal first. Probably it's faster response in that area, so I'd look at the median and the ninetieth percentile, not only the average. Then I'd compare before and after with similar areas that didn't get a station, so that we don't credit it for a seasonal change. I'd also watch the cost per trip and response times in neighboring areas, because moving units could make those worse. And I'd say how long we need to wait before judging.
+f: What if results are mixed? Show who benefits and who does not, and give options.
+m: Naming ten metrics and no main one.
+i: A goal, a baseline, a comparison and side effects.
+g1: What do you measure? || The share of calls reached in the target time, compared with the time before and with similar areas.
+g2: Why is before and after not enough? || Other things change too, such as season and call volume. A similar area helps to separate this.
+ex: analyst-x-did-the-new-page-work-a-small-a-b-test
+## X B|Excel formulas interviewers ask for
+p: Write formulas for: a lookup with a default, a conditional sum on two conditions, a unique count, and the text before a dash.
+```excel
+=XLOOKUP(A2, Payers[Code], Payers[Name], "Unknown")
+=SUMIFS(Claims[Paid], Claims[Payer], "Aetna", Claims[Month], F1)
+=ROWS(UNIQUE(Claims[TripID]))
+=TEXTBEFORE(A2, "-")        ' older Excel: =LEFT(A2, FIND("-", A2) - 1)
+```
+t: XLOOKUP replaces VLOOKUP: it can look left and has a built-in default. SUMIFS puts the sum range first, unlike SUMIF.
+o: In older versions use INDEX/MATCH and a PivotTable distinct count (Data Model).
+## X I|Test whether a change in rate is significant
+p: No-shows were 120 of 1,000 before and 90 of 1,000 after a reminder text. Is the change significant at 5%?
+```python
+from math import sqrt, erf
+a, na, b, nb = 120, 1000, 90, 1000
+p1, p2 = a / na, b / nb
+p = (a + b) / (na + nb)
+z = (p1 - p2) / sqrt(p * (1 - p) * (1 / na + 1 / nb))
+p_value = 2 * (1 - 0.5 * (1 + erf(abs(z) / sqrt(2))))
+print(round(z, 2), round(p_value, 3))
+```
+out: 2.19 0.029
+t: The rate fell by 3 points and p is about 0.029, so chance is an unlikely explanation. If patients were not randomly assigned, other causes are still possible.
+o: Report the 95% interval too: roughly 0.3 to 5.7 points. The effect could be small.
+## X I|Case: reduce unpaid claims
+p: A manager says "too many claims are unpaid". Outline your analysis in 5 minutes.
+```text
+1 Define   unpaid = paid 0 or NULL 60 days after submission, latest claim per trip
+2 Size     unpaid amount and share, trend over 12 months
+3 Segment  payer, denial reason, station, service type
+4 Focus    top 3 reasons that make up most of the amount
+5 Cause    sample 30 claims with billing staff
+6 Act      fix one reason first, e.g. a missing-code check at entry
+7 Track    first-pass payment rate each week
+```
+t: The structure matters more than the numbers. Say your assumptions out loud and ask one good question at the start.
+o: Interviewers may add a twist, such as one payer changing its rules. Go back to step 3.
+
+# powerbi|Power BI and DAX|Analytics
+what: Power BI is Microsoft's tool for modeling data and building interactive reports. DAX is its formula language.
+why: It is the most requested BI tool in our sample: 89 of 285 analyst and 25 of 102 engineer postings.
+how: Power Query cleans the data, the model stores tables and relationships in a compressed in-memory engine (VertiPaq), and DAX measures are calculated for each cell of a visual.
+core: Power Query (M)|Semantic model|Relationships|DAX measures|Visuals|Service and workspaces|Gateway|Row-level security
+terms: Filter context = the filters active for a cell|Row context = the current row|Measure = calculated when viewed|Calculated column = calculated at refresh|Query folding = pushing steps back to the source
+pros: Strong modeling|Fits Microsoft tools|Fast with a star schema
+cons: DAX takes time to learn|Large models need care|License rules
+uses: Operational dashboards, finance reports, self-service analytics.
+flow: Sources > Power Query: clean > Model: star schema > DAX: measures > Report > Service: refresh, share, RLS
+## C Star schema in Power BI|B|High
+s: One fact in the middle with dimensions around it, filters flowing from one to many.
+t: Single-direction relationships, a marked date table, hidden key columns.
+e: Trips and claims facts share Date and Payer.
+w: Every model.
+m: One flat table, or both-direction filters everywhere.
+## C Measures and calculated columns|B|High
+s: Measures react to filters; columns are fixed at refresh.
+t: Columns use memory and are good for slicing. Measures use CPU when viewed and are good for numbers.
+e: Collection % is a measure; Claim Size Band is a column.
+w: Prefer measures for anything summarized.
+m: Calculating a ratio in a column and then averaging it.
+## C Filter context and CALCULATE|I|High
+s: CALCULATE evaluates an expression with changed filters.
+t: It adds, replaces or removes filters and turns row context into filter context.
+e: CALCULATE([Paid], Payer[Name] = "Medicare").
+w: Shares, comparisons, time intelligence.
+m: Using FILTER on a whole fact table where a simple column condition works.
+## C Time intelligence|I|High
+s: Year to date, last year, moving periods.
+t: TOTALYTD, SAMEPERIODLASTYEAR, DATEADD. They need a complete date table.
+e: Paid this month against the same month last year.
+w: Nearly every report.
+m: No date table, which gives blank or wrong results.
+## C Import, DirectQuery, Direct Lake|I|High
+s: Copy the data in, query the source live, or read Fabric's lake files directly.
+t: Import is fastest. DirectQuery is fresh but depends on the source. Direct Lake reads Delta files in OneLake without a copy.
+e: Import for finance, DirectQuery for a live dispatch view.
+w: Based on size and freshness.
+m: DirectQuery by default, then slow reports.
+## C Row-level security|I|High
+s: Each user sees only their rows.
+t: Roles with DAX filters; dynamic RLS uses USERPRINCIPALNAME() with a mapping table.
+e: Station managers see only their station.
+w: Shared reports.
+m: Hiding a visual and calling it security.
+## C Performance tuning|A|High
+s: Smaller model, simpler DAX, fewer visuals.
+t: Performance Analyzer, DAX Studio, remove unused columns, lower cardinality, aggregations, incremental refresh, query folding.
+e: Splitting a datetime column into date and time shrinks the model.
+w: Slow pages or refreshes.
+m: Buying more capacity first.
+## Q B|What is the difference between a measure and a calculated column?
+s: A measure is calculated when you view it; a column is calculated at refresh and stored.
+b: Both are written in DAX, but they work at different times. A calculated column is calculated when the data is refreshed. It is stored for each row. A measure is calculated when somebody looks at a visual, and it uses the current filters. So the same measure can show a year, a month or one customer.
+t: Measures depend on filter context. Columns are per row and can be used in slicers.
+e: Total Paid versus Paid Category.
+v: A calculated column is worked out for each row during refresh and stored in the model, so it uses memory. A measure is calculated when someone opens the visual, based on the filters they choose. For totals and ratios I use measures. I'd only create a column if I need to slice by it, and even then, I'd rather do it in SQL or Power Query.
+f: Why not average a percentage column? It gives each row equal weight. Divide the totals instead.
+m: Not mentioning filter context.
+i: When it is calculated and where it uses memory.
+g1: When do you need a calculated column? || When I want to use it in a slicer, an axis or a relationship.
+g2: What is better than a calculated column? || Often a column made in Power Query or in SQL. It compresses better.
+ex: powerbi-x-dax-measures-you-should-be-able-to-write
+## Q B|How do you design a Power BI report from a request?
+s: Understand the decision, agree on metrics, model, sketch, build, test, improve.
+b: A user often asks for a chart, but needs an answer. So you begin with the decision behind the request. Then you find the data and build a simple model. The page comes last: the most important number at the top, details below, and nothing that no one uses.
+t: Reconcile with a known number before sharing. Check who uses it after release.
+e: An operations page with four KPIs, a trend and a detail table.
+v: I start by asking what decision the report supports and who will use it. Then we agree on the definitions, because that's where most problems come from. I build a star schema and the measures, show a simple draft early, and check the totals against a trusted source. After release I check the usage, and remove what nobody opens.
+f: How do you handle endless change requests? A short list agreed with the owner, released in versions.
+m: Beginning with visuals.
+i: Questions first, model second, visuals last.
+g1: What do you ask? || Who uses it, which decision it supports, how often, and which numbers they trust today.
+g2: How do you test it? || I compare the totals with the source, and I watch one user work with it.
+## Q I|Explain CALCULATE with an example.
+s: It calculates something under different filters.
+b: Every number in a report is calculated with some filters: this year, this region. CALCULATE takes a calculation and changes these filters first. So you can say "sales, but only for product A" or "sales, but for last year". It is the most important function in DAX.
+t: Filter arguments override existing filters on the same columns. ALL removes them. Context transition happens inside iterators.
+e: Each payer's share of the total.
+i: That it changes the filters before it calculates.
+g1: What does KEEPFILTERS do? || It adds my filter to the existing one. Without it, my filter replaces the filter on that column.
+g2: What is context transition? || CALCULATE in a row context turns the current row into a filter. A measure does this by itself.
+ex: powerbi-x-share-of-total-that-respects-slicers
+```dax
+Paid = SUM(Claims[Paid])
+Paid Share =
+DIVIDE([Paid], CALCULATE([Paid], ALL(Payer)))
+Paid LY = CALCULATE([Paid], SAMEPERIODLASTYEAR('Date'[Date]))
+```
+v: CALCULATE takes a measure and changes the filters it runs under. For example, if a table shows each payer, the paid measure is filtered to that payer. To get the share, I need the total for all payers, so I use CALCULATE with ALL on the payer table as the denominator. The same idea gives last year's value, by shifting the date filter. Once I understood it as "same measure, different filters", DAX became much easier.
+f: ALL or ALLSELECTED? ALLSELECTED keeps the user's slicer choices.
+m: Reciting syntax with no filter explanation.
+## Q I|A report takes 30 seconds to load. How do you fix it?
+s: Measure first, then fix the model, the DAX or the visuals.
+b: When you open a page, each visual sends its own question to the model. A slow page has too many questions, or some that are difficult. The size of the model also matters, mainly columns with many different values, such as times with seconds. So you first find out which visual is slow.
+t: Performance Analyzer shows DAX, visual and other time. Remove columns, use a star, avoid heavy iterators, reduce visuals, move logic upstream, change storage mode.
+e: A 40-column fact with free-text notes reduced to 12 columns.
+v: I'd open Performance Analyzer to see which visual is slow and whether it's the DAX or the rendering. Very often the model is the problem: too many columns, or no star schema. I'd remove what isn't used, simplify the slow measures, and move heavy calculations to SQL. Then I'd measure again, to prove that it helped.
+f: How do you speed up refresh? Query folding and incremental refresh.
+m: "Use DirectQuery."
+i: Measure with Performance Analyzer, then fix the model before the visuals.
+g1: What does Performance Analyzer show? || The time of each visual, split into DAX query, drawing and waiting.
+g2: What is usually the reason? || Too many visuals, too much detail, many different values in a column, or a complicated measure.
+## Q A|How do you keep metrics the same across many reports?
+s: One shared semantic model with certified measures, and definitions in one place.
+b: If each report has its own calculation of "revenue", the numbers will differ sooner or later. The solution is one shared model with the official measures. Reports connect to it and only show the result. When the definition changes, you change it one time.
+t: Thin reports connected to a shared model, business logic in dbt or SQL, deployment pipelines, documentation, an owner per metric.
+e: 25 reports use one finance model.
+v: I'd put the business logic as far upstream as possible, in dbt or SQL, and have one shared semantic model with the measures. Reports then connect to that model and don't redefine anything. Each metric has an owner and a written definition. When someone needs a variation, we give it its own name. That way a change happens in one place and reaches every report.
+f: How do you deal with copies that already exist? List them, compare, move the important ones, retire the rest.
+m: Copying measures between files.
+i: One shared semantic model with an owner.
+g1: What does certified mean? || The owner confirms that the model is checked. Other people can find it and build on it.
+g2: How do you control changes? || Version control with PBIP files, a test workspace, and a review.
+## X I|DAX measures you should be able to write
+p: Write measures for collection rate, year-to-date paid, change from last year, and a rank of payers.
+```dax
+Collection % = DIVIDE(SUM(Claims[Paid]), SUM(Claims[Billed]))
+Paid YTD = TOTALYTD([Paid], 'Date'[Date])
+Paid YoY % =
+VAR LY = CALCULATE([Paid], SAMEPERIODLASTYEAR('Date'[Date]))
+RETURN DIVIDE([Paid] - LY, LY)
+Payer Rank = RANKX(ALL(Payer[Name]), [Paid], , DESC, DENSE)
+```
+t: DIVIDE handles division by zero. VAR is calculated once, which is faster and easier to read. RANKX needs ALL, otherwise every payer ranks first.
+o: For distinct trips use DISTINCTCOUNT(Claims[TripID]).
+
+# fabric|Microsoft Fabric|Analytics
+what: Microsoft Fabric is one SaaS product for data integration, engineering, warehousing, real-time data, data science and Power BI.
+why: One copy of the data (OneLake), one security model and one bill instead of many Azure services.
+how: Workspaces hold items (lakehouse, warehouse, pipelines, reports). All of them store data as Delta tables in OneLake and share purchased capacity.
+core: OneLake|Lakehouse|Warehouse|Data Factory|Real-Time Intelligence|Power BI|Capacity (F SKUs)
+terms: Shortcut = link to data without copying|Mirroring = continuous copy of a database into OneLake|Direct Lake = Power BI reading Delta files directly|CU = Capacity Unit: the measure for Fabric compute
+pros: Little setup|Strong Power BI link|Open Delta format
+cons: Shared capacity needs watching|Still changing quickly
+uses: Power BI-centered analytics platforms, small to large companies on Microsoft.
+flow: Sources > Data Factory or mirroring > OneLake: Delta > Lakehouse or Warehouse > Direct Lake > Power BI
+## C OneLake and shortcuts|B|High
+s: One storage area for the whole company, with links to data stored elsewhere.
+t: Shortcuts point to ADLS, S3, or other workspaces with no copy.
+e: Finance uses operations data through a shortcut.
+w: Avoiding duplicate copies.
+m: Forgetting that permissions at the source still apply.
+## C Lakehouse and warehouse|B|High
+s: Lakehouse for Spark and files, warehouse for T-SQL.
+t: Both store Delta. The lakehouse SQL endpoint is read-only; the warehouse supports full T-SQL writes.
+e: Bronze and silver in a lakehouse, gold in a warehouse.
+w: Choose by team skills.
+m: Trying to INSERT through the lakehouse SQL endpoint.
+## C Direct Lake|I|High
+s: Power BI speed close to import, without copying the data.
+t: Columns are loaded from Delta when needed. If limits are passed, some setups fall back to DirectQuery.
+e: A dashboard shows data minutes after the pipeline ends.
+w: Large models on OneLake.
+m: Expecting it to fix a poor model.
+## C Capacity and throttling|I|Med
+s: All work shares the capacity you buy.
+t: Use is smoothed over time; too much leads to throttling. Watch it in the Capacity Metrics app.
+e: One heavy notebook slows every report.
+w: Sizing and cost questions.
+m: No limits on experimental workspaces.
+## Q B|What is Microsoft Fabric, and how is it different from Azure services?
+s: A single SaaS platform instead of separate services you connect yourself.
+b: Before Fabric, you connected several Azure services: one for moving, one for storage, one for Spark, and Power BI at the end. Each had its own setup and price. Fabric offers these as parts of one product. They share one storage and one capacity that you pay for.
+t: ADF, Synapse and Power BI capabilities in one place on OneLake, billed through capacity.
+e: No storage accounts or linked services to set up for a simple project.
+v: Fabric brings data integration, engineering, warehousing and Power BI together in one product, with all data stored once in OneLake as Delta tables. With Azure, I'd set up Data Factory, storage and Synapse separately and connect them. If you know Power BI, Spark and Delta, most of it will feel familiar.
+f: Is Power BI part of Fabric now? Yes, it is one of the workloads.
+m: "It is the new name for Synapse."
+i: One platform on OneLake, with one capacity to pay.
+g1: What is OneLake? || One storage for the whole company. Tables are saved as Delta, so all tools can read the same copy.
+g2: What is a shortcut? || A link to data in another place, for example S3 or ADLS, without a copy.
+## Q I|Lakehouse or warehouse in Fabric?
+s: Lakehouse if the team uses Spark and files; warehouse if it uses T-SQL.
+b: Both store tables in OneLake, and both can be read with SQL. The difference is how you write. In a lakehouse you mainly use Spark and can also keep files. In a warehouse you write with T-SQL, like in SQL Server. So the skills of the team often decide.
+t: Many use both. Storage format is the same, so the choice can be changed later.
+e: Python for cleaning, SQL for finance marts.
+v: It comes down to who works with it. If the team writes PySpark and handles files or semi-structured data, I'd use a lakehouse. If they're SQL developers and need full T-SQL with multi-table transactions, a warehouse suits them better. A common design is a lakehouse for raw and cleaned data and a warehouse for the final layer. Both use Delta in OneLake, so data doesn't have to be copied.
+f: How would Power BI connect? Direct Lake on either of them.
+m: Saying one replaces the other.
+i: Skills of the team, and how the data is written.
+g1: When a lakehouse? || For Spark, files and engineers who use Python.
+g2: When a warehouse? || For teams that write T-SQL and need transactions over several tables.
+ex: fabric-x-clean-a-file-and-save-it-as-a-table
+## Q A|How would you move from Power BI import models and ADF to Fabric?
+s: Step by step, starting where it brings the most value.
+b: An old setup works, and people depend on it. So the goal is not to move everything, but to win something: fewer copies, faster refresh or lower cost. You start with one report, build the new way next to the old way, and compare. Then you know the real effort.
+t: Inventory, pilot one subject area, use shortcuts or mirroring, move transformations, switch to Direct Lake, watch capacity, reconcile, keep ADF for SSIS or special networking.
+e: The largest model with the slowest refresh goes first.
+v: I wouldn't move everything at once. I'd choose one area where refresh time or duplicate data is a real problem, connect its data through shortcuts, and rebuild the model with Direct Lake. Then I'd compare numbers, speed and capacity use with the old version. If it works, the next areas follow the same pattern. ADF can stay where it's needed, especially for SSIS packages.
+f: What could go wrong? Capacity limits, features that behave differently, and unclear permissions.
+m: Promising automatic migration.
+i: Small steps, compare the results, and keep the old way until it matches.
+g1: What do you move first? || One report with its data. I test Direct Lake and compare numbers and speed.
+g2: What is Direct Lake? || Power BI reads Delta tables from OneLake directly. There is no import copy, and it is faster than DirectQuery in many cases.
+
+# healthcare|Healthcare Data Engineering|Healthcare and AI
+what: Data work with patient, clinical, claims and operational data under strict privacy rules.
+why: About 30% of the analyst postings in our sample involve healthcare.
+how: Collect from EHR, dispatch, billing and lab systems, standardize codes, link patients, protect PHI, and report on quality, operations and payment.
+core: EHR data|Claims|HL7 and FHIR|Code sets (ICD-10, CPT, HCPCS, NDC, LOINC)|De-identification|Audit
+terms: PHI = Protected Health Information: health data that can be linked to a person|Covered entity = provider, plan or clearinghouse|BAA = Business Associate Agreement: a contract with a company that handles PHI|Encounter = one contact with care|Denial = a claim the payer refuses
+pros: Meaningful work|Steady demand
+cons: Strict rules|Messy source data|Identity matching is hard
+uses: Claims analytics, population health, operations, clinical research.
+flow: CAD dispatch, EMS, billing > Validate: PHI controls > Integrate: trip and claim > Quality checks > Dashboards: restricted access
+## C HIPAA in practice|B|High
+s: Use and share only what is needed, protect it, and be able to prove it.
+t: Privacy Rule (use and sharing), Security Rule (administrative, physical, technical safeguards), Breach Notification Rule. Minimum necessary. BAAs with vendors.
+e: Analysts see age band and zip3, not name and birth date.
+w: Any healthcare interview.
+m: Saying a tool is "HIPAA certified". No official certification exists.
+## C De-identification|I|High
+s: Removing what links data to a person.
+t: Safe Harbor removes 18 identifier types; Expert Determination uses statistical proof. Tokens allow joins without real ids.
+e: Dates reduced to year, and ages over 89 grouped together.
+w: Sharing, testing, model training.
+m: Hashing a name with no salt and calling it anonymous.
+## C Claims lifecycle|B|High
+s: Service, coding, submission, decision, payment, possible denial and appeal.
+t: 837 is the claim, 835 the payment. A claim has a header and lines and may be resubmitted.
+e: One trip, two claims: denied, then paid.
+w: Revenue analytics.
+m: Counting resubmissions as new revenue.
+## C HL7, FHIR and code sets|I|Med
+s: Formats for exchange and shared vocabularies.
+t: HL7 v2 uses pipe-separated messages. FHIR uses JSON resources over REST (Patient, Encounter, Observation). Codes: ICD-10 diagnoses, CPT/HCPCS services, NDC drugs, LOINC labs.
+e: Ambulance services are billed with HCPCS A-codes such as A0429.
+w: Integration roles.
+m: Joining code tables without checking the version year.
+## C Patient matching|A|Med
+s: Deciding which records are the same person.
+t: Deterministic rules, probabilistic scores, a master patient index, manual review.
+e: Robert and Bob Smith with the same birth date.
+w: Combining systems.
+m: Accepting weak matches. Mixing two patients is a safety issue.
+## Q B|How do you handle PHI in a pipeline?
+s: Collect the minimum, encrypt, limit access, mask, log, and never copy it into test systems.
+b: PHI means health information that can be connected to a person. A name with a diagnosis is PHI, and also a date of treatment with an address. The law says that you must protect it everywhere: in the source, on the way, in the warehouse, in logs and in reports. The best protection is to not copy what you do not need.
+t: Classification, role-based access, masking, encryption in transit and at rest, audit logs, retention, no PHI in logs or tickets.
+e: Validation errors show a record id, not the patient's name.
+v: I start with the minimum necessary idea: does this step really need that field? Then access is given by role, the data is encrypted, and sensitive columns are masked for people who don't need them. I'm also careful with places people forget, such as log files, error messages and test data. And if a language model has to read sensitive documents, I'd consider running it on our own servers, so nothing leaves the network.
+f: What would you do if you found PHI in a shared folder? Report it through the compliance process right away; do not simply delete it.
+m: Only saying "encryption".
+i: Use only what you need, protect it, and record who saw it.
+g1: What is the minimum necessary rule? || People get only the data that their work needs.
+g2: Can you use real patient data in a test system? || Not as a normal practice. I use synthetic or de-identified data.
+ex: healthcare-x-remove-identifiers-from-a-record
+## Q A|Design a pipeline for near-real-time EMS operations.
+s: Separate the live operational view from the governed analytical history.
+b: Near real time means that people see a change within seconds or a few minutes. A dispatcher needs to know which ambulance is free now. A manager who looks at last month does not. So you build a fast path for a few important facts and a normal daily path for the rest.
+t: Events from CAD through a queue; streaming with a watermark; live view with limited PHI; lakehouse history; late updates merged; alerts on data gaps.
+e: Unit status within 10 seconds; billing daily.
+v: I'd split it in two. Dispatch staff need unit status within seconds, so those events go through a stream into a small live view, with as little patient data as possible. Reporting and billing need complete and correct data, so the same events also go to a history layer, where late updates are merged and checked. I'd alert on missing data, because in dispatch a quiet screen can mean a broken feed. And I'd confirm with operations how fresh it really has to be.
+f: What if the stream fails? The CAD system stays the source of truth, and the view shows how old its data is.
+m: Making the analytics platform critical for patient care.
+i: What needs seconds and what can wait, and what happens on failure.
+g1: What do you show live? || Unit status, open calls and response time. Billing can wait until the next day.
+g2: How do you protect the data? || No patient names in the live view, encryption, and access by role.
+
+# clinicalr|Clinical R Programming|Healthcare and AI
+what: Using R to turn clinical trial data into standard datasets and the tables, listings and figures that regulators read.
+why: Companies are adopting R alongside SAS. Some analyst postings ask for R, others for SAS.
+how: Specifications define every variable. Programs create SDTM, then ADaM, then outputs, and a second programmer checks them independently.
+core: tidyverse|haven|admiral|metacore and metatools|xportr|rtables, Tplyr, gtsummary|ggplot2, survival|renv
+terms: TLF = tables, listings, figures|SAP = statistical analysis plan|QC = Quality Control: an independent check|XPT = SAS Transport File: the file format for FDA submission|Double programming = two people write the same output separately
+pros: Free, strong graphics|Growing industry packages (pharmaverse)
+cons: Validation work is needed|Many employers still ask for SAS
+uses: ADaM derivations, safety tables, survival plots, Shiny review apps.
+flow: Raw EDC data > SDTM: standard > ADaM: analysis-ready > TLFs: outputs > CSR and submission
+## C dplyr and joins|B|High
+s: The main tool for shaping data in R.
+t: filter, mutate, group_by, summarise, left_join, arrange, pivot_longer. It maps directly to SQL.
+e: group_by(TRT01A) |> summarise(n = n_distinct(USUBJID)).
+w: All data steps.
+m: Many-to-many joins with no warning check. Set relationship = "many-to-one".
+## C Missing values and factors|B|Med
+s: NA spreads through calculations; factors control order.
+t: na.rm = TRUE, is.na, coalesce, factor(levels = ...).
+e: Treatment columns must appear in protocol order, not alphabetical.
+w: Every table.
+m: x == NA, which is always NA.
+## C admiral and ADaM derivations|I|High
+s: A package with ready functions for common ADaM steps.
+t: derive_vars_merged, derive_var_trtedtm, derive_var_base, derive_var_chg. Driven by the specification.
+e: Baseline is the last non-missing value before the first dose.
+w: ADSL, ADAE, ADLB, ADVS.
+m: Writing derivations without reading the SAP.
+## C Reproducibility and validation|I|High
+s: The same input gives the same output, with evidence.
+t: renv for versions, Git, logs, program headers, independent QC with diffdf or arsenal, documented risk assessment of packages.
+e: QC dataset compared with production: zero differences.
+w: Regulated work.
+m: Hard-coding subject ids.
+## Q I|How would you create a baseline and change-from-baseline variable in R?
+s: Find the last value before treatment for each subject and test, then subtract.
+b: In a study, you want to know how a value changed after treatment. For this you need a starting point, called baseline. For each patient, you find the last value before the first dose. Then you subtract it from each later value. The result is the change from baseline.
+t: Filter to dates on or before the first dose, take the latest, join back, compute CHG only after baseline.
+e: Systolic blood pressure.
+i: The definition of baseline before the code.
+g1: What is a usual definition? || The last value before the first dose. The analysis plan has the exact rule.
+g2: What about patients without a baseline? || BASE and CHG stay empty. I count these patients and report them.
+ex: clinicalr-x-change-from-baseline-in-r
+```r
+base <- advs |>
+  filter(ADT <= TRTSDT, !is.na(AVAL)) |>
+  group_by(USUBJID, PARAMCD) |>
+  slice_max(ADT, n = 1, with_ties = FALSE) |>
+  ungroup() |> select(USUBJID, PARAMCD, BASE = AVAL)
+advs <- advs |>
+  left_join(base, by = c("USUBJID", "PARAMCD")) |>
+  mutate(CHG = if_else(ADT > TRTSDT, AVAL - BASE, NA_real_))
+```
+v: First I read the analysis plan, because the baseline definition can differ. Usually it's the last non-missing value before the first dose. So per subject and parameter, I filter to those dates, take the latest one, and join it back as BASE. Then change is the value minus the baseline for visits after treatment starts. It's the same pattern as picking the latest record per key in SQL. The admiral package has functions for this too.
+f: What if there are two values on the baseline day? Follow the SAP: average, last by time, or a flagged record.
+m: Not mentioning the SAP.
+## X I|Safety table: subjects with adverse events by treatment
+p: From ADSL and ADAE, count subjects with at least one event, with percentages of the safety population.
+```r
+library(dplyr)
+bigN <- adsl |> filter(SAFFL == "Y") |> count(TRT01A, name = "N")
+adae |>
+  filter(SAFFL == "Y", TRTEMFL == "Y") |>
+  distinct(TRTA, USUBJID) |>
+  count(TRTA, name = "n") |>
+  right_join(bigN, by = c("TRTA" = "TRT01A")) |>
+  mutate(n = coalesce(n, 0L), pct = sprintf("%d (%.1f%%)", n, 100 * n / N))
+```
+t: Count subjects, not events, and take the denominator from ADSL. right_join keeps a treatment arm with zero events.
+o: rtables or Tplyr build the formatted table by system organ class and preferred term.
+
+# sdtm|SDTM and ADaM|Healthcare and AI
+what: CDISC standards for clinical trial data. SDTM organizes what was collected; ADaM organizes what is analyzed.
+why: Regulators such as the FDA require standard data, so reviewers can use the same tools for every study.
+how: Raw data is mapped to SDTM domains with controlled terms. ADaM datasets are derived from SDTM so that each result can be traced back.
+core: SDTM domains|Controlled terminology|ADSL|BDS|OCCDS|ADTTE|Define-XML|Reviewer's guides
+terms: Domain = one topic, such as AE or VS|SUPPQUAL = Supplemental Qualifiers: extra variables|USUBJID = unique subject id|Traceability = path from result to source|XPT v5 = required transport format
+pros: Consistent and reusable|Clear review process
+cons: Many rules and versions|Documentation takes time
+uses: Submissions, pooled analyses, data sharing.
+flow: CRF and labs > SDTM: DM, AE, LB, VS > ADaM: ADSL, ADAE, ADLB > TLFs > Define-XML and submission
+## C SDTM domain classes|B|High
+s: Interventions, Events, Findings, plus special-purpose domains.
+t: Interventions: EX, CM. Events: AE, MH, DS. Findings: LB, VS, EG (one row per test). Special: DM, SV.
+e: Blood pressure goes in VS with VSTESTCD = SYSBP.
+w: Mapping raw data.
+m: One column per test in a Findings domain.
+## C ADSL|B|High
+s: One row per subject with treatment, dates and population flags.
+t: TRT01P, TRT01A, TRTSDT, TRTEDT, SAFFL, ITTFL, age groups. Other ADaM datasets take these from ADSL.
+e: The denominator of every table comes from here.
+w: Built first.
+m: More than one row per subject.
+## C BDS and OCCDS|I|High
+s: BDS for measurements over time, OCCDS for events.
+t: BDS: one row per subject, parameter and time point (PARAMCD, AVAL, BASE, CHG, ANL01FL). OCCDS: ADAE and ADCM.
+e: ADLB is BDS, ADAE is OCCDS.
+w: Choosing a structure.
+m: Forcing adverse events into BDS.
+## C Traceability and Define-XML|I|High
+s: Show where each value came from.
+t: Keep source variables and sequence numbers; Define-XML describes datasets, variables and derivations; cSDRG and ADRG explain decisions.
+e: SRCSEQ points to the SDTM row.
+w: Submission work.
+m: A derivation with no documentation.
+## C Versions and formats|A|Med
+s: Use the versions the FDA lists for your study's start date.
+t: Check the FDA Data Standards Catalog. SAS XPORT v5 is still the required format; Dataset-JSON is being evaluated as a replacement. SDTMIG 3.4 is required for newer studies.
+e: A study started in 2020 may stay on an older version.
+w: Planning.
+m: Always choosing the newest version.
+## Q B|What is the difference between SDTM and ADaM?
+s: SDTM is collected data in a standard shape. ADaM is derived data ready for analysis.
+b: A study collects data in forms, and each company could store it in its own way. CDISC standards make it the same for everyone. SDTM holds what was collected, in fixed domains such as vital signs. ADaM is built from SDTM and contains the calculated values that the statistics need.
+t: SDTM has little derivation. ADaM adds baselines, flags and imputation, following the SAP. ADaM is built from SDTM.
+e: LB holds results; ADLB adds BASE, CHG and flags.
+v: SDTM organizes what was collected, in standard domains such as adverse events or vital signs, with very few calculations. ADaM is built from SDTM and adds what the statistician needs, like baseline, change, and population flags. I think of it like a medallion architecture: SDTM is similar to Silver, and ADaM is similar to Gold. The difference is that in clinical work every derivation must be documented and traceable. I've learned this through study, not through a submission.
+f: Can you derive ADaM straight from raw data? It breaks traceability, so SDTM comes first.
+m: Saying SDTM is "raw data".
+i: Collected data against data ready for analysis.
+g1: What is the structure of ADaM BDS? || One row per patient, parameter and time point, with AVAL, BASE and CHG.
+g2: Who uses them? || Reviewers at an agency such as the FDA, and the statisticians who make the tables.
+ex: sdtm-x-from-a-wide-vital-signs-form-to-sdtm-rows
+## Q I|What is traceability, and why does it matter?
+s: Being able to follow a number in a table back to the collected value.
+b: A reviewer sees one number in a table, for example 12 patients with a headache. Traceability means that they can go back: from the table to the analysis dataset, to the SDTM record, and to the form in the clinic. If one step is missing, nobody can prove that the number is right.
+t: Data-point traceability (SRCDOM, SRCSEQ) and metadata traceability (Define-XML, specifications).
+e: A reviewer asks why subject 1003 has CHG = 12.
+v: It means that a reviewer can take a number in a report and follow it through ADaM and SDTM back to what was collected. It matters because decisions about a drug depend on that number. In data engineering we'd call it lineage, and I'm used to thinking that way with dbt. In clinical work it goes further, down to the single record, with formal documents.
+f: How do you keep it when you impute a date? Add an imputation flag such as ASTDTF and keep the original.
+m: Only naming Define-XML.
+i: A path from the table back to the form.
+g1: How do you show it? || ADaM keeps the SDTM variables or a sequence number, and define.xml describes each rule.
+g2: Why is it important for a reviewer? || They must be able to calculate a result again without asking us.
+ex: sdtm-x-build-treatment-emergent-flags-for-adae
+
+# ai|RAG and Vector Databases|AI and machine learning
+what: Building applications where a language model answers using your own data. RAG retrieves relevant text first and gives it to the model.
+why: Many AI Engineer postings mention RAG or retrieval, and data engineers build the pipelines for it.
+how: Documents are split, turned into vectors (embeddings) and indexed. A question is embedded too, the closest pieces are found, and the model answers from them with sources.
+core: Document processing|Chunking|Embedding model|Vector index|Retriever and reranker|LLM|Evaluation|Guardrails
+terms: Embedding = numbers that represent meaning|Top-k = how many pieces to fetch|Hallucination = a confident false answer|Reranker = reorders results by relevance|Context window = how much text the model can read
+pros: Uses private, current data|Can show sources|No training needed
+cons: Quality depends on retrieval|Needs evaluation|Privacy and cost need care
+uses: Document search, support assistants, natural language to SQL, analytics assistants.
+flow: Documents > Chunk > Embed > Vector index > Retrieve top-k > LLM answers with sources
+## C RAG pipeline|B|High
+s: Search first, then answer from what was found.
+t: Offline: load, clean, chunk, embed, index. Online: embed the question, retrieve, rerank, prompt, answer with citations.
+e: A private assistant that searches company policies on internal servers.
+w: Private or changing knowledge.
+m: Blaming the model when the right text was never retrieved.
+## C Chunking|I|High
+s: Splitting documents into pieces that make sense alone.
+t: By heading or paragraph, about 200 to 800 tokens, some overlap, with metadata such as title, section and date.
+e: Keep a policy table together with its title.
+w: The first thing to tune.
+m: Cutting tables in the middle.
+## C Embeddings and similarity|B|High
+s: Text with similar meaning gets similar vectors.
+t: Cosine similarity. Use the same model for documents and questions; changing the model means re-embedding everything.
+e: "No-show" matches "missed appointment".
+w: Semantic search, deduplication, clustering.
+m: Expecting it to find exact codes. Add keyword search for those.
+## C Vector stores: FAISS, Pinecone and others|I|High
+s: FAISS is a library you run; Pinecone is a managed service. Databases such as Postgres, Snowflake and Databricks also offer vector search.
+t: HNSW and IVF indexes give fast approximate results. Compare filtering, updates, scale, privacy and operations.
+e: FAISS for a private internal tool; managed service for millions of vectors and many users.
+w: Design questions.
+m: Choosing by popularity.
+## C Hybrid search and reranking|A|Med
+s: Combine keywords with meaning, then reorder the best results.
+t: BM25 plus vectors merged with reciprocal rank fusion, then a cross-encoder reranker on the top 50.
+e: The code A0429 is found by keyword, "emergency transport" by meaning.
+w: When simple vector search misses obvious answers.
+m: Adding a reranker before measuring retrieval.
+## C Evaluation and guardrails|A|High
+s: Measure whether it finds the right text and answers truthfully.
+t: Retrieval: recall@k, MRR. Answer: faithfulness, correctness. A test set of real questions, a refusal when nothing is found, access checks at retrieval, protection from prompt injection.
+e: 50 questions with known answers, run on each change.
+w: Before release and after every change.
+m: "It looked good when I tried it."
+## C Natural language to SQL|I|High
+s: A model writes SQL from a question.
+t: Works best with a semantic layer, table descriptions, example queries, read-only access, query checks and row limits. Genie and Cortex Analyst are product versions.
+e: Metric views and Genie with synonyms and SQL examples.
+w: Self-service analytics.
+m: Giving the model write access.
+## Q B|What is RAG, and why use it instead of fine-tuning?
+s: RAG gives the model the right text at question time. Fine-tuning changes how the model behaves.
+b: A language model knows only what was in its training data. It does not know your company's documents. RAG solves this in the moment of the question. The system first searches for useful text and gives it to the model together with the question. Fine-tuning instead changes the model itself with extra training.
+t: RAG: current, private, traceable facts. Fine-tuning: style, format, special tasks. They can be combined.
+e: A policy changes: with RAG you re-index one document.
+v: RAG means we search our own documents first, and give the relevant parts to the model with the question. So the answer is based on our data, and we can show the source. Fine-tuning is better for teaching a style or a format, not for facts that change. If a policy changes, we only re-index that document.
+f: How do you update the knowledge? Re-embed only the documents that changed.
+m: Saying RAG removes hallucinations completely.
+i: New knowledge without training, with sources.
+g1: When is fine-tuning better? || For a fixed style, format or task. It is not a good way to add facts that change.
+g2: What are the steps of RAG? || Split and embed the documents, find the best parts for the question, and give them to the model with clear instructions.
+ex: ai-x-a-tiny-retriever-from-scratch
+## Q I|Why run the model on-premises?
+s: Privacy, control and predictable cost, at the price of model size and maintenance.
+b: If you use a model from a cloud provider, your text leaves the company. That can be allowed with a contract, but some data is too sensitive. On-premises means that the model runs on your own servers. You keep control, but you are also responsible for hardware, updates and speed.
+t: PHI stays inside the network. Trade-offs: GPU limits, smaller models, updates, scaling. A cloud model with a BAA is the alternative.
+e: Internal documents could not be sent to an outside service.
+v: The main reason was privacy. In a healthcare company, internal documents can contain sensitive information, so keeping everything inside our network made approval much simpler. Ollama makes it easy to run a model like Gemma locally. The trade-off is that a local model is smaller than the best cloud models, and we're responsible for running it. For document search that was acceptable, because the answer depends mostly on finding the right text.
+f: When would you use a cloud model? With a signed BAA, for harder tasks or many users.
+m: Claiming local is always more secure. You still need access control.
+i: Privacy, control and cost, and also the disadvantages.
+g1: What are the disadvantages? || You need hardware, updates and people who run it. The models are often smaller.
+g2: Is it secure by itself? || No. You still need logins, access rules for documents, logs and updates.
+## Q I|Your RAG system gives wrong answers. How do you debug it?
+s: Look at retrieval first, then the prompt, then the model.
+b: A RAG answer has two parts: search and writing. If the search brings the wrong text, even the best model writes a wrong answer. If the search is right and the answer is wrong, the model or the instruction is the problem. So always look first at the text that was found.
+t: For each wrong answer: was the right chunk in the index? Was it retrieved? Was it used? Fix chunking, metadata filters, hybrid search, k, reranking, or the instructions.
+e: The answer was in a table that was split across two chunks.
+v: I check it step by step. First, is the right text in the index at all? Then, was it among the results we retrieved? If not, it's a retrieval problem, so I'd look at chunking or add keyword search. If the right text was there and the answer is still wrong, I'd look at the prompt and then the model. Most problems I'd expect are in retrieval. I'd collect these cases into a test set, so that a fix for one question doesn't break another.
+f: What should it do when nothing relevant is found? Say so, and suggest where to look.
+m: Switching to a bigger model first.
+i: That you test search and answer separately.
+g1: How do you test the search? || With a list of real questions and the right document for each. I count how often it is in the top results.
+g2: What do you fix first? || Usually the splitting and the search. A larger model cannot use text that it never received.
+ex: ai-x-measure-if-the-search-finds-the-right-text
+## Q A|Design a natural language to SQL assistant for business users.
+s: Semantic layer, controlled generation, validation, safe execution, feedback.
+b: The idea is simple: a person asks in English, a model writes SQL, and the database answers. The difficult part is that the model does not know what your tables mean. It also must not see or change everything. So the system needs good descriptions, strict limits and a way to check answers.
+t: Curated tables, metric definitions, synonyms and examples; permissions of the asking user; read-only; validate SQL and limit cost; show the SQL and definitions; log and evaluate; refuse unclear questions.
+e: "Which routes had the most delay last quarter?"
+v: The most important part isn't the model, it's the semantic layer. In Databricks, for example, I'd create governed metric views and set up Genie with business definitions, synonyms, relationships and example SQL. Then "delay" has one meaning. For a wider release, I'd run queries with the user's own permissions, read-only and with limits, and show the generated SQL. I'd also keep a list of test questions with known answers, and run them after each change.
+f: What if a question is ambiguous? Ask one clarifying question and do not guess.
+m: Sending the full database schema to the model and hoping.
+i: Safe access, business definitions, and a test set.
+g1: How do you make it safe? || A read-only user, approved views only, one SELECT, a row limit and a timeout.
+g2: How do you know that it is right? || I run the generated query and the correct query and compare the results, for a fixed list of questions.
+## Q A|What does a data engineer do in an AI project?
+s: Provides reliable, permitted, current data, and measures quality.
+b: People talk about the model, but most of the work is data. The model needs the right documents, clean and up to date, with the right access rules. That is what data engineers already do: collect, clean, load, test and monitor. The new part is text, embeddings and vector search.
+t: Document pipelines, embeddings refresh, metadata and access control, feature tables, evaluation data, cost and latency monitoring.
+e: A deleted document must also leave the vector index.
+v: Most of the work is still data engineering. Documents have to be collected, cleaned, split, and kept up to date, and the index must respect who is allowed to see what. If a document is deleted, its vectors have to go too. Then there's evaluation data and monitoring. The model is one component, and the pipeline around it decides whether the answers can be trusted.
+f: How do you keep an index fresh? Change detection by document hash, re-embedding only what changed.
+m: Only talking about prompts.
+i: Data flow, quality, access and freshness, not the model itself.
+g1: What do you deliver? || Clean text with source, date and access rights, and a pipeline that updates it.
+g2: What do you monitor? || Age of the index, failed documents, search quality and cost.
+ex: ai-x-split-a-document-into-chunks
+## X I|A tiny retriever from scratch
+p: Rank documents for a question by word overlap with TF-IDF, with no libraries, to show you understand retrieval.
+```python
+import math, re
+docs = {"d1": "refund policy for cancelled trips",
+        "d2": "how to submit an ambulance claim",
+        "d3": "claim denial and appeal policy"}
+tok = lambda s: re.findall(r"\w+", s.lower())
+df = {}
+for d in docs.values():
+    for w in set(tok(d)):
+        df[w] = df.get(w, 0) + 1
+idf = lambda w: math.log(len(docs) / df[w]) if w in df else 0
+def search(q):
+    return sorted(docs, key=lambda k: -sum(idf(w) for w in set(tok(q)) if w in tok(docs[k])))
+print(search("how do I appeal a claim denial?"))
+```
+out: ['d3', 'd2', 'd1']
+t: Rare words such as "appeal" weigh more than common ones. Embeddings replace word overlap with meaning, but the ranking idea is the same.
+o: Real systems combine this kind of keyword score (BM25) with vector similarity.

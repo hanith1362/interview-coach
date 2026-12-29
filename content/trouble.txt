@@ -1,0 +1,342 @@
+# sql
+r: Totals are too high after a join || One row matches several rows on the other side || Summarize the many side first, then join. Compare row counts before and after.
+r: NOT IN returns no rows || The subquery contains a NULL || Use NOT EXISTS, or remove NULLs in the subquery.
+r: A LEFT JOIN behaves like an inner join || A WHERE condition on the right table removes the NULL rows || Move the condition into ON.
+r: Division by zero || The divisor is 0 for some rows || Use NULLIF(divisor, 0).
+f: Filter on the plain column, not on a function of it || The engine can then use an index or skip partitions.
+f: Select only the columns you need || Less data is read and moved, above all in columnar systems.
+f: Read the execution plan || It shows the slow step, so you do not guess.
+f: Keep statistics fresh || The optimizer chooses joins by estimated row counts.
+# python
+r: ModuleNotFoundError || Another environment is active || Activate the right one and install the package there. Keep requirements.txt.
+r: MemoryError on a large file || The whole file is loaded || Read in chunks or with a generator, or use Polars, DuckDB or Spark.
+r: A list changes in a strange place || Two names point to the same list, or a list is used as default value || Copy the list, and use None as default.
+r: UnicodeDecodeError || The file has another encoding || Find out the encoding. Try utf-8-sig for files from Excel.
+f: Use sets and dicts for lookups || Finding a value does not get slower with more items.
+f: Use pandas or NumPy operations and not row loops || The work runs in fast compiled code.
+f: Measure with cProfile or timeit || The slow part is often not where you think.
+f: Use threads or async for waiting, processes for calculation || Waiting for an API is not limited by the GIL. Heavy Python code is.
+# pyspark
+r: AnalysisException: column is ambiguous || Both tables have the same column name || Join on the name as text, or rename before the join.
+r: The driver runs out of memory || collect() or toPandas() brings all rows to one machine || Write to a table, or limit the rows.
+r: A UDF returns only NULL || The return type does not match the Python value || Set the right type, or use a built-in function.
+r: The count changes between runs || Random values or no fixed order in a window || Add a unique tie-breaker to the order.
+f: Use built-in functions || They run inside the engine and need no Python process.
+f: Select and filter early || Fewer rows and columns are shuffled.
+f: Broadcast small tables || The large table does not have to move.
+f: Cache only what you use more than once || Cached data takes memory away from other work.
+# spark
+r: One task runs much longer than the others || One key has most of the rows || Let AQE split it, broadcast the small side, or salt the key.
+r: Executor lost, out of memory || Partitions are too large, or too many tasks share the memory || More partitions, fewer cores per executor, or more memory.
+r: FetchFailedException || An executor with shuffle files died || Find out why it died. Often it is memory or a lost spot machine.
+r: Thousands of tiny output files || Many partitions write a little each || Coalesce before writing, or compact the table.
+f: Keep Adaptive Query Execution on || It joins small partitions and handles skew while the job runs.
+f: Aim for about 100 to 200 MB per partition || Tasks are neither too short nor too large.
+f: Avoid needless shuffles || Moving data over the network is the most expensive step.
+f: Use Parquet or Delta with filters || Spark skips files and columns it does not need.
+# kafka
+r: Consumer lag grows || Processing is slower than the incoming messages || Fix the slow step, then add consumers up to the number of partitions.
+r: Rebalancing all the time || The consumer needs too long between two polls || Process fewer records per poll, or raise max.poll.interval.ms.
+r: Messages are processed twice || A crash happened before the offset was saved || Make the write idempotent by key.
+r: One partition is much larger || The key has a very common value || Choose a key with more different values.
+f: Batch messages with linger.ms and batch.size || Fewer, larger requests move more data.
+f: Use compression such as zstd or lz4 || Less network and disk use.
+f: Plan enough partitions at the start || They limit how many consumers work in parallel.
+f: Keep messages small and store large files elsewhere || Large messages slow down brokers and consumers.
+# snowflake
+r: COPY INTO loads 0 files || The files were loaded before || Check COPY_HISTORY. Use FORCE = TRUE only if you want them again.
+r: Object does not exist or not authorized || Wrong role, database or missing rights || Check the current role and grant USAGE on database and schema.
+r: Numbers look right but the report is old || The stream or task stopped || Read TASK_HISTORY, fix the error and resume the task.
+r: A query was fast and is now slow || The result came from the cache before, or data grew || Look at bytes scanned and spilling in the query profile.
+f: Filter on the clustering column || Snowflake skips micro-partitions.
+f: Use a bigger warehouse only for spilling or heavy joins || Small queries do not get faster.
+f: Set a short auto-suspend || You pay only while queries run.
+f: Separate loading and dashboards || One team does not wait for the other.
+# dbt
+r: Compilation error: model not found || Wrong name in ref() or the model is switched off || Check the spelling and the config.
+r: The incremental model has duplicates || unique_key is missing or not unique || Set the right key and run a full refresh once.
+r: A test fails only in production || Production has data that dev does not have || Save the failing rows with store_failures and look at them.
+r: The database is locked or times out || Too many threads or one heavy model || Lower the threads, or change the materialization of the heavy model.
+f: Build only what changed with state:modified+ || CI runs in minutes.
+f: Use incremental models for large facts || Only new rows are processed.
+f: Avoid long chains of views || Each query must calculate all of them.
+f: Look at the slowest models after each run || A few models usually take most of the time.
+# databricks
+r: PERMISSION_DENIED on a table || Missing USE CATALOG, USE SCHEMA or SELECT || Grant all three to the group.
+r: A job works in the notebook but not as a job || Another user or cluster runs it || Check the rights of the job user and the library versions.
+r: Auto Loader stops with a schema error || New columns arrived || Restart it with schema evolution on, and look at the rescued data column.
+r: Cluster start takes many minutes || New machines are created each time || Use serverless, pools or job clusters where they fit.
+f: Turn on Photon for SQL and DataFrame work || Joins and grouping run faster.
+f: Use liquid clustering for common filters || Fewer files are read.
+f: Let jobs use job clusters || They cost less than all-purpose clusters.
+f: Run OPTIMIZE or predictive optimization || Many small files make each read slow.
+# delta
+r: ConcurrentAppendException || Two writers changed the same files || Add the partition or key to the MERGE condition, or run them one after another.
+r: Time travel fails || VACUUM removed the old files || Set a longer retention before you need it.
+r: MERGE finds multiple source rows || The source has the same key twice || Keep one row per key before the MERGE.
+r: Schema mismatch when writing || A new or changed column || Allow mergeSchema for new columns, and fix changed types on purpose.
+f: Merge with a filter on date or cluster column || Only a few files are checked.
+f: Compact small files || Listing and opening files takes time.
+f: Keep deletion vectors on || Updates do not rewrite whole files at once.
+f: Use the Change Data Feed || Later tables read only changes.
+# aws
+r: AccessDenied on S3 || The role, the bucket policy or the KMS key does not allow it || Check all three. The key is often forgotten.
+r: Lambda times out || Too much work, or no way to the network || Split the work, or check the VPC settings and the timeout.
+r: Glue job runs out of memory || Large files that cannot be split, or skew || Use Parquet, more workers, or a different join.
+r: Athena shows no new data || New partitions are unknown || Use partition projection, or add the partitions.
+f: Store Parquet with date partitions || Athena and Glue read much less.
+f: Avoid many small files || Each file is a separate request.
+f: Give Lambda enough memory || More memory also means more CPU.
+f: Keep data and compute in one region || Faster, and no transfer cost.
+# azure
+r: Copy activity fails at night || The self-hosted runtime was offline || Install two nodes and set an alert.
+r: Login failed with a managed identity || No rights in the target database || Create the user in the database and give the role.
+r: The pipeline is green but tables are empty || Errors were caught in a branch || Log each table and end with a Fail activity.
+r: ForEach is slow || It runs in sequence || Turn off sequential and set a batch count.
+f: Use staging with COPY or PolyBase || Loads run in parallel.
+f: Raise data integration units only after a test || More units cost more and help only large copies.
+f: Load only changes || Less data moves each night.
+f: Keep the runtime near the source || Less delay on the network.
+# etl
+r: The load doubled the rows || It ran twice with a plain INSERT || Replace the period or use MERGE.
+r: Row counts do not match || A filter, a failed file or a late row || Compare per day and per file, then per key.
+r: The job is slower each month || It reads the full history || Load only new rows with a watermark.
+r: Dates shift by one day || Time zones are mixed || Store UTC and convert only for display.
+f: Work in sets, not row by row || Databases are built for it.
+f: Run independent tables in parallel || The total time is the longest chain, not the sum.
+f: Load in larger batches || Fewer transactions and round trips.
+f: Drop data early that nobody needs || All later steps get faster.
+# modeling
+r: Measures double in reports || Two facts are joined directly || Summarize each to the same grain, then join on shared dimensions.
+r: Facts have no dimension || The dimension row arrives later || Use an "unknown" member and correct it later.
+r: Users choose the wrong date || Several dates have unclear names || Use clear names such as order date and ship date.
+r: History looks wrong || A Type 1 column changed old reports || Use Type 2 for this column.
+f: Use small integer keys || Joins are quicker and tables smaller.
+f: Flatten snowflaked dimensions || Fewer joins for each report.
+f: Create summary tables for common questions || Dashboards read thousands of rows and not billions.
+f: Partition or cluster facts by date || Most questions ask for a period.
+# architecture
+r: One failure stops everything || The parts depend directly on each other || Put a queue or files between them.
+r: Costs rise with no new users || Forgotten resources or full reloads || Tag resources, show cost by team, and delete unused ones.
+r: Nobody can say what broke || No lineage and no central logs || Collect logs in one place and record each run.
+r: Test and production behave differently || Settings were changed by hand || Describe the infrastructure as code.
+f: Separate storage and compute || Each can grow alone.
+f: Move code to the data || Large copies cost time and money.
+f: Cache what many people read || Fewer heavy queries.
+f: Measure before you scale || The slow part may be a single query.
+# airflow
+r: A task stays queued || No free slots in the pool or workers || Check pools and parallelism, and look for sensors that block slots.
+r: The DAG does not appear || Import error || Read the import errors in the UI, or run airflow dags list-import-errors.
+r: A past run starts by surprise || Catchup is on || Set catchup=False if you do not need old runs.
+r: Tasks fail when they pass large data || XCom is made for small values || Save the data in storage and pass the path.
+f: No heavy code at the top of a DAG file || The file is read again and again.
+f: Use deferrable operators for waiting || They do not block a worker.
+f: Limit max_active_runs || Old runs do not slow down the current one.
+f: Use dynamic task mapping || Many files are handled in parallel.
+# analyst
+r: The numbers of two reports differ || Another definition, filter or time zone || Compare the definitions first, then the data.
+r: The average looks strange || A few extreme values || Show the median and look at the rows.
+r: A percentage is above 100 || The numerator is not part of the denominator || Check which rows each part counts.
+r: A trend breaks in one month || Missing data or a changed rule || Check the load and ask what changed.
+f: Summarize in the database || Moving millions of rows to Excel is slow.
+f: Save your cleaning steps as code || The next analysis takes minutes.
+f: Start with a small sample || Mistakes show up earlier.
+f: Build one clean base table || All questions use the same truth.
+# powerbi
+r: A measure ignores the slicer || No relationship, or the wrong direction || Check the model view.
+r: Time functions return blank || The date table has gaps or is not marked || Use a complete date table and mark it.
+r: Refresh fails in the service || Gateway or stored password || Check the gateway and the data source settings.
+r: A visual shows the same number in each row || The field comes from a table with no relationship || Create the relationship or use the right field.
+f: Build a star schema || Filters are simple and quick.
+f: Remove columns you do not use || The model gets smaller.
+f: Avoid many visuals on one page || Each one sends its own query.
+f: Use Performance Analyzer || It shows which visual or measure is slow.
+# fabric
+r: Requests are rejected || The capacity is overloaded || Find the item in the Capacity Metrics app, move it or scale up.
+r: Direct Lake falls back to DirectQuery || Limits are passed, or a SQL view is used || Reduce files and size, and use tables.
+r: A shortcut shows no data || No rights at the source || Check the access of the user or connection.
+r: A notebook starts slowly || A custom environment must load first || Use the standard pool where possible.
+f: Run OPTIMIZE with V-Order || Reports read fewer, better files.
+f: Schedule heavy jobs outside office hours || Reports keep enough capacity.
+f: Use shortcuts and not copies || Less storage and no old copies.
+f: Choose the right tool || A small copy does not need Spark.
+# healthcare
+r: One patient appears twice || Different spelling or a new record number || Use a master patient index and review unsure matches.
+r: The claim count is too high || Corrected claims are counted again || Keep the last version of each claim.
+r: Lab values cannot be compared || Different units || Convert to one unit with LOINC and UCUM.
+r: A denial reason is missing || It is in another file (835) || Join the payment file by claim number.
+f: Filter by service date first || Claims tables are very large.
+f: Store code lists as tables || No long lists in the SQL.
+f: Prepare one row per patient and month || Many measures use it.
+f: Mask data at the source of the report || No need for several copies.
+# clinicalr
+r: Results differ between computers || Other package versions || Use renv and record the versions.
+r: A join creates more rows || The key is not unique || Use relationship = "many-to-one", so R stops with an error.
+r: Percentages do not match the plan || Wrong denominator || Take N from ADSL and not from the event data.
+r: Dates are NA || Partial dates such as 2025-03 || Follow the rule in the analysis plan and set a flag.
+f: Work with vectors and not loops || R is made for it.
+f: Read only the columns you need || SAS files can be large.
+f: Write functions for repeated tables || One fix changes all tables.
+f: Use data.table or arrow for very large files || Less memory.
+# sdtm
+r: Validation shows missing required variables || The mapping forgot them || Compare with the implementation guide for the version in use.
+r: --SEQ is not unique || Rows were added after numbering || Number the rows as the last step.
+r: Dates are not accepted || Not in ISO 8601 || Use YYYY-MM-DD, and leave out unknown parts.
+r: Values are not in the codelist || Free text in the raw data || Map them or send a query.
+f: Keep the mapping in one specification file || Programs read it, and people can check it.
+f: Reuse standard mappings from earlier studies || Less work and fewer mistakes.
+f: Run validation early and often || Problems are cheaper before database lock.
+f: Automate the comparison with QC || Differences are visible at once.
+# ai
+r: The right document is not found || Chunks are too large, or the words are different || Try smaller chunks, hybrid search and a reranker.
+r: The answer mixes two policies || Old and new versions are in the index || Store version and date, and remove old ones.
+r: Answers are correct in the test but poor for users || Test questions are too clean || Use real questions with typing mistakes and short forms.
+r: Private text appears in answers || Rights are not checked in the search || Filter by user before the search.
+f: Send fewer, better chunks || Lower cost and faster answers.
+f: Use an approximate index such as HNSW || Search stays quick with millions of vectors.
+f: Store embeddings and update only changed files || No need to calculate all again.
+f: Cache common questions || No model call is needed.
+# genai
+r: The model returns broken JSON || Only the prompt asks for it || Use structured output with a schema, and check it.
+r: The agent chooses the wrong tool || Tools have similar descriptions || Write clear names and say when not to use a tool. Remove some tools.
+r: Answers change each time || High temperature or an unclear task || Lower it, and add rules and examples.
+r: Rate limit errors || Too many requests at once || Use a queue, wait and retry with growing pauses.
+f: Put fixed instructions first || Prompt caching works on the start of the prompt.
+f: Use a small model for simple steps || Cheaper and faster.
+f: Run independent calls in parallel || The user waits for the longest, not for the sum.
+f: Limit the output length || Output tokens take the most time.
+# ml
+r: The score is nearly perfect || Leakage || Remove features that are known only after the event.
+r: The model predicts only one class || Rare class || Use class weights and another threshold.
+r: Cross-validation is good, the test is poor || Groups or time were mixed || Split by person or by date.
+r: A new category breaks the model || It was not in the training data || Encode unknown values, for example handle_unknown="ignore".
+f: Start with fewer, better features || Training is faster and easier to explain.
+f: Use early stopping for boosting || No useless trees.
+f: Tune on a sample first || You find good ranges quickly.
+f: Save the prepared features || Each experiment starts faster.
+# dl
+r: The loss does not fall || Wrong learning rate or a bug || Test with ten examples, then try other rates.
+r: CUDA out of memory || Batch or model is too large || Smaller batch, mixed precision, gradient accumulation.
+r: Validation gets worse after some epochs || Overfitting || Early stopping, dropout, more data.
+r: The result is random between runs || No fixed seed || Set seeds and report the average of several runs.
+f: Use mixed precision || Faster and needs less memory.
+f: Load data with several workers || The GPU does not wait.
+f: Start from a trained model || Much less data and time.
+f: Quantize for use || Smaller and faster answers.
+# mlops
+r: The container works locally but not in the cloud || Missing settings or rights || Read the first log lines, and check variables, port and role.
+r: The API returns 502 || The app crashed or starts too slowly || Check memory, the health check and the start time.
+r: Live predictions differ from the notebook || Other preprocessing || Save one pipeline for both.
+r: A model cannot be loaded || Another library version || Fix the versions together with the model.
+f: Load the model once at the start || Each request is quick.
+f: Batch requests on a GPU || More answers per second.
+f: Use smaller images || Faster starts and updates.
+f: Scale by queue length or requests || You add copies before users wait.
+# stats
+r: The test is significant, but nobody cares || The effect is tiny || Report the size and what it is worth.
+r: Results change when one row is removed || An extreme value || Show both results and use a robust method.
+r: The A/B groups have different sizes || A technical error in the split || Stop and fix it before you read the result.
+r: Coefficients have a strange sign || Inputs are strongly related || Check the correlation and remove one.
+f: Plan the sample size first || No time is lost on a test that cannot find the effect.
+f: Use pre-period data to reduce noise (CUPED) || The same test needs fewer people.
+f: Summarize to one row per person || The rows are then independent.
+f: Use bootstrap when there is no formula || Simple and honest intervals.
+# quality
+r: Checks pass, but users find errors || Only technical rules exist || Add business rules together with the users.
+r: The same error returns each week || Only the result was fixed || Fix the source, or agree on a contract.
+r: Too many alerts || Limits are too narrow || Use limits from history and three levels.
+r: Two systems show different customers || No shared key || Create a matching rule and a master record.
+f: Check only new data || Full checks of old data cost time each day.
+f: Combine many rules in one query || The table is read only once.
+f: Use samples for expensive checks || You still see most problems.
+f: Run critical checks first || A bad load stops early.
+# cdc
+r: Changes are missing || The log was cut before it was read || Load again in full and raise the retention.
+r: An old value came back || An older event was applied later || Compare the sequence in the MERGE.
+r: The snapshot has a new version each day || A column such as last_login changes each time || Track only columns that matter.
+r: The initial load blocks the source || A long read on production || Read from a replica or in ranges.
+f: Merge only the newest event per key || Fewer updates.
+f: Limit the MERGE to recent partitions || Less data is compared.
+f: Compare with a hash || One comparison and not thirty.
+f: Keep current rows in their own table or view || Daily queries stay quick.
+# streaming
+r: No output in append mode || The watermark has not passed yet || Wait, or use update mode.
+r: The query does not restart || The code change does not fit the checkpoint || Start a new checkpoint from a known offset.
+r: State grows without end || No watermark || Add one to groups, joins and dropDuplicates.
+r: Batches get longer and longer || Input is higher than the processing speed || Limit the batch size and tune the slow step.
+f: Fewer shuffle partitions for small batches || The default of 200 creates many tiny tasks.
+f: Use RocksDB for large state || Less memory pressure.
+f: Choose the longest trigger the business accepts || Fewer files and lower cost.
+f: Keep slow external calls out of the stream || Each call delays the whole batch.
+# cloudwh
+r: The disk is full on one node || Skew || Choose another distribution key.
+r: Queries read old numbers || Statistics or materialized views are old || Update statistics and refresh the views.
+r: COPY fails on one row || Wrong type or separator || Read the load error table and set the format options.
+r: Many small rowgroups in Synapse || Small inserts || Load larger batches and rebuild the index.
+f: Join on the distribution key || No rows move between nodes.
+f: Use result cache and materialized views || Repeated dashboards are nearly free.
+f: Load with many similar files || All slices work.
+f: Separate loading and reporting users || Queues do not block each other.
+# excel
+r: Numbers are not summed || They are stored as text || Convert with Text to Columns or VALUE.
+r: The PivotTable shows old data || It was not refreshed || Refresh, or set refresh on opening.
+r: #REF! errors || A column was deleted || Use Tables and named columns.
+r: The query cannot find the file || The path changed || Use a folder parameter.
+f: Avoid whole-column references in many formulas || Excel calculates much less.
+f: Load large data to the data model || The file is smaller and quicker.
+f: Filter early in Power Query || Fewer rows go through each step.
+f: Replace volatile functions such as OFFSET and INDIRECT || They recalculate each time.
+# viz
+r: People misread the chart || Too many series or no clear title || One message per chart, and write it in the title.
+r: The dashboard is slow || Too many visuals and detail rows || Fewer visuals, summary tables, details on a second page.
+r: Users export everything to Excel || The dashboard does not answer their question || Ask what they do in Excel, and add that view.
+r: Two pages show different totals || Hidden filters || Show active filters on the page.
+f: Prepare summary tables || The page reads fewer rows.
+f: Use the same layout on each page || People find things faster.
+f: Limit the number of categories || Show the top 10 and "other".
+f: Check it on a small screen || Many managers open it on a phone.
+# finance
+r: The balance does not match || Late or double postings || Compare by account and day, then by document.
+r: The score gets worse || New kind of customers || Compare the distribution of inputs and scores with the start.
+r: Ratios are extreme || Income is zero or very low || Set limits and a separate group.
+r: The forecast is always too high || Only optimistic inputs || Compare old forecasts with results and correct the bias.
+f: Build monthly snapshots per account || Vintage and roll rate become simple.
+f: Summarize payments before joining || Fewer rows, and no double counting.
+f: Keep one calendar with closing dates || All reports use the same period.
+f: Calculate ratios in one place || No different versions.
+# sas
+r: ERROR: BY variables are not properly sorted || The dataset was not sorted || Run PROC SORT first.
+r: Text is cut || The length was set by the first dataset || Use LENGTH before SET or MERGE.
+r: NOTE: variable is uninitialized || A name is spelled wrong || Fix the name. The value is missing until then.
+r: Too many rows after SQL || Many-to-many join || Check the keys with NODUPKEY or counts.
+f: Use WHERE on SET || Rows are filtered before reading.
+f: Keep only needed variables || Less reading and writing.
+f: Use a hash object for lookups || No sorting is needed.
+f: Use PROC steps for sums || They are faster than your own loops.
+# research
+r: Subjects are missing in a table || They have no record in that domain || Start from ADSL and join the events.
+r: Queries stay open for weeks || The clinic does not see them || Send a weekly list and agree on a time limit.
+r: Two versions of a dictionary || Coding was done at different times || Fix the version in the data management plan.
+r: Dates before consent || Typing mistakes || Add an edit check and send a query.
+f: Start programs with test data || Tables are ready soon after lock.
+f: Use one shared specification || SDTM, ADaM and tables fit together.
+f: Reuse checked macros and functions || Less checking.
+f: Transfer lab data early || Problems are found before lock.
+# rwe
+r: Very few patients remain || Rules are too strict || Show the loss at each step and discuss which rule matters.
+r: Groups differ after matching || The score model misses something || Add variables or interactions and check the balance again.
+r: Costs are extreme || A few very expensive patients || Show the median, and use a model for skewed costs.
+r: The effect is there before treatment || The start date is wrong or groups differ || Check the index date and the washout.
+f: Create one enrollment table per person || Follow-up checks are quick.
+f: Store code lists with version and source || Studies can be repeated.
+f: Filter claims by code and date first || The tables are huge.
+f: Build the cohort step by step with counts || Mistakes are visible early.
+# lc
+r: The model invents a column || The schema is missing or unclear || Send exact columns, and return the database error to the model once.
+r: The answer is doubled || A join multiplies rows || Offer views that are already joined.
+r: The chain fails after an update || Versions changed || Fix versions and test upgrades.
+r: It answers questions it should refuse || No rule for missing data || Add examples of refusals to the prompt and the test set.
+f: Send only relevant tables || Shorter prompts and better SQL.
+f: Cache schema descriptions || They change rarely.
+f: Store answers to common questions || No model call.
+f: Run the query on summary tables || Users wait less.

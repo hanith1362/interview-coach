@@ -1,0 +1,362 @@
+# airflow | Airflow and how pipelines run by themselves
+## Why cron is not enough
+With cron you say: start the load at 1:00 and the report at 2:00. One night the load needs 70 minutes. The report starts anyway and shows old numbers. Nobody gets a message. An orchestrator knows that the report needs the load. It waits, tries again and tells you when something is wrong.
+## The parts and what they do
+- **DAG:** the plan. A list of tasks with arrows, and no circles.
+- **Task:** one step, for example "load orders".
+- **Operator:** a ready form of a task, for example "run this SQL" or "start this Databricks job".
+- **Scheduler:** looks at the clock and at finished tasks, and decides what can start.
+- **Executor and workers:** do the tasks.
+- **Metadata database:** remembers every run and its state.
+> Schedule: a new data period is over > Scheduler: creates a run > Tasks: start when the ones before are green > Workers: do the work > Database: saves the state > You: see it on the page or get an alert
+## The date that confuses everyone
+A daily run with the date January 5 starts after January 5 is over, so shortly after midnight on January 6. This makes sense: the data of the day must be complete. Use the date that Airflow gives you. Never use "today" in the code. If you repeat an old run, "today" would load the wrong day.
+## A small DAG with everything that matters
+```python
+from airflow.sdk import dag, task      # Airflow 3. In Airflow 2: from airflow.decorators import dag, task
+import pendulum
+from datetime import timedelta
+
+@dag(
+    schedule="0 1 * * *",                                     # every day at 01:00
+    start_date=pendulum.datetime(2026, 1, 1, tz="UTC"),       # a fixed date
+    catchup=False,                                            # do not run all old days at the start
+    max_active_runs=1,
+    default_args={"retries": 3, "retry_delay": timedelta(minutes=5), "retry_exponential_backoff": True},
+)
+def daily_orders():
+    @task
+    def load(ds=None):                 # ds is the date of the run, as text
+        # DELETE for this day and INSERT again, in one transaction
+        return f"staging.orders_{ds}"
+
+    @task
+    def check(table, ds=None):
+        rows = 1250                    # in real work: SELECT COUNT(*) FROM table
+        if rows == 0:
+            raise ValueError(f"No rows for {ds}")    # a green run must mean real data
+        return table
+
+    @task
+    def publish(table):
+        ...                            # MERGE into the final table
+
+    publish(check(load()))
+
+daily_orders()
+```
+1. If load fails because of the network, Airflow tries again after 5, 10 and 20 minutes.
+2. If check finds no rows, the run becomes red and publish does not start.
+3. If you repeat January 5, the same day is replaced. No duplicates.
+## Airflow is the conductor
+Do not load a million rows into an Airflow worker. Start the work in Snowflake, Spark or dbt, and wait for the end. Small values can go from task to task with XCom. For large data, pass only the name of the table or file.
+## Waiting for something
+A sensor waits, for example for a file. An old sensor blocks a worker the whole time. A deferrable operator gives the worker back and is woken up later. Even better, start the DAG when the data is ready, with an asset.
+## Compare the tools
+| Tool | Strong at | Think about |
+| Airflow | Many systems, large community, most job postings | You must run it or pay for a managed service |
+| Dagster | Thinks in tables and not in tasks, good for testing | Smaller community |
+| Prefect | Simple Python, dynamic flows | Fewer job postings |
+| Databricks Jobs, ADF | No extra tool if everything is there | Weak outside their own platform |
+## When a DAG does not start
+1. Is it switched on, and is the start date in the past?
+2. Is there an import error? One missing package hides the whole DAG.
+3. Are all slots used, or does max_active_runs stop it?
+4. Does a task wait for a run before it that failed?
+5. Is the scheduler alive?
+## Common mistakes
+- `start_date=datetime.now()`. The start moves all the time.
+- Database calls at the top of the file. Airflow reads this file again and again.
+- One huge task. If the last step fails, everything runs again.
+- Alerts for each small problem. After a week nobody reads them.
+= The orchestrator does not make your pipeline correct. It makes it visible, repeatable and patient. The rest is in your tasks.
+
+# etl | Building a pipeline you can trust
+## Three words that every pipeline has
+Extract means read from the source without hurting it. Transform means clean, connect and calculate. Load means write so that users see a complete result. In ETL you transform before the warehouse. In ELT you load first and transform inside. Most cloud teams use ELT, because the raw data stays and the logic can change later.
+## The four areas
+| Area | What is inside | Rule |
+| Landing | The files as they came | Never change them. This is your insurance |
+| Staging | Right types, no duplicates | One table for each source table |
+| Core | Business rules, history, joins | One truth for the whole company |
+| Marts | Ready numbers for one team | Easy names, fast to read |
+When a number is wrong, you compare area by area. The first one with a wrong value shows you the error.
+## Full or incremental
+A full load copies everything each time. It is simple and always correct, but slow for large tables. An incremental load takes only what is new. It needs a watermark, which is a saved point such as "everything up to 10:00".
+```sql!
+CREATE TABLE src (id INT, amount INT, updated TIMESTAMP);
+INSERT INTO src VALUES (1,50,'2026-01-05 09:00'),(2,20,'2026-01-05 09:30');
+CREATE TABLE tgt AS SELECT * FROM src;
+CREATE TABLE wm (tbl TEXT, last_ts TIMESTAMP);
+INSERT INTO wm VALUES ('src','2026-01-05 09:30');
+-- later: order 2 changes and order 3 is new
+UPDATE src SET amount = 25, updated = '2026-01-05 11:00' WHERE id = 2;
+INSERT INTO src VALUES (3,70,'2026-01-05 11:10');
+-- take only the changes and write them by key
+MERGE INTO tgt t
+USING (SELECT * FROM src WHERE updated > (SELECT last_ts FROM wm WHERE tbl = 'src')) s
+ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET amount = s.amount, updated = s.updated
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.amount, s.updated);
+UPDATE wm SET last_ts = (SELECT MAX(updated) FROM tgt) WHERE tbl = 'src';
+SELECT id, amount FROM tgt ORDER BY id;
+```
+This has two holes. A row that is deleted in the source stays in the target. And a row that is saved late with an older time is missed. For the first you need change data capture or a comparison of all keys. For the second you read some hours or days again. The MERGE makes this safe.
+## Check, then publish
+Never write directly into the table that users read. Write to staging, check it, and publish in one step.
+> Load: into staging > Check: rows, keys, amounts > Decide: stop or continue > Publish: one transaction > Record: write the audit row
+```py!
+rows = [{"id": 1, "amount": 50}, {"id": 1, "amount": 50}, {"id": None, "amount": 10}, {"id": 3, "amount": -5}]
+checks = {
+    "id is filled":        lambda r: all(x["id"] is not None for x in r),
+    "id is unique":        lambda r: len({x["id"] for x in r}) == len(r),
+    "amount is not minus": lambda r: all(x["amount"] >= 0 for x in r),
+    "there are rows":      lambda r: len(r) > 0,
+}
+failed = [name for name, ok in checks.items() if not ok(rows)]
+print("publish" if not failed else "stop: " + ", ".join(failed))
+```
+## The audit table
+Write one row for each run: which table, which date, start, end, rows read, rows written, rows refused, status. It costs little, and it answers the first questions in every incident.
+## Backfill: load the past again
+1. Fix the code and test it with one day.
+2. Build the new result next to the old one, not over it.
+3. Run day by day, with a limit on how many run together.
+4. Compare totals for each day with the source.
+5. Swap the tables and tell the users what changed.
+## When a pipeline is ten times slower than yesterday
+1. Did the source send much more data?
+2. Did someone change the SQL? A lost filter reads everything.
+3. Does one key have most of the rows?
+4. Is another job using the same machine?
+5. Are there thousands of new small files?
+## Common mistakes
+- Passwords in the code.
+- Transforming the only copy of the raw data.
+- Error handling that writes "failed" into a log that nobody reads.
+- Time zones: the source uses local time, the warehouse uses UTC.
+= A good pipeline is not the one that never fails. It is the one that fails loudly, breaks nothing, and can start again.
+
+# modeling | Data modeling, from a question to tables
+## Why the shape of tables matters
+You can put all data into the warehouse and still have no answers. A model decides what one row means and how tables connect. With a good model, a user drags two fields into a report and gets the right number. With a bad one, the number depends on who writes the query.
+## Four questions, always in this order
+1. **Which process?** For example, ambulance trips.
+2. **What is one row?** One trip. This is the grain, and it is the most important sentence of the model.
+3. **Who, what, where, when?** Patient group, station, payer, date. These become dimensions.
+4. **Which numbers?** Miles, minutes, price. These become measures in the fact table.
+> dim_date: year, month, weekday > fact_trip: one row per trip, keys and numbers > dim_station: name, region > dim_payer: name, type, valid from, valid to
+## Build a small star and use it
+```sql!
+CREATE TABLE dim_station (station_key INT, name TEXT, region TEXT);
+INSERT INTO dim_station VALUES (1,'North','Denver'),(2,'Lake','Chicago');
+CREATE TABLE fact_trip (trip_id INT, station_key INT, day DATE, miles INT, minutes INT);
+INSERT INTO fact_trip VALUES (1,1,'2026-01-05',12,30),(2,1,'2026-01-05',8,20),(3,2,'2026-01-06',5,25);
+SELECT s.region, COUNT(*) AS trips, SUM(f.miles) AS miles,
+       ROUND(SUM(f.minutes) * 1.0 / COUNT(*), 1) AS avg_minutes
+FROM fact_trip f JOIN dim_station s USING (station_key)
+GROUP BY s.region ORDER BY trips DESC;
+```
+Every question has the same form: filter and group by the dimensions, add up the fact. This is why BI tools like stars.
+## Three kinds of fact tables
+| Kind | One row is | Example |
+| Transaction | One event | One payment |
+| Periodic snapshot | One state at a fixed time | Account balance at the end of each day |
+| Accumulating snapshot | One process with several dates | A claim: sent, answered, paid |
+A balance cannot be added over days. Monday 100 and Tuesday 100 is not 200. Such numbers are called semi-additive. You add them over accounts but not over time.
+## Why we make our own keys
+The source key can change, can be used again, or can exist in two systems. A surrogate key is a simple number from the warehouse. It also makes history possible: the same customer can have two rows with two keys.
+## History with Type 2
+A payer changes from "private" to "public" on March 1. Old trips must still show "private". So the old row ends on March 1, and a new row starts. The fact row takes the key that was valid on the day of the trip.
+| payer_key | payer_id | type | valid_from | valid_to | is_current |
+| 11 | P7 | private | 2024-01-01 | 2026-03-01 | no |
+| 25 | P7 | public | 2026-03-01 | 9999-12-31 | yes |
+## Special cases that interviewers like
+- **Unknown member:** a fact without a customer gets the key 0 with the name "unknown". So the row does not disappear in a join.
+- **Role playing:** one date table is used for order date and for delivery date.
+- **Junk dimension:** several small yes or no fields are put into one small table.
+- **Bridge table:** a patient has several diagnoses. The bridge connects them, and you must be careful with sums.
+- **Conformed dimension:** the same customer table is used by sales and by support, so both can be compared.
+## Other styles
+| Style | Idea | When |
+| 3NF | Each fact is stored once | Operational systems |
+| Star | Events and descriptions | Reports and BI |
+| Snowflake schema | Dimensions split into more tables | Very large dimensions, rarely needed |
+| Data Vault | Keys, relations and history separate | Many sources, strong audit rules |
+| One big table | Everything in one wide table | One fast dashboard, machine learning |
+## Common mistakes
+- Two grains in one fact table, for example order and order line. Each total is then wrong for one of them.
+- Measures in dimensions, or long texts in facts.
+- A star that copies the source tables one to one. Then you only moved the problem.
+- No owner for a definition. Two reports then show two numbers for "active customer".
+= Say the grain in one sentence before you draw anything. If you cannot say it, the table is not ready.
+
+# cdc | Finding and applying changes
+## The problem
+Your warehouse has a copy of the customer table. In the source, people add, change and delete rows all day. How does your copy know? Copying everything each night works for a small table. For 500 million rows it does not.
+## Three ways to find changes
+| Way | How it works | What it misses |
+| Compare a date column | Read rows with updated_at after the last load | Deletes, and rows where the date was not set |
+| Compare snapshots | Compare today's copy with yesterday's | Changes between the two, and it is expensive |
+| Read the log (CDC) | The database writes each change to a log, and a tool reads it | Almost nothing, but it needs rights and care |
+Log-based CDC also puts little load on the source, because the database writes this log anyway. Debezium is a common open tool. Fivetran, Openflow and Lakeflow Connect are ready services.
+## What a change event looks like
+```json
+{"op": "u", "before": {"id": 7, "city": "Denver"}, "after": {"id": 7, "city": "Chicago"}, "lsn": 9041, "ts": "2026-01-05T10:02:11Z"}
+```
+The field op says what happened: c for create, u for update, d for delete, r for the first copy. The number lsn gives the true order in the source.
+## Start: snapshot and then changes
+1. Remember the current position of the log.
+2. Copy the full table once.
+3. Apply all changes from the remembered position.
+4. Some changes are now applied twice, because they were already in the copy. A write by key makes this harmless.
+## Apply events in the right order
+```py!
+events = [  # they arrived in this order, but seq shows the real order
+    {"id": 7, "op": "u", "city": "Chicago", "seq": 3},
+    {"id": 7, "op": "c", "city": "Denver",  "seq": 1},
+    {"id": 8, "op": "c", "city": "Rome",    "seq": 2},
+    {"id": 8, "op": "d", "city": None,      "seq": 4},
+]
+table = {}
+for e in events:
+    old = table.get(e["id"])
+    if old and old["seq"] >= e["seq"]:
+        continue                                   # an older event must not win
+    table[e["id"]] = {"city": e["city"], "seq": e["seq"], "deleted": e["op"] == "d"}
+for k, v in table.items(): print(k, v)
+```
+Customer 7 stays in Chicago, although the older event arrived later. Customer 8 is marked as deleted and not removed. If you remove the row, a late old event could bring it back.
+## Types of history
+| Type | What it does | Use it for |
+| 0 | Never changes | Date of birth |
+| 1 | Overwrites | Corrections of typing errors |
+| 2 | New row with valid dates | Address, price group, anything for old reports |
+| 3 | Extra column "previous value" | Only the last value matters |
+## Load a Type 2 table
+```sql!
+CREATE TABLE dim (id INT, city TEXT, valid_from DATE, valid_to DATE, is_current BOOLEAN);
+INSERT INTO dim VALUES (7,'Denver','2025-01-01','9999-12-31',true),(9,'Oslo','2025-01-01','9999-12-31',true);
+CREATE TABLE chg (id INT, city TEXT, day DATE);
+INSERT INTO chg VALUES (7,'Chicago','2026-01-05'),(9,'Oslo','2026-01-05'),(10,'Lima','2026-01-05');
+-- step 1: close rows that really changed
+UPDATE dim SET valid_to = c.day, is_current = false
+FROM chg c WHERE dim.id = c.id AND dim.is_current AND dim.city IS DISTINCT FROM c.city;
+-- step 2: add a new row where no current row exists
+INSERT INTO dim SELECT c.id, c.city, c.day, '9999-12-31', true
+FROM chg c WHERE NOT EXISTS (SELECT 1 FROM dim d WHERE d.id = c.id AND d.is_current);
+SELECT * FROM dim ORDER BY id, valid_from;
+```
+Oslo did not change, so nothing happened. Without the comparison you would make a new version every day.
+## Check the result
+- Each id has exactly one current row.
+- The ranges of one id do not overlap and have no gap.
+- valid_from is before valid_to.
+- The number of current rows is the same as in the source.
+## When the copy does not match the source
+1. Compare the counts and find some missing ids.
+2. Look for these ids in the raw events. Are they there?
+3. If not, the reader lost its position. Make a new snapshot of the table.
+4. If yes, the apply step is wrong. Check the order and the deletes.
+= CDC gives you every change. Your job is to apply them by key, in the source order, and to treat a delete as an event and not as nothing.
+
+# quality | Data quality that people notice
+## Why good pipelines still give bad data
+A pipeline moves what it gets. If a nurse types 700 instead of 70, the load is still green. If a partner sends the same file twice, all steps work. So "the job finished" and "the data is right" are two different statements. You must check the second one yourself.
+## Six questions to ask any table
+| Question | Name | Example of a check |
+| Is anything missing? | Completeness | claim_id is never empty |
+| Is anything there twice? | Uniqueness | one row for each claim |
+| Is the value allowed? | Validity | state is one of 50 codes |
+| Is it true? | Accuracy | total equals the bank statement |
+| Do systems agree? | Consistency | billing and warehouse show the same count |
+| Is it new enough? | Timeliness | the last load is less than 24 hours old |
+## Where to put the checks
+> On arrival: columns, types, file not empty > After cleaning: unique, filled, allowed > After joins: row count did not grow > Before publishing: totals against the source > After publishing: freshness and unusual values
+Early checks are cheap. An error found at arrival costs minutes. The same error in a report for the board costs trust.
+## One query for many checks
+```sql!
+CREATE TABLE claims (claim_id INT, state TEXT, billed INT, paid INT, day DATE);
+INSERT INTO claims VALUES (1,'IL',100,80,'2026-01-05'),(2,'IL',50,60,'2026-01-05'),
+ (2,'IL',50,60,'2026-01-05'),(NULL,'XX',30,10,'2026-01-04');
+SELECT 'empty id' AS check_name, COUNT(*) FILTER (WHERE claim_id IS NULL) AS bad FROM claims
+UNION ALL SELECT 'double id', COUNT(claim_id) - COUNT(DISTINCT claim_id) FROM claims
+UNION ALL SELECT 'unknown state', COUNT(*) FILTER (WHERE state NOT IN ('IL','IN','WI')) FROM claims
+UNION ALL SELECT 'paid more than billed', COUNT(*) FILTER (WHERE paid > billed) FROM claims;
+```
+## Rules cannot find everything
+Yesterday 100,000 rows, today 12,000. No rule is broken, but something is wrong. For this you compare with the past. A simple way: take the last ten Mondays, calculate the average and the usual variation, and warn if today is far outside.
+```py!
+from statistics import mean, stdev
+last_mondays = [101_000, 98_500, 103_200, 99_800, 100_900, 97_600]
+today = 12_000
+low, high = mean(last_mondays) - 3 * stdev(last_mondays), mean(last_mondays) + 3 * stdev(last_mondays)
+print(f"normal: {low:,.0f} to {high:,.0f}. today: {today:,}. alert: {not low <= today <= high}")
+```
+## Stop, warn or put aside
+- **Stop** when the result would be wrong for users, for example double payments.
+- **Warn** when it is strange but usable, for example 5% more empty phone numbers.
+- **Put aside** single bad rows with the reason, and load the rest. Somebody must look at them.
+Each check needs an owner. A check without an owner is only noise.
+## Governance in daily life
+- **Owner:** decides what the data means and who may use it.
+- **Catalog:** a place where you find tables, descriptions and owners.
+- **Lineage:** the path from source to report. Before you change a column, it shows who will be hurt.
+- **Access:** people get only what their work needs, through groups.
+- **Retention:** data is deleted when the law or the contract says so.
+## A user says: this number is wrong
+1. Thank them and ask for one example: which number, which filter, which day.
+2. Reproduce it. If you see the same, go back step by step.
+3. Compare the definition. Often both numbers are right and mean different things.
+4. Fix the cause, load the days again, and tell everyone who saw the wrong number.
+5. Add a check, so that this error is found by you next time and not by a user.
+= Trust is slow to build and quick to lose. Find the error before your users do, and be open when you did not.
+
+# architecture | Choosing and drawing an architecture
+## An architecture is a list of decisions
+A picture with many logos is not an architecture. An architecture says what each part does, why it is there, and what happens when it fails. A good one is as small as possible.
+## Three homes for data
+| | Data lake | Data warehouse | Lakehouse |
+| What is inside | Files of any kind | Clean tables | Files that behave like tables |
+| Structure is checked | When reading | When writing | When writing, but flexible |
+| Price of storage | Low | Higher | Low |
+| Strong at | Raw data, machine learning | Reports, SQL | Both |
+| Danger | Nobody knows what is inside | Copies and lock-in | More parts to care for |
+Many companies use a lake for raw data and a warehouse or lakehouse on top.
+## Batch, stream or both
+- **Batch:** simple, cheap, easy to repeat. The first choice.
+- **Lambda:** a fast path for now and a slow path for the exact result. Two code bases must give the same answer, and this is hard.
+- **Kappa:** one stream for everything. To repeat, you read the log again.
+- **Micro-batch every few minutes:** often the best compromise.
+## Table formats, in short
+Delta Lake, Apache Iceberg and Hudi put a log on top of Parquet files. With this log you get transactions, updates and time travel. Delta is at home in Databricks and Fabric. Iceberg is supported by many engines, such as Snowflake, Spark, Trino and Athena. If several engines must write the same tables, ask about Iceberg.
+## How to design in an interview
+1. **Ask, 5 minutes.** Who uses it? How fresh? How much data? What is the budget? Which rules for private data?
+2. **Calculate.** 10 million events a day of 1 KB are 10 GB a day. This is small. You do not need a large cluster.
+3. **Draw the simple path, 5 minutes.** Source, load, store, transform, serve.
+4. **Go deep in two places.** For example: how do we avoid duplicates, and how do we handle a new column?
+5. **Say what can fail.** For each part: how do we notice it, and what do we do?
+6. **Say what you did not choose, and why.**
+```py!
+events_per_day, kb = 10_000_000, 1
+gb_day = events_per_day * kb / 1_000_000
+per_second = events_per_day / 86_400
+print(f"{gb_day:.0f} GB a day, {gb_day * 365 / 1000:.1f} TB a year, {per_second:.0f} events per second on average")
+print(f"plan for a peak of about {per_second * 10:,.0f} per second")
+```
+Interviewers like this calculation. It shows that you choose tools by size and not by fashion.
+## Plan for failure
+| What fails | How you notice | What helps |
+| Source is down | No new files at 6:00 | Retry, alert, show the age of the data |
+| Load stops in the middle | Status in the audit table | Staging and one final step |
+| Bad data arrives | Checks fail | Quarantine, stop publishing |
+| Wrong code goes live | Totals change | Git, tests, go back to the last version |
+| A region is lost | Everything is red | Copies in another region, and a plan that was tested |
+## Code, tests and infrastructure
+All SQL, Python and settings are in Git. A change goes through a pull request, automatic tests and a test environment. Terraform describes buckets, roles and warehouses as code. So you can build a second environment that is the same, and you can see who changed what.
+## Common mistakes
+- Real time because it sounds modern.
+- A tool for each problem. Five tools have twenty connections.
+- No owner after the project is finished.
+- Security at the end. Roles and private columns must be in the first version.
+= Start with the users and the numbers. Choose the simplest design that works, say what can break, and explain what you left out.

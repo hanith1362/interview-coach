@@ -1,0 +1,446 @@
+# clinicalr | R for clinical data
+## Why R came into clinical work
+For decades, SAS was the standard. R is free, has modern graphics, and universities teach it. Agencies such as the FDA do not demand one language. They demand results that can be proved and repeated. Many companies now use both.
+## The way of thinking
+In R you work with whole columns and connect steps with a pipe. Read `|>` as "then".
+```r
+library(dplyr)
+adsl |>
+  filter(SAFFL == "Y") |>                       # only patients who got the drug
+  group_by(TRT01A) |>                           # for each treatment
+  summarise(n = n(), mean_age = mean(AGE, na.rm = TRUE))
+```
+"Take the patients, then keep the safety group, then group by treatment, then count and average." na.rm = TRUE means: ignore missing values. Without it, one missing age makes the whole average missing.
+## Missing values are different from SAS
+| | SAS | R |
+| Missing number | . (a dot) | NA |
+| Is missing smaller than 5? | Yes, TRUE | NA, unknown |
+| Empty text | " " | "" is not NA |
+In SAS, `if age < 18` also catches patients without an age. In R, filter(AGE < 18) drops them. This is one of the most common differences when you rebuild a program.
+## Baseline and change, step by step
+1. Sort by patient, test and date.
+2. Find the last value on or before the first dose. This is the baseline.
+3. Write it on every row of this patient and test.
+4. Subtract: change = value minus baseline.
+```r
+advs <- vs |>
+  left_join(select(adsl, USUBJID, TRTSDT), by = "USUBJID") |>
+  group_by(USUBJID, PARAMCD) |>
+  arrange(ADT, .by_group = TRUE) |>
+  mutate(
+    BASE = last(AVAL[ADT <= TRTSDT & !is.na(AVAL)]),    # last value before treatment
+    CHG  = if_else(ADT > TRTSDT, AVAL - BASE, NA_real_)
+  ) |>
+  ungroup()
+```
+Always read the analysis plan. It says if the value on the day of the first dose still counts, and what to do with several values on one day.
+## The packages of the industry
+- **admiral:** builds ADaM datasets with tested functions, such as derive_var_base().
+- **metacore and metatools:** use the specification to check names and types.
+- **xportr:** writes the XPT files that agencies accept.
+- **gtsummary, rtables, tern:** make tables.
+- **ggplot2 and survminer:** make figures.
+- **diffdf:** compares two datasets for quality control.
+## Survival analysis without fear
+The question is not only "did it happen?" but "when?". Some patients leave the study, or it ends before anything happens. You know only that they were fine until that day. This is censoring. You must not throw them away and must not count them as events. The Kaplan-Meier curve handles this. It starts at 100% and falls at each event. The hazard ratio compares two groups. 0.7 means about 30% less risk at any time.
+## Work that can be proved
+1. Fix the versions of R and all packages with renv.
+2. Keep all code in Git.
+3. A second person writes the same dataset again without looking at your code. Both are compared.
+4. Save the log and the session information.
+5. Document each rule with a link to the analysis plan.
+## The second programmer has another result
+1. Compare the number of rows, then the keys, then the values.
+2. Look at one patient in both.
+3. Typical reasons: missing values, dates without a day, rounding, or another choice when two values are on the same day.
+4. Ask what the specification says. If it is not clear, the statistician decides, and you write it down.
+= R makes the steps readable. In clinical work, the proof is as important as the result.
+
+# sdtm | SDTM and ADaM, with one patient
+## Why standards exist
+Every company could name the blood pressure column in its own way. A reviewer would need weeks to understand it. CDISC says how it must look. So reviewers and tools can read every study in the same way.
+> Form in the clinic > Raw data in EDC > SDTM: collected facts, tidy > ADaM: ready for statistics > Tables, listings, figures > Submission
+## One patient in SDTM
+Patient 001 has blood pressure 120/80 and later a headache.
+| Domain | One row is | Content |
+| DM | One patient | Age, sex, treatment, first dose |
+| VS | One measurement | SYSBP 120, DIABP 80, date |
+| AE | One event | Headache, start, end, severity |
+| EX | One dose period | Drug, amount, dates |
+Two numbers became two rows in VS. SDTM is long and not wide. VSTESTCD holds the name of the test, VSORRES the value as written, and VSSTRESN the value in the standard unit.
+Domains have classes: interventions (EX, CM), events (AE, MH, DS), findings (VS, LB, EG), and special ones such as DM. Extra information that has no standard column goes to a supplemental domain, for example SUPPAE.
+## The same patient in ADaM
+- **ADSL:** one row for each patient, with everything that matters for groups: planned and actual treatment (TRT01P, TRT01A), flags such as SAFFL, and dates of the first and last dose.
+- **BDS (for example ADVS, ADLB):** one row for each patient, parameter and visit, with AVAL, BASE and CHG.
+- **OCCDS (for example ADAE):** one row for each event, with flags for the analysis.
+"One procedure away" is the rule: the statistician should make a table with one simple step and without new calculations.
+## An example: treatment-emergent events
+The table should show only events that started after the first dose. The headache started on January 10, and the first dose was January 8. So TRTEMFL = "Y". An event from January 5 gets no flag. What if only "January 2026" is written? The analysis plan has a rule, often: assume that it was after the dose. The column ASTDTF shows that the day was filled in.
+## Traceability
+A reviewer sees "12 patients with headache". They must be able to go back: table, then ADAE, then AE, then the form. For this you keep AESEQ in ADAE, and define.xml describes the source of each column. The reviewer guides explain special cases in words.
+## Check before you send
+- Pinnacle 21 checks the rules of SDTM and ADaM. Fix each message or explain it.
+- Every patient in AE must be in DM.
+- Dates use ISO 8601, for example 2026-01-05.
+- Controlled terms come from the official list. "Male" must be "M".
+- The number of patients in ADSL equals DM.
+## Common mistakes
+- Calculated values in SDTM. SDTM is for collected facts, with a few allowed derived fields such as the study day.
+- Study day 0. There is no day 0. The day before the first dose is -1, and the first dose is day 1.
+```py!
+from datetime import date
+def study_day(day, first_dose):
+    n = (day - first_dose).days
+    return n + 1 if n >= 0 else n
+for d_ in (date(2026, 1, 7), date(2026, 1, 8), date(2026, 1, 10)): print(d_, study_day(d_, date(2026, 1, 8)))
+```
+- Dropping patients without telling anyone. Every excluded record needs a flag and a reason.
+= SDTM tells what was collected. ADaM tells what was analyzed. Traceability connects them.
+
+# sas | SAS, one row at a time
+## How SAS thinks
+SAS reads one row, does all your statements, writes the row, and goes back to the top. This hidden loop is the DATA step. If you imagine a clerk who takes one card after the other, most SAS code becomes clear.
+> Read one row > Program data vector: the desk with all variables > Your statements > Write the row > Clear the desk > Next row
+At the start of each round, new variables are empty again. If you want to keep a value for the next row, you must say so with RETAIN.
+## DATA step and PROC
+```sas
+data work.adults;                       /* DATA step: build a table */
+  set raw.patients;
+  where age >= 18;
+  bmi = weight / (height/100)**2;
+run;
+
+proc means data=work.adults n mean std; /* PROC: a ready tool */
+  class sex;
+  var bmi;
+run;
+```
+## First, last and running totals
+Visits of one patient are under each other. You want the last visit and the total.
+```sas
+proc sort data=visits; by usubjid visitdt; run;
+
+data last_visit;
+  set visits;
+  by usubjid;                           /* creates first.usubjid and last.usubjid */
+  if first.usubjid then total = 0;      /* a new patient begins */
+  total + amount;                       /* adds and remembers */
+  if last.usubjid;                      /* write only the last row */
+run;
+```
+| usubjid | amount | first | last | total |
+| 001 | 10 | 1 | 0 | 10 |
+| 001 | 15 | 0 | 1 | 25 |
+| 002 | 7 | 1 | 1 | 7 |
+The statement `total + amount;` looks strange. It keeps the value for the next row and ignores missing values.
+## Join two tables
+```sas
+data ae_dm;
+  merge ae(in=a) dm(in=d);
+  by usubjid;                           /* both must be sorted */
+  if a and d;                           /* only patients in both */
+run;
+```
+in=a is 1 when the row came from ae. If both tables have several rows for one patient, MERGE pairs them one by one and writes a note in the log. PROC SQL would make all combinations. For many-to-many, think twice in both cases.
+## Macros: write code with code
+```sas
+%macro freq(ds, var);
+  proc freq data=&ds; tables &var / missing; run;
+%mend;
+%freq(adsl, sex)
+%freq(adsl, race)
+```
+A macro writes SAS text before the program runs. &var is replaced by text. Use `options mprint;` to see the finished code in the log. This is the first step when a macro behaves strangely.
+## Read the log like a doctor
+Red ERROR lines are easy. The dangerous ones are normal notes:
+- `Variable X is uninitialized`: a typing error in a name.
+- `Character values have been converted to numeric values`: SAS guessed.
+- `Missing values were generated`: a calculation with empty values.
+- `MERGE statement has more than one data set with repeats of BY values`: many-to-many.
+- The number of rows read and written. Is it what you expected?
+## Missing numbers
+A missing number is smaller than every other number. So `if age < 18` is true for patients without an age. Write `if . < age < 18`.
+## Double programming
+In clinical work, a second person writes the same table alone. Then you compare:
+```sas
+proc compare base=prod.adsl compare=qc.adsl listall criterion=1e-8; id usubjid; run;
+```
+"No unequal values were found" is what you want. Also check that both tables have the same number of rows and variables.
+## Moving to R or Python
+Do not translate line by line. Write down what the program should do, build it again, and compare the results. Watch missing values, sorting, rounding and dates. SAS counts days from January 1, 1960.
+## Common mistakes
+- Forgetting `run;`. The step waits for more.
+- BY without sorting.
+- A new variable gets its length from the first value. "No" makes the length 2, and "Yes" becomes "Ye". Use LENGTH before it.
+= Think in rows, sort before BY, and never trust a program whose log you did not read.
+
+# research | How a clinical study works
+## Why studies are so strict
+A new drug may help, do nothing, or hurt. Doctors and patients want it to work, and this hope can influence them. So a study is designed in a way that hope and chance cannot decide.
+## The phases
+| Phase | People | Question |
+| 1 | 20 to 100 | Is it safe, and which dose? |
+| 2 | Some hundred | Does it seem to work? |
+| 3 | Hundreds to thousands | Is it better than what we have? |
+| 4 | Many, after approval | What happens in normal life? |
+## Three ideas against self-deception
+- **Randomization:** chance decides who gets which treatment. So both groups are similar, also in things that nobody measured.
+- **Blinding:** the patient, and in a double-blind study also the doctor, does not know who gets what.
+- **A plan before the data:** the protocol and the statistical analysis plan (SAP) say what will be measured and how. You cannot look for a nice result afterwards.
+## The way of the data
+> Protocol > CRF: the form > EDC: data entry at the clinics > Cleaning: queries > Coding: MedDRA, WHODrug > Lock: no more changes > SDTM > ADaM > Tables > Report
+1. A nurse writes blood pressure 1200 into the form.
+2. An automatic check asks: is this correct?
+3. This question is a query. The clinic answers: it is 120.
+4. The change is saved with name, time and reason. The old value stays visible. This is the audit trail.
+5. When all queries are closed, the database is locked.
+6. Only then may the team learn who got which treatment.
+## Who works on it
+The clinical data manager looks after forms, checks and queries. The monitor (CRA) visits the clinics. The programmer builds datasets and tables. The statistician writes the plan and explains the result. Medical writers write the report. The sponsor pays and is responsible. A CRO is a company that does the work for the sponsor.
+## Who is counted?
+- **Intent-to-treat (ITT):** everyone who was randomized, also those who stopped. It protects the fair comparison.
+- **Safety population:** everyone who took at least one dose.
+- **Per protocol:** only those who followed the plan.
+If you count only people who finished, you lose those who stopped because the drug did not help. The result looks too good.
+An **estimand** says exactly what you want to know, also for people who stop or take another drug.
+## Words for safety
+An adverse event is anything bad that happens, also if the drug is not the reason. Serious means death, danger to life, hospital, or lasting damage. Severe only means strong. A severe headache is not serious. Interviewers like this question.
+## Rules
+- **GCP:** good clinical practice protects patients and data.
+- **21 CFR Part 11:** electronic records and signatures must be safe and traceable.
+- **Informed consent:** each person agrees after a clear explanation.
+- **IRB or ethics committee:** independent people approve the study.
+## A wrong value is found after the lock
+1. Do not change anything.
+2. Report it with the exact place and value.
+3. The team checks if it changes an important result.
+4. If yes, there is a formal, documented unlock. If not, it is described in a note.
+= A study protects the truth from our wishes. Your work as a data person is to make each number clean, traceable and unchanged.
+
+# rwe | Real-world evidence and the value of a treatment
+## Why studies are not enough
+A clinical trial shows if a drug works for chosen patients under perfect care. In real life, people are older, have three other diseases and forget their pills. Insurance companies and agencies want to know what happens there. Real-world data can show it, if you are careful.
+## Where the data comes from
+| Source | Good | Weak |
+| Insurance claims | Complete for what was billed, many people | No lab values, codes are made for payment |
+| Electronic health records | Lab values, notes | Gaps when the patient goes to another hospital |
+| Registries | Deep data on one disease | Only some people |
+| Wearables, apps | Daily life | Not everyone uses them |
+Real-world data is the material. Real-world evidence is the answer that you get from it with a good method.
+## Build a group of patients, step by step
+Question: do new users of drug A go to the hospital less often than new users of drug B?
+1. **Index date:** the first purchase of A or B.
+2. **Washout:** no purchase of A or B in the 365 days before. So they are really new.
+3. **Insurance:** without a gap in this year. If not, "no purchase" can simply mean "not insured with us".
+4. **Diagnosis:** the disease is recorded before the index date.
+5. **Follow-up:** from the index date until hospital, end of insurance or end of data.
+Show how many people are left after each step. This table is called the attrition table, and readers look at it first.
+```py!
+steps = [("bought A or B", 52_300), ("no purchase in the year before", 21_450), ("insured all year", 15_900),
+         ("has the diagnosis", 12_780), ("18 years or older", 12_610)]
+before = None
+for name, n in steps:
+    print(f"{name:32}{n:>8,}" + (f"   {n / before:.0%} stay" if before else "")); before = n
+```
+## The big problem: the groups are not equal
+Doctors give the stronger drug to sicker people. Then the stronger drug looks bad. This is confounding. In a trial, chance solves it. Here you must do it.
+- **Propensity score:** the chance that a person gets drug A, calculated from age, diseases and so on. Compare people with similar scores.
+- **Check the balance:** after matching, both groups should look the same. A standardized difference below 0.1 is a common limit.
+- **What stays:** things that nobody recorded, such as smoking. An E-value or a second analysis shows how strong such a factor must be to change the result.
+## A trap: immortal time
+Suppose you call everyone a "user" who bought the drug at any time in the year. A person who died in February could not buy it in June. So users had to live until June, and the drug looks life-saving. The solution: start the clock for both groups at the same kind of moment, for example the first purchase.
+## Is it worth the money?
+HEOR asks about cost and value. One QALY is one year in full health. Two years at half quality are also one QALY.
+```py!
+old = {"cost": 40_000, "qaly": 5.0}
+new = {"cost": 70_000, "qaly": 5.6}
+extra_cost, extra_health = new["cost"] - old["cost"], new["qaly"] - old["qaly"]
+print(f"{extra_cost:,} dollars more for {extra_health:.1f} more healthy years")
+print(f"ICER: {extra_cost / extra_health:,.0f} dollars for one healthy year")
+```
+Someone else decides if this is a good price. In the US, 100,000 to 150,000 dollars is often named. The UK uses its own limit. Because all inputs are uncertain, you change each one and show what matters most (sensitivity analysis).
+A cost-effectiveness model says if it is worth it. A budget impact model says if we can pay for it this year. These are different questions.
+## Common mistakes
+- Current users mixed with new users. Those who had problems have already stopped.
+- One code in one bill as proof of a disease. Ask for two on different days, or one from a hospital stay.
+- "Associated with" becomes "causes" in the summary.
+- Changing the definition after you see the result. Write the protocol first.
+= Real-world data is cheap to get and hard to trust. The work is in who you include, when the clock starts, and how fair the comparison is.
+
+# numbers | Numbers and quick comparisons to know by heart
+## Why interviewers ask for numbers
+In a design interview, nobody expects exact values. They want to see that you can estimate. "This is 10 GB a day, so one machine is enough" shows more experience than ten tool names. All numbers here are rough. Say "about".
+## Time
+| What | About |
+| Read from memory | Less than 1 microsecond |
+| Read from a fast disk (SSD) | 0.1 milliseconds |
+| Redis in the same network | 1 millisecond or less |
+| Database, one row with an index | 1 to 10 milliseconds |
+| First byte from S3 | 50 to 200 milliseconds |
+| Around the world and back | 150 to 300 milliseconds |
+| A language model starts to answer | 0.5 to 2 seconds |
+## Size
+- One day has 86,400 seconds. For a quick estimate, use 100,000.
+- 1 million events a day are about 12 per second. 1 billion are about 12,000 per second.
+- Plan for a peak of 3 to 10 times the average.
+- 1 million rows with 10 columns are about 100 MB as CSV, and often 5 to 10 times less as Parquet.
+- Three copies in Kafka mean three times the storage.
+```py!
+rows_per_day, bytes_per_row = 50_000_000, 200
+raw_gb = rows_per_day * bytes_per_row / 1e9
+print(f"raw: {raw_gb:.0f} GB a day")
+print(f"Parquet: about {raw_gb / 5:.0f} GB a day, {raw_gb / 5 * 365 / 1000:.1f} TB a year")
+print(f"rate: {rows_per_day / 86400:.0f} rows per second on average")
+```
+## Good starting values
+| Setting | Start with |
+| Parquet or Delta file | 128 MB to 1 GB |
+| Files for Snowflake COPY | 100 to 250 MB compressed |
+| Spark partition | 100 to 200 MB |
+| Kafka copies | 3, with at least 2 in sync |
+| Retry | 3 times, with longer waits |
+| RAG part | 300 to 500 words |
+| Snowflake auto-suspend | 60 seconds for loads |
+## When to grow
+| Data for one job | Usually enough |
+| Up to a few GB | pandas, Polars or a small database |
+| Up to some hundred GB | DuckDB, PostgreSQL or a small warehouse |
+| Terabytes | Snowflake, BigQuery, Databricks |
+| Terabytes every day, complex code | Spark cluster |
+## This or that, in one line
+- **Spark or Flink:** Spark for batch and near real time, Flink for milliseconds and complex event logic.
+- **Kafka or a queue (SQS):** Kafka when many readers need the same events again, a queue when each message is one job.
+- **Airflow or Databricks Jobs:** Airflow for many systems, Jobs if everything is in Databricks.
+- **Delta or Iceberg:** Delta at home in Databricks and Fabric, Iceberg when many different engines share tables.
+- **dbt or stored procedures:** dbt for tests, order and review.
+- **Snowflake or Databricks:** Snowflake for SQL teams and little administration, Databricks for Spark, streaming and machine learning.
+- **PostgreSQL or a vector database:** pgvector up to some million vectors, a special one for much more.
+## Thirty minutes before the interview
+1. Read the posting again and mark five skills.
+2. Say your introduction aloud once.
+3. Write ROW_NUMBER with "keep the newest" from memory.
+4. Say one project in two minutes, with one problem and one result.
+5. Read two system designs, only the drawings.
+6. Prepare two questions for them.
+7. Water, a quiet room, the link tested.
+= Know a few round numbers, calculate aloud, and choose the smallest tool that can do the job.
+
+# dbxcert | Databricks Data Engineer Associate: exam guide
+## Facts about the exam
+Databricks lists 45 scored multiple-choice questions, 90 minutes, a fee of 200 dollars, and two years of validity. It is online or in a test center, without notes. There may be extra questions that do not count. Checked on December 25, 2026.
+! The exam was changed on May 4, 2026. Older notes and handbooks have five sections and old names. Always read the official exam guide on databricks.com before you book.
+## The seven sections
+| Section | Share | Learn this |
+| Platform | 6% | Architecture, Delta Lake, Unity Catalog, which compute for which work |
+| Ingestion and loading | 21% | COPY INTO, Auto Loader, Lakeflow Connect, JDBC, JSON and other files |
+| Transformation and modeling | 22% | Cleaning, joins, arrays, removing duplicates, streaming tables and materialized views |
+| Lakeflow Jobs | 16% | Tasks, order, retries, conditions, loops, triggers |
+| CI/CD | 10% | Git folders, Declarative Automation Bundles, Databricks CLI |
+| Troubleshooting and tuning | 10% | Run history, Spark UI, liquid clustering, memory errors |
+| Governance and security | 15% | Managed and external tables, GRANT, masks, row filters, ABAC |
+Loading and transformation together are 43%. Start there.
+## Old name, new name
+Many handbooks still use the old names. The questions use the new ones.
+| Old | New |
+| Delta Live Tables (DLT) | Lakeflow Spark Declarative Pipelines |
+| Workflows | Lakeflow Jobs |
+| Repos | Git folders |
+| Databricks Asset Bundles | Declarative Automation Bundles |
+| USAGE | USE CATALOG and USE SCHEMA |
+| dbfs:/mnt mounts | Unity Catalog volumes and external locations |
+| Hive metastore | Unity Catalog |
+| CREATE LIVE TABLE | CREATE OR REFRESH STREAMING TABLE or MATERIALIZED VIEW |
+| APPLY CHANGES INTO | AUTO CDC INTO |
+| Partitions and ZORDER for new tables | Liquid clustering (CLUSTER BY) |
+| trigger(once=True) | trigger(availableNow=True) |
+| Dynamic views as the only way to hide rows | Row filters and column masks on the table |
+## Section 1: platform
+- The control plane belongs to Databricks: web page, job plans, notebooks. Classic compute runs in your cloud account, and serverless compute in the account of Databricks.
+- All-purpose clusters are for trying things, job clusters for planned jobs, SQL warehouses for queries and dashboards, serverless for a fast start.
+- Every table is a Delta table if you do not say something else.
+## Section 2: ingestion
+```sql
+COPY INTO prod.bronze.orders
+FROM '/Volumes/prod/raw/orders/'
+FILEFORMAT = CSV
+FORMAT_OPTIONS ('header' = 'true', 'inferSchema' = 'true')
+COPY_OPTIONS ('mergeSchema' = 'true');
+```
+| Question says | Answer is probably |
+| Some thousand files, simple SQL, on a schedule | COPY INTO |
+| Millions of files, new columns, almost live | Auto Loader |
+| Salesforce, SQL Server or SAP without own code | Lakeflow Connect |
+| One table from another database, now and then | JDBC or Lakehouse Federation |
+- Running COPY INTO twice does not load a file twice.
+- Auto Loader needs a schema location for the columns and a checkpoint for the files.
+- By default, a new column stops the stream once, is added, and the restart works. Values that do not fit go to _rescued_data.
+- Directory listing is the default. For very many files, use file events or notifications.
+## Section 3: transformation
+```sql
+-- JSON text: a colon goes into the object, two colons change the type
+SELECT raw:customer.name::string AS customer, raw:amount::double AS amount FROM bronze_json;
+-- one row for each item
+SELECT order_id, explode(items) AS item FROM orders;
+-- change values inside an array without explode
+SELECT transform(items, x -> x.price * 1.1) AS new_prices, filter(items, x -> x.qty > 1) AS many FROM orders;
+```
+| Statement | What happens |
+| CREATE OR REPLACE TABLE AS | New data and new columns, history stays |
+| INSERT OVERWRITE | New data, columns must fit |
+| INSERT INTO | Adds, a second run makes duplicates |
+| MERGE INTO | Updates and inserts by key |
+- count(*) counts all rows, and count(column) skips NULL. count_if(x > 5) counts a condition.
+- UNION in SQL removes duplicates, UNION ALL keeps them. The DataFrame method union() keeps them.
+- A streaming table reads each row once. A materialized view shows the result as if everything was calculated again.
+- Expectations: no action counts the bad rows, DROP ROW removes them, FAIL UPDATE stops.
+## Section 4: jobs
+- A task can depend on several others. "Run if" decides what happens after a failure, for example "All done".
+- If/else goes one of two ways. For each repeats a task for a list.
+- Repair run repeats only failed and skipped tasks.
+- Triggers: time, file arrival, table update, or continuous.
+- Tasks give small values to each other with `dbutils.jobs.taskValues`.
+## Section 5: CI/CD
+A bundle is a folder with code and a file databricks.yml. It describes jobs and pipelines, and one part for each environment.
+```bash
+databricks bundle validate            # is the file correct?
+databricks bundle deploy -t dev       # bring it to development
+databricks bundle run my_job -t dev
+databricks bundle deploy -t prod
+```
+In a Git folder you can make branches, commit, push and pull. The review and the merge happen at the Git provider.
+## Section 6: when something is slow or fails
+| You see | It means | First help |
+| One task much longer than the others | Skew | Adaptive execution, look at the key |
+| Spill to disk | Too little memory for the partition | More partitions |
+| Large shuffle | Join or group of much data | Broadcast the small table, filter earlier |
+| Driver out of memory | collect() or a too large broadcast | Do not bring data to the driver |
+| Many small files | Small writes | OPTIMIZE or predictive optimization |
+VACUUM deletes unused files after 7 days by default. After it, time travel to those versions is not possible.
+## Section 7: governance
+```sql
+GRANT USE CATALOG ON CATALOG prod TO `analysts`;
+GRANT USE SCHEMA  ON SCHEMA prod.sales TO `analysts`;
+GRANT SELECT      ON TABLE prod.sales.orders TO `analysts`;
+
+CREATE FUNCTION prod.sales.only_my_region(region STRING)
+RETURN is_account_group_member('admins') OR region = 'IL';
+ALTER TABLE prod.sales.orders SET ROW FILTER prod.sales.only_my_region ON (region);
+
+CREATE FUNCTION prod.sales.hide_mail(mail STRING)
+RETURN CASE WHEN is_account_group_member('support') THEN mail ELSE '***' END;
+ALTER TABLE prod.sales.orders ALTER COLUMN email SET MASK prod.sales.hide_mail;
+```
+- DROP of a managed table also deletes the data (after a time in which UNDROP works). DROP of an external table keeps the files.
+- Without USE CATALOG and USE SCHEMA, SELECT does not work.
+- ABAC sets one rule for all tables or columns with a certain tag, for example "pii".
+- Delta Sharing gives live, read-only data to other companies, also without Databricks.
+## A plan for four weeks
+1. **Week 1:** Databricks Free Edition. Load files with COPY INTO and Auto Loader. Read the lessons Databricks and Delta Lake here.
+2. **Week 2:** transformations in SQL and PySpark, and one declarative pipeline from Bronze to Gold.
+3. **Week 3:** a job with four tasks, a condition and a repair run. One bundle. Grants, a mask and a row filter.
+4. **Week 4:** read the official guide line by line and mark what you cannot explain. Try the sample questions in it.
+## On the day
+- About two minutes for each question. Mark difficult ones and go on.
+- Read for the special word: cheapest, least effort, near real time, without code.
+- Two answers are usually clearly wrong. Compare the other two with the special word.
+= Learn loading and transformation first, use the new names, and build one small pipeline yourself. You remember what you have built.

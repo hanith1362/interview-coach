@@ -1,0 +1,558 @@
+# transactions | Transactions, isolation and normalization
+## Why transactions exist
+You send 100 dollars from your savings to your friend. The bank must do two things: take 100 from you and add 100 to your friend. If the power fails between the two, 100 dollars disappear. A transaction binds both steps together. Either both happen, or none.
+```sql!
+CREATE TABLE account (name TEXT, balance INT);
+INSERT INTO account VALUES ('You', 500), ('Friend', 50);
+BEGIN;
+UPDATE account SET balance = balance - 100 WHERE name = 'You';
+ROLLBACK;                                   -- something went wrong: undo everything
+SELECT name, balance FROM account ORDER BY name;
+```
+Nothing was lost. With COMMIT and both updates, the change would be saved completely.
+## ACID, with the bank example
+- **Atomic:** both steps or none.
+- **Consistent:** rules stay true. The sum of all money is the same before and after.
+- **Isolated:** another person who looks at this moment does not see the money in two places or in none.
+- **Durable:** after "done", the transfer survives a crash. The database writes it to its log first.
+## Two people at the same time
+This is the difficult part. There are three classic problems.
+@time Lost update: two clerks change the same stock | 10:00:00: Clerk A reads: 10 pieces | 10:00:01: Clerk B reads: 10 pieces | 10:00:05: A sells 3 and writes 7 | 10:00:06: B sells 2 and writes 8 | After: The stock says 8, but the truth is 5 || B did not know about the change of A and wrote over it. Two solutions: let the database calculate (UPDATE stock SET n = n - 2), or lock the row while you read it (SELECT ... FOR UPDATE).
+- **Dirty read:** you read a change that is later undone.
+- **Non-repeatable read:** you read the same row twice and get two values.
+- **Phantom:** you ask the same question twice, and new rows appear.
+## Isolation levels: how much protection do you want?
+| Level | Dirty read | Non-repeatable read | Phantom | Speed |
+| Read uncommitted | possible | possible | possible | fastest |
+| Read committed | no | possible | possible | normal |
+| Repeatable read | no | no | possible | slower |
+| Serializable | no | no | no | slowest, may need a new try |
+Many databases, such as PostgreSQL and Oracle, use read committed as the normal level. MySQL with InnoDB uses repeatable read. The table shows the SQL standard. Real databases often protect a little more.
+## Locks or versions
+Old systems used locks: while I write, you wait. Modern ones keep several versions of a row (MVCC). A reader sees the version from its start, and a writer makes a new one. So readers and writers do not disturb each other. The price is cleaning: old versions must be removed. In PostgreSQL this is the job of VACUUM.
+## Normalization: write each fact once
+@cmp One table or three | One table: order 1, Ana, Rome, pen > order 2, Ana, Rome, book > order 3, Ana, Oslo, cup | Three tables: customer: Ana, Rome > order: 1, 2, 3 with customer id > item: pen, book, cup || On the left, Ana's city is written three times, and one of them is different. Which one is right? On the right, the city exists once. It cannot contradict itself.
+- **First normal form:** one value in each cell, no lists.
+- **Second:** each column depends on the whole key.
+- **Third:** no column depends on another normal column. If the zip code decides the city, the city belongs in another table.
+A short sentence helps: every column depends on the key, the whole key, and nothing but the key.
+## Why a warehouse breaks these rules
+A shop system changes data all the time, so contradictions are dangerous. A warehouse is written by one tested job and read by many. Repeating the city in each row is fine there and makes reports simpler. This is called denormalization.
+## What you say in an interview
+"For the operational system I normalize, so each fact exists once. For analytics I use a star schema, because reads are more important than writes. I keep transactions short, always touch tables in the same order, and I am ready to try again after a deadlock."
+## Common mistakes
+- A transaction that waits for a person or an API. Locks stay the whole time.
+- Reading a value in the program, changing it, and writing it back without protection.
+- Thinking that every tool has transactions over several tables. Many data lakes have them for one table at a time.
+= A transaction makes several steps look like one. Isolation decides what others may see while you work.
+
+# plans | Reading a query plan like a story
+## What a plan is
+You ask for a result, and the database chooses the way. The plan shows this way. If you can read it, you do not have to guess why a query is slow. A plan is read from the inside to the outside: the deepest steps run first.
+@map From tables to result | Scan orders & Scan customers > Hash join > Aggregate > Sort > Result | Data flows from left to right. The first two boxes run first.
+@n Scan orders || Reads the orders table. || Applies filters as early as possible. || Data must come from the disk. || Gives rows to the join. || If it reads everything, the filter does not help. || I compare rows read with rows needed.
+@n Scan customers || Reads the smaller table. || Gives all customers that match. || The join needs a partner table. || Is used to build the hash table. || If this side is large, memory is not enough. || The smaller side should build the hash table.
+@n Hash join || Connects both tables. || Builds a table in memory from the small side and looks up each row of the large side. || Fast for large amounts with an equal sign. || Gives joined rows to the next step. || If more rows come out than went in, a key is not unique. || I look at the number of rows before and after each join.
+@n Aggregate || Makes groups. || Counts and adds. || GROUP BY needs it. || Gives one row for each group. || Too many groups need much memory. || Filtering before this step saves the most.
+@n Sort || Puts rows in order. || Is needed for ORDER BY. || - || Gives the final order. || Large sorts go to disk. || I sort only at the end and only if someone needs it.
+@n Result || Rows for you. || - || - || Goes to your screen or table. || - || The plan explains the time, not the meaning.
+## Look at a real plan
+```sql!
+CREATE TABLE o AS SELECT i AS id, i % 1000 AS customer_id, DATE '2025-01-01' + CAST(i % 365 AS INT) AS day, 10 AS amount FROM range(100000) t(i);
+SELECT COUNT(*) AS all_rows, COUNT(*) FILTER (WHERE day = DATE '2025-03-01') AS needed_rows,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE day = DATE '2025-03-01') / COUNT(*), 2) AS percent_needed FROM o;
+```
+For one day you need only about 0.27% of the rows. If the plan says that the scan reads 100,000 rows, 99.7% of the work is wasted. An index or a partition on the day solves this.
+```text
+Hash Join  (cost=27..1893 rows=120 width=40) (actual time=0.4..890 rows=98000 loops=1)
+  ->  Seq Scan on orders   (rows=100000)
+        Filter: (year(day) = 2025)
+  ->  Hash  ->  Seq Scan on customers (rows=1000)
+```
+This example is in the style of PostgreSQL. Read the two row numbers in the first line. The database expected 120 rows, and 98,000 came. So it chose its way with a wrong idea.
+## What to look for
+| You see | It means | What helps |
+| Seq Scan on a large table | Everything is read | Index, partition, better filter |
+| Estimated 100, actual 100,000 | Wrong idea about the data | ANALYZE, extended statistics |
+| Nested Loop with many loops | The inner part runs again and again | Index on the join column, or a hash join |
+| Sort or Hash spilled to disk | Too little memory | Fewer rows and columns, more memory |
+| More rows after a join | A key is not unique | Make one row per key first |
+| Exchange or shuffle | Data moves between machines | Broadcast the small table, same key |
+## The three kinds of index work
+- **Index seek:** go directly to the place. Best for few rows.
+- **Index scan:** read a part of the index in order.
+- **Index-only:** everything needed is in the index, and the table is not touched. For this, add the needed columns to the index.
+If a query needs 30% of the table, reading the whole table is faster than jumping through an index. The optimizer knows this.
+## Before and after
+@cmp The same question, two plans | Before: Filter: YEAR(day) = 2025 > Seq Scan: 100 million rows > Sort on disk > 95 seconds | After: Filter: day >= and day < > Index scan: 2 million rows > Sort in memory > 3 seconds || Only the filter was written in another way. The column is now free, so the index can be used. The times are an example.
+## Names in other systems
+In PostgreSQL use EXPLAIN (ANALYZE, BUFFERS). In SQL Server look at the actual execution plan. In Snowflake open the query profile and compare partitions scanned with total. In Spark use explain("formatted") and the SQL tab of the Spark UI. In BigQuery look at the execution details and bytes read.
+## Common mistakes
+- Changing the query without looking at the plan.
+- Testing on 1,000 rows. The plan for 100 million is different.
+- Running it twice and believing the second time. The cache made it fast.
+- An index for each query. Every index makes writing slower.
+= Compare what the database expected with what happened. The first large difference in the plan is usually the reason.
+
+# distributed | Distributed systems: many computers as one
+## Why one computer is not enough
+A shop grows. First you buy a bigger computer (scale up). One day there is no bigger one, or it is too expensive. Then you use many normal computers (scale out). From this moment you have new problems: computers fail, messages get lost, and nobody has the same clock.
+## Two ideas: copy and divide
+@cmp Replication and sharding | Replication (copies): Server 1: all data > Server 2: all data > Server 3: all data | Sharding (parts): Server 1: customers A-H > Server 2: customers I-P > Server 3: customers Q-Z || Copies protect you: if server 1 dies, server 2 has everything. Copies also share the reading. Parts make you bigger: each server holds only a third. Real systems do both: each part has several copies. Kafka calls the parts partitions, and Snowflake and Spark also divide data into parts.
+## How to divide
+| Way | Example | Good | Bad |
+| By range | January, February | Easy to find a period | The newest month gets all the work |
+| By hash | hash(customer_id) % 8 | Even work | Questions about a range ask all servers |
+| By list | country | Clear, helps with laws | Some countries are huge |
+A **hot shard** is a part with too much work, for example one very famous customer. This is the same problem as skew in Spark.
+```py!
+import hashlib
+def server(key, n): return int(hashlib.md5(key.encode()).hexdigest(), 16) % n
+keys = [f"customer{i}" for i in range(1000)]
+moved = sum(server(k, 4) != server(k, 5) for k in keys)
+print(f"from 4 to 5 servers: {moved / 10:.0f}% of the keys move")
+```
+With this simple method, almost everything moves when you add one server. Consistent hashing is a better way. It puts servers on a ring, and only about one fifth would move.
+## The CAP theorem without confusion
+Two shops of one company share a stock list. The line between them breaks. A customer in shop 1 wants the last bicycle. You have two choices:
+- **Say no** until the line works again. The numbers stay right, but you lose the sale. This is consistency (CP).
+- **Say yes** and compare later. Everyone can buy, but perhaps the bicycle is sold twice. This is availability (AP).
+CAP says: when the network is broken (P), you must choose between C and A. When the network works, you can have both. It does not mean "choose two of three" for all time.
+## How fresh is a copy?
+| Model | What you see | Example |
+| Strong | Always the newest value | Account balance |
+| Read your own writes | Your own change at once | Your profile page |
+| Eventual | Old for a short time, later the same everywhere | Number of likes |
+S3 has given strong consistency for reading a new object since the end of 2020. Old articles still say something else.
+## Who is the boss?
+Often one copy is the leader and takes the writes. If it dies, the others vote for a new one. For a vote you need more than half, so people use 3 or 5 servers. With an even number, both halves could think that they are the boss. This is called split brain.
+@time A leader fails | 0 s: The leader stops answering | 6 s: The followers miss its signal | 7 s: They vote, server 2 gets 2 of 3 votes | 8 s: Server 2 is the leader, writing continues | Later: Server 1 comes back and becomes a follower || For some seconds nobody can write. A good client waits and tries again. The times are an example.
+## Rules for daily work
+1. **Everything can fail.** Plan a retry with a pause.
+2. **A retry can do the work twice.** So make it idempotent, for example with a unique id for each request.
+3. **No answer is not the same as "failed".** Perhaps the work was done, and only the answer was lost.
+4. **Do not trust clocks.** Two servers can differ. Use a sequence number for the order.
+5. **Protect others.** If a service is down, stop calling it for a while (circuit breaker).
+## What you say in an interview
+"I use replication for safety and partitioning for size. For money I choose consistency, and for likes availability is fine. Because retries happen, my writes are idempotent."
+## Common mistakes
+- Using many machines when one is enough.
+- Choosing a country or a date as the only partition key.
+- Believing that "exactly once" exists without an idempotent target.
+= Copies give safety, parts give size, and the network gives trouble. Good systems expect failure and can repeat work without harm.
+
+# network | Networks and APIs for data people
+## What happens when you open a web page
+You type an address. In less than a second, many things happen.
+@map The way of one request | Your program > DNS > Load balancer > Web server > Database > Answer | Tap each station.
+@n Your program || A browser or a Python script. || Wants something from another computer. || - || First asks DNS for the number behind the name. || No network, wrong address or a closed port. || I set a timeout for every call.
+@n DNS || The phone book of the internet. || Turns api.shop.com into a number such as 203.0.113.7. || People remember names, computers need numbers. || Answers and remembers it for some time. || A wrong or old entry sends you to the wrong place. || "It is always DNS" is a joke, but often true.
+@n Load balancer || The person at the door. || Sends each request to a free server. || One server cannot serve everyone. || Checks which servers are healthy. || It exists twice, so one can fail. || Like several checkouts in a supermarket.
+@n Web server || The program that answers. || Checks who you are and does the work. || - || Asks the database. || It gives a 500 error or is too slow. || A 5xx error is their problem, a 4xx error is mine.
+@n Database || The store of the service. || Finds or changes data. || - || Is reachable only from inside. || Slow queries make the whole API slow. || A database should never be open to the internet.
+@n Answer || Status code, headers and body. || Says if it worked. || - || Usually JSON. || Without an answer, you do not know if the work was done. || I check the status before I read the body.
+## Words you need
+- **IP address:** the number of a computer. 10.x.x.x and 192.168.x.x are private, only inside a network.
+- **Port:** a door. 443 is for HTTPS, 5432 for PostgreSQL, 1433 for SQL Server, 9092 for Kafka.
+- **Firewall or security group:** says who may use which door.
+- **VPC or VNet:** your own private network in the cloud. Private subnets have no way in from the internet.
+- **TLS:** encrypts the way. The certificate proves who the server is.
+- **Latency and bandwidth:** how long one letter needs, and how many letters fit into the truck.
+## "Connection timed out" or "refused"?
+@tree The connection fails. Where do I look? | Is the name not found? -> DNS or a typing error | Does it time out? -> Firewall, wrong network or no route | Is it refused? -> The computer is there, but no program listens on this port | Is there a certificate error? -> Wrong name, old certificate or a company proxy | Do I get 401 or 403? -> The network is fine, my rights are not || Read the error exactly. It tells you how far your request came.
+## REST in five minutes
+REST uses the normal web methods on things that have an address.
+| Method | Meaning | Repeat without harm? |
+| GET /orders/7 | Read | Yes |
+| POST /orders | Create | No, two calls can make two orders |
+| PUT /orders/7 | Replace | Yes |
+| PATCH /orders/7 | Change a part | Depends |
+| DELETE /orders/7 | Delete | Yes |
+| Code | Meaning | What you do |
+| 200, 201 | Fine, created | Continue |
+| 400 | Your request is wrong | Correct it, do not repeat |
+| 401, 403 | Not logged in, not allowed | Check token and rights |
+| 404 | Not there | Check the address |
+| 429 | Too many requests | Wait, then try again |
+| 500, 503 | Their server has a problem | Try again with longer waits |
+## Reading a large list
+APIs do not give a million rows at once. They give pages.
+- **Offset:** "give me rows 1,000 to 1,100". Simple, but rows can be missed or doubled if data changes in between.
+- **Cursor:** "give me the next 100 after this mark". Better for large and changing data.
+```py!
+import random
+random.seed(4)
+DATA = list(range(1, 251)); calls = 0
+def api(cursor=0):                       # a small stand-in for a real API
+    global calls; calls += 1
+    if random.random() < 0.3: return 429, None
+    page = [x for x in DATA if x > cursor][:100]
+    return 200, {"items": page, "next": page[-1] if len(page) == 100 else None}
+
+rows, cursor = [], 0
+while cursor is not None:
+    status, body = api(cursor)
+    if status == 429: continue           # real code: wait first, a little longer each time
+    rows += body["items"]; cursor = body["next"]
+print(len(rows), "rows,", len(set(rows)), "different,", calls, "calls")
+```
+Some calls were refused, and still no row is missing or double, because the cursor moves only after a good answer.
+## Who are you?
+- **API key:** a long secret text. Simple. Keep it in a secret manager.
+- **OAuth:** you get a token that ends after some time and allows only certain things.
+- **mTLS:** both sides show a certificate. Used between companies.
+## Webhook: do not call us, we call you
+Instead of asking every minute "is there something new?", you give the other system your address. It calls you when something happens. Answer quickly, save the message, and work on it later. The same message can come twice, so check its id.
+## REST and others
+REST is simple and everywhere. GraphQL lets you ask for exactly the fields you need. gRPC is fast and strict and is used between internal services. For large amounts of data, a file export is often better than an API.
+## Common mistakes
+- No timeout. The job hangs all night.
+- Trying again at once and a thousand times. This makes the other side worse.
+- A key in the web address. Addresses are written to logs.
+- Assuming that the fields never change. Save the raw answer.
+= Read the error to see how far the request came, respect the limits of the other side, and repeat only what is safe to repeat.
+
+# formats | JSON, Avro, Parquet, schemas and contracts
+## Why the format matters
+The same million rows can need 200 MB or 15 MB, and a question can take a minute or a second. The format decides this. It also decides if anyone can still read the data next year.
+## The four you must know
+| Format | Looks like | Strong | Weak | Use it for |
+| CSV | Text with commas | Everyone can open it | No types, trouble with commas and lines | Exchange with people |
+| JSON | Text with names | Nested, easy to read | Large, slow, types are loose | APIs, raw events |
+| Avro | Binary, row by row | Schema inside, good for changes | Not readable by eye | Kafka messages |
+| Parquet | Binary, column by column | Small, very fast for analysis | Cannot be changed in place | Lakes, warehouses |
+## Rows or columns
+@cmp How the same table lies on the disk | Row by row (Avro, CSV): Ana, Rome, 50 > Ben, Oslo, 20 > Cleo, Rome, 70 | Column by column (Parquet): Ana, Ben, Cleo > Rome, Oslo, Rome > 50, 20, 70 || You want the sum of the amounts. On the left you must read everything. On the right you read only the last block. Similar values are also next to each other, so they compress well: "Rome" is stored once with a list of places.
+```py!
+import pandas as pd, io
+df = pd.DataFrame({"order_id": range(200_000), "city": ["Rome", "Oslo", "Lima", "Rome"] * 50_000, "amount": [50, 20, 70, 20] * 50_000})
+csv = len(df.to_csv(index=False).encode()); js = len(df.to_json(orient="records", lines=True).encode())
+b = io.BytesIO(); df.to_parquet(b); pq = len(b.getvalue())
+for name, n in (("JSON", js), ("CSV", csv), ("Parquet", pq)): print(f"{name:8}{n / 1e6:6.2f} MB")
+```
+The exact numbers depend on the data. Here many values repeat, and this is good for Parquet.
+## Inside a Parquet file
+A file has row groups, often of about 128 MB. Each row group has one block for each column. At the end of the file is a footer with the smallest and largest value of each block. A reader looks at the footer first and skips row groups that cannot match. This is why a filter on a sorted column is so fast.
+## Schema: the agreement about form
+A schema says: these are the fields, this is the type, this one can be empty. Data without a schema works until somebody changes something. Then it breaks at night.
+```json
+{"type": "record", "name": "Trip", "fields": [
+  {"name": "trip_id", "type": "string"},
+  {"name": "miles",   "type": "double"},
+  {"name": "payer",   "type": ["null", "string"], "default": null}
+]}
+```
+The last field can be empty and has a default. So old messages without it can still be read.
+## Schema Registry
+@map A message with a schema | Producer > Schema Registry > Kafka > Consumer | The message carries only a small number, not the whole schema.
+@n Producer || Sends trips. || Asks the registry for the number of its schema and adds it to the message. || The schema in each message would waste space. || Talks to the registry one time and then remembers the number. || If the new schema is not allowed, it cannot send. That is good: the error stays at its source. || The registry stops a breaking change before it reaches anyone.
+@n Schema Registry || A small service that stores schemas. || Gives each version a number and checks changes. || Sender and reader must agree. || Is asked by both sides. || Running programs continue with what they remember. New schemas cannot be added. || It is the place where our data contracts for events live.
+@n Kafka || The log with messages. || Keeps bytes. || Kafka itself does not know the content. || Stores the schema number and data. || - || Kafka does not check my data, so the registry must.
+@n Consumer || Reads trips. || Takes the number, gets the schema and reads the fields. || - || Asks the registry once for each new number. || With a compatible change it continues to work. || Backward compatible means: new readers can read old data.
+## Which change is allowed?
+| Change | Backward compatible? |
+| Add a field with a default | Yes |
+| Remove a field that has a default | Yes |
+| Add a field without a default | No |
+| Rename a field | No, add a new one and keep the old for a while |
+| Change text to number | No |
+## Data contract: more than a schema
+A contract also says what a field means, how fresh and complete the data is, who owns it, and how long before a change you are told.
+```yaml
+dataset: trips
+owner: dispatch-team
+fields:
+  - {name: trip_id, type: string, required: true, unique: true}
+  - {name: miles, type: double, meaning: "driven distance, not air distance", min: 0}
+freshness: "every day before 06:00"
+changes: "announced 30 days before"
+```
+It is useful only if it is tested automatically: at the sender before a release, and at the receiver when data arrives.
+## Table formats are the next level
+Delta, Iceberg and Hudi are not file formats. They use Parquet files and add a log. With it you get transactions, updates and time travel.
+## Common mistakes
+- CSV between two of your own systems.
+- Numbers as text, and dates in local form such as 01/02/2026.
+- Ten thousand Parquet files of 10 KB. The footer is larger than the data.
+- A schema that is written down but never tested.
+= Use JSON to talk, Avro to send, Parquet to analyze, and a tested contract so that nobody is surprised.
+
+# containers | Docker and Kubernetes from zero
+## The problem
+A program works on your laptop. On the server it fails, because the server has another Python version. You need a way to pack the program with everything that it needs.
+## Containers
+Think of shipping containers. Before them, every ship was loaded differently: bags, boxes, barrels. With one standard box, any ship, train and crane can move it, and nobody needs to know what is inside. A software container does the same.
+@cmp Virtual machine and container | Virtual machine: Hardware > Hypervisor > Full operating system > Your program | Container: Hardware > One operating system > Container runtime > Your program and its libraries || A virtual machine brings its own operating system. It needs gigabytes and about a minute to start. Containers share the kernel of the host. They need megabytes and start in about a second. A virtual machine separates more strictly.
+## Image, container, registry
+- **Image:** the packed box, like a recipe with all ingredients. It does not change.
+- **Container:** a running image. You can start ten from one image.
+- **Registry:** the shop for images, for example Docker Hub or Amazon ECR.
+```docker
+FROM python:3.12-slim                         # small base image
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt   # this layer is reused if nothing changed
+COPY . .
+USER 1000                                     # not as administrator
+CMD ["python", "load.py"]
+```
+```bash
+docker build -t loader:1.4 .                  # make the image
+docker run --rm -e DAY=2026-01-05 loader:1.4  # start it with a setting
+docker logs <id>                              # what did it say?
+docker exec -it <id> sh                       # look inside
+```
+A container forgets everything when it is removed. Data that must stay belongs in a volume, a database or cloud storage.
+## Why Kubernetes?
+One container is easy. Now you have 200 on 30 machines. Who starts them? What if a machine dies at night? What if you need ten more at noon? Kubernetes does this work. You say what you want: "always three copies of this program". Kubernetes compares wish and reality all the time and repairs the difference.
+@map Kubernetes in one picture | You > API server > Scheduler > Node 1 & Node 2 > Pod > Service | You describe the wish, and the cluster makes it true.
+@n You || A person or a CI/CD job. || Sends a YAML file with the wish. || Commands by hand cannot be repeated. || Talks only to the API server. || A mistake in the file is refused or creates pods that do not start. || I describe the target state, and Kubernetes does the steps.
+@n API server || The front door of the cluster. || Checks and saves the wish in etcd. || Everything needs one place of truth. || All parts talk to it. || Running pods continue, but nothing can be changed. || The state of the cluster is in etcd, so it needs a backup.
+@n Scheduler || Chooses a machine for each new pod. || Looks at free CPU and memory. || Work must be spread. || Writes its choice to the API server. || New pods wait as "Pending". || Pending usually means: no machine has enough free resources.
+@n Node 1 || A machine in the cluster. || Runs pods. || Somebody must do the work. || Its agent, the kubelet, reports the state. || After some minutes its pods are started on other nodes. || I spread copies over several nodes.
+@n Node 2 || Another machine. || Runs other pods. || One machine can fail. || The same as node 1. || The same as node 1. || Two copies on one node are not real safety.
+@n Pod || The smallest unit: one or a few containers together. || Runs your program. || Containers that belong together share a network address. || Gets settings from ConfigMaps and Secrets. || It is replaced by a new one with a new address. || Pods are cattle and not pets: I never repair one by hand.
+@n Service || A stable name in front of pods. || Sends requests to healthy pods. || Pods and their addresses change all the time. || Uses labels to find its pods. || If no pod is ready, requests fail. || Programs talk to the service and never to a pod directly.
+## Words for the wish
+- **Deployment:** keep N copies running, and replace them one by one for a new version.
+- **Job and CronJob:** run once, or on a schedule. Good for data loads.
+- **StatefulSet:** copies with a fixed name and own disk, for example databases.
+- **Requests and limits:** how much CPU and memory the pod needs, and how much it may use at most.
+## Where a data engineer meets it
+Airflow can start each task as its own pod. Spark can run on Kubernetes. Many Kafka clusters live there. You usually do not manage the cluster, but you must read its errors.
+## What the error says
+| State | Meaning | First step |
+| Pending | No place | Look at requests and free machines |
+| ImagePullBackOff | The image cannot be loaded | Name, version, rights to the registry |
+| CrashLoopBackOff | The program starts and dies again and again | `kubectl logs --previous` |
+| OOMKilled | Used more memory than allowed | Use less memory or raise the limit |
+| Running, but no answer | Not ready or wrong port | Look at the readiness check |
+## Do you need Kubernetes?
+@tree Where do I run my container? | Is it one job each night? -> A cloud service such as AWS Fargate or Azure Container Apps jobs | Is it one small API? -> A serverless container service | Are there many services and a team that knows it? -> Kubernetes | Is it only for learning? -> Docker on your laptop || Kubernetes solves the problems of large systems and brings its own. For three containers it is too much.
+## Common mistakes
+- Passwords inside the image. Everyone who has the image can read them.
+- The tag "latest". Nobody knows what is running.
+- No memory limit. One bad job takes the whole machine.
+- Saving results inside the container.
+= Docker packs a program so that it runs everywhere. Kubernetes keeps many packed programs running.
+
+# cicd | CI/CD and infrastructure as code
+## The fear of Friday
+In many teams, nobody wants to release on Friday. A release is large, done by hand, and nobody is sure what will happen. CI/CD takes away this fear: small changes, tested by a machine, released in the same way every time, and easy to undo.
+## The words
+- **Continuous integration (CI):** every change is built and tested automatically.
+- **Continuous delivery (CD):** every good change is ready for release, and a person presses the button.
+- **Continuous deployment:** it goes live without the button.
+@map From your change to production | Branch > Pull request > CI checks > Test environment > Approval > Production > Watch | One small change on its way.
+@n Branch || Your own copy of the code. || Lets you work without disturbing others. || Main must always work. || Is pushed to GitHub or GitLab. || - || Branches should live for days, not for months.
+@n Pull request || A question: may this go into main? || Shows exactly what changes. || Four eyes see more than two. || Starts the CI checks. || Without review, one person can break everything. || Small pull requests get good reviews.
+@n CI checks || A machine that builds and tests. || Runs format checks, unit tests and a build of the changed models. || People forget steps, machines do not. || Reports green or red to the pull request. || Red means: no merge. || For dbt I build only changed models and those after them.
+@n Test environment || A place that looks like production. || Runs the change with realistic data. || Some errors appear only with real structure. || Is built from the same code as production. || Errors here cost nothing. || I compare the numbers before and after my change.
+@n Approval || A person or a rule. || Allows the last step. || Some changes affect money or patients. || - || - || The release needs a second person, not only my own yes.
+@n Production || The real system. || Gets the same files that were tested. || Nothing is changed by hand. || Is changed by a service account. || Go back to the last version. || I plan the way back before I go forward.
+@n Watch || Look after the release. || Checks errors, time and numbers. || Tests do not find everything. || Sends an alert. || - || A release is finished when the first real run is good.
+## What a pipeline file looks like
+```yaml
+name: checks
+on: pull_request
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - run: ruff check .                  # style and simple errors
+      - run: pytest -q                     # tests
+      - run: dbt build --select state:modified+ --defer --state prod   # only what changed
+```
+Passwords are not in this file. They come from the secret store of the platform or, better, from a short login without any stored key (OIDC).
+## What do we test in data projects?
+| Test | Example | When |
+| Unit test | Function turns "n/a" into empty | Every change |
+| Model test | claim_id is unique | Every build |
+| Comparison | Totals in test and production differ by less than 0.1% | Before the merge |
+| Whole pipeline | Run one small day from start to end | Every night |
+## Infrastructure as code
+Imagine that somebody clicked together 40 cloud services two years ago and left the company. Nobody knows how to build them again. With infrastructure as code, it is all in text files in Git.
+@time One change with Terraform | Write: Add a bucket in a .tf file | terraform plan: "1 to add, 0 to change, 0 to destroy" | Review: A colleague reads the plan | terraform apply: The bucket is created | State file: Terraform remembers what it built || The plan is the most important step. If it says "destroy" and you did not expect it, stop. The state file belongs in shared, locked storage, because two people must not change it at the same time.
+Other tools: CloudFormation and CDK for AWS, Bicep for Azure, Pulumi with normal programming languages, OpenTofu as an open version of Terraform.
+## Changing a table without breaking anyone
+Renaming a column at once breaks every reader. Do it in steps.
+1. Add the new column and fill both.
+2. Move all readers to the new one.
+3. Check that nobody uses the old one.
+4. Delete the old column.
+This is called expand and contract.
+## When production breaks
+1. Go back to the last good version. Understand later.
+2. Check if wrong data was written, and repair those days.
+3. Write down what happened, without blaming a person.
+4. Add a test that would have caught it.
+## Common mistakes
+- Different steps for test and production.
+- "I just changed it quickly in the console." The next Terraform run removes it.
+- Tests that sometimes fail for no reason. People stop believing them.
+- One giant release each month.
+= Small changes, automatic checks and a prepared way back. Then Friday is a normal day.
+
+# observe | Observability and lineage: seeing inside your data
+## Monitoring answers known questions
+A car has a light for low fuel. That is monitoring: you knew before what could happen. Observability means that you can also find out something new. Why does the car use more fuel since Tuesday? For this you need detailed data about what happened inside.
+## Three kinds of signals
+- **Logs:** a diary. "10:02 loaded 4,120 rows of orders."
+- **Metrics:** numbers over time. Rows for each run, minutes, cost.
+- **Traces:** the way of one request or run through all steps.
+```py!
+import json, datetime as d
+def log(event, **more): print(json.dumps({"ts": "2026-01-05T02:14:07Z", "event": event, **more}))
+log("load_finished", run_id="r-881", table="orders", rows_in=4120, rows_bad=3, seconds=41)
+log("check_failed", run_id="r-881", table="orders", check="unique_id", bad=2)
+```
+Logs in JSON with a run_id are much better than free text. You can filter all lines of one run, count them and make alerts.
+## Five questions about every table
+| Question | Name | How to measure |
+| Is it new? | Freshness | Time since the last load |
+| Is it complete? | Volume | Rows compared with normal |
+| Is the form right? | Schema | Columns changed? |
+| Are the values normal? | Distribution | Empty values, averages |
+| Where does it come from? | Lineage | Graph of tables and jobs |
+## Lineage: the family tree of a number
+@map Where does "revenue" come from? | orders & payments > stg_orders & stg_payments > fct_revenue > Dashboard & Model | Tap a table and see who is affected.
+@n orders || Raw table from the shop. || Holds one row for each order. || - || Is read by stg_orders. || If a column changes, everything to the right is at risk. || Before a change here I look at all tables after it.
+@n payments || Raw table from the payment company. || Holds money that arrived. || - || Is read by stg_payments. || If it is late, revenue is too low today. || I show freshness next to the number.
+@n stg_orders || Cleaned orders. || Right types and names. || - || Feeds fct_revenue. || A failed test stops the next step. || Column-level lineage tells me which column is really used.
+@n stg_payments || Cleaned payments. || One row for each payment. || - || Feeds fct_revenue. || Double payments would double the revenue. || I test the key here.
+@n fct_revenue || The table with the business rule. || Joins and adds up. || One definition for all. || Is read by dashboard and model. || Many people see a wrong number. || This table needs the strongest checks and an owner.
+@n Dashboard || The page for managers. || Shows revenue by month. || - || Reads fct_revenue. || It shows old data with a warning. || If the number looks strange, I walk to the left, table by table.
+@n Model || A forecast. || Learns from revenue. || - || Reads fct_revenue. || It learns from wrong data. || Lineage reminds me that not only reports use a table.
+Use lineage in both directions. To the left: where does this error come from? To the right: who is affected, and whom must I tell?
+Tools read it from SQL and jobs: dbt, Unity Catalog, Microsoft Purview, DataHub. OpenLineage is an open standard for sending it.
+## Alerts that people read
+1. Alert on a problem for users, not on every small event.
+2. Say in the message: what, since when, who is affected, and what to do first.
+3. Every alert has one owner.
+4. Two levels: "now" and "tomorrow morning".
+5. Once a month, delete alerts that never led to an action.
+## Promises in numbers
+- **SLI:** what you measure, for example "orders are ready before 6 AM".
+- **SLO:** your goal, for example on 99% of days.
+- **SLA:** a promise in a contract, with a consequence.
+99% of days means that about three to four days a year may be late. Talk about this number with your users. 100% costs much more than they think.
+## An incident from start to end
+@time A morning with wrong numbers | 06:10: Alert: orders has 40% fewer rows than usual | 06:15: The on-call person confirms it and informs the users | 06:30: Lineage and logs show that one of three files is missing | 06:50: The file is loaded again, the day is repeated | 07:10: Totals match the source, users get the all-clear | Next day: A short report and a new check for the number of files || The users knew before they opened the dashboard. This is the real success, not the fast repair.
+Two numbers show progress: time until you notice (detection) and time until it works again (recovery).
+## Common mistakes
+- Only the job is watched and not the data.
+- Logs with private data or passwords.
+- 200 alerts a day in a channel that nobody reads.
+- A dashboard about pipelines, but no owner.
+= Watch the data and not only the job. Lineage shows where an error comes from and whom it hurts.
+
+# security | Data security and governance
+## Think like a house
+You lock the door, you give keys only to some people, you know who was inside, and the jewels are in a safe. Data security has the same parts: access, identity, logs and encryption.
+## Who are you, and what may you do?
+- **Authentication:** prove who you are. Password plus a second factor, or single sign-on.
+- **Authorization:** what you may do. Rights and roles.
+@tree Which access model? | Do people with the same job need the same rights? -> Roles (RBAC) | Do rules depend on tags such as "private" or on the region? -> Attributes (ABAC) | Must each person see only own rows? -> Row-level security | Must a column be hidden for most people? -> Column mask || Most companies start with roles and add the others where needed. Give rights to groups and never to single people, because people change jobs.
+## Least privilege
+Everyone gets only what the work needs. A load job may write to one schema and read nothing else. This sounds strict, but it limits the damage. If the password of this job is stolen, the thief gets one schema and not the company.
+## Encryption in three places
+1. **At rest:** files on disk. A stolen disk is useless.
+2. **In transit:** TLS on every connection.
+3. **In use:** rare, for special cases.
+The key matters more than the algorithm. A key service (KMS, Key Vault) keeps keys, changes them and writes down who used them.
+## Hide private data
+| Method | What happens | Can it be undone? | Good for |
+| Masking | 555-1234 becomes ***-1234 | The original is still there | People who need a hint |
+| Hashing | A fixed code | Not directly, but it can be guessed | Joining without names |
+| Tokenization | A random code, with a secret table | Yes, with the table | Payments, health data |
+| Aggregation | Only totals | No | Reports |
+```py!
+import hashlib, hmac
+phones = [f"555-{i:04}" for i in range(10_000)]
+stolen = hashlib.sha256(b"555-1234").hexdigest()                 # a simple hash without a secret
+found = next(p for p in phones if hashlib.sha256(p.encode()).hexdigest() == stolen)
+print("guessed from the simple hash:", found)
+secret = b"kept in a key vault"
+print("with a secret key:", hmac.new(secret, b"555-1234", hashlib.sha256).hexdigest()[:16], "...")
+```
+A simple hash of a phone number is not safe, because a computer can try all numbers in a moment. Use a secret key (HMAC) or tokens.
+## The way of a private column
+@map Protecting a phone number | Source > Raw zone > Clean zone > Reports > Audit log | At each station fewer people can see it.
+@n Source || The app where the customer types the number. || Collects it for a reason. || - || Sends it over an encrypted connection. || - || I ask first if we need this column at all.
+@n Raw zone || The untouched copy. || Holds the real number. || It is needed for repairs. || Only the load job and few engineers may read it. || If it is open, everything else is useless. || Raw is the most dangerous zone, so it has the strictest rights.
+@n Clean zone || Tables for analysts. || Shows a token or a mask. || Analysts can join without seeing the number. || A masking policy decides by role. || A forgotten column is visible. Automatic classification helps. || Private columns get a tag, and the tag brings the rule.
+@n Reports || Pages for many people. || Show totals only. || Nobody needs a phone number in a chart. || Read the clean zone. || Very small groups can show a person. Hide groups below a limit. || A group of one person is also private data.
+@n Audit log || A list of every access. || Says who read what and when. || Trust is good, proof is better. || Is written by the platform and cannot be changed by users. || Without it, you do not know what was stolen. || After an incident, this is the first thing that we need.
+## Laws in one paragraph
+HIPAA protects health data in the US. GDPR protects people in the EU: they can ask what you have, correct it and have it deleted. PCI DSS is for card payments. CCPA is for California. As a data engineer, you need three abilities: find all data about one person, delete it everywhere (also in old files and backups, by a rule), and prove who had access. Ask your legal team for the details.
+## Governance: who decides?
+- **Owner:** is responsible for a dataset and its rights.
+- **Steward:** looks after definitions and quality.
+- **Catalog:** shows what exists, what it means and how private it is.
+- **Classification:** public, internal, confidential, strictly confidential.
+Good governance makes work easier: people find data quickly and know if they may use it. If it only says no, people make private copies, and this is worse.
+## Secrets
+Never write a password into code, notebooks, tickets or chat. Use a secret manager or, better, a role without a password. If a secret was in Git, change it at once. Deleting the line does not help, because Git remembers.
+## Common mistakes
+- Real customer data in the test system.
+- Everyone is an administrator "for the moment".
+- An S3 bucket open to the world.
+- Rights are given but never taken away. Check them twice a year.
+= Give few rights, hide what is private, write down every access, and collect only what you need.
+
+# llmeval | Is the AI answer good? Evaluation in practice
+## Why three good examples prove nothing
+You try your new assistant with three questions. All answers are great. You release it. On the first day, a customer gets a wrong price. You had no way to know, because you never measured. Evaluation means: many fixed questions, a clear score, and the same test after each change.
+@map The evaluation loop | Real questions > Expected answers > Run > Score > Look at errors > Improve | After the last box, run the whole test again.
+@n Real questions || 50 to 200 questions from real users. || Show what people really ask. || Invented questions are too easy. || Come from logs, support and experts. || If one type is missing, you will not notice errors there. || I also add questions that the system must refuse.
+@n Expected answers || What a good answer must contain. || Written by someone who knows the subject. || Without a target there is no score. || Are saved with the question in Git. || They get old. A price changes. || I write the facts that must appear, not the exact words.
+@n Run || Your system answers all questions. || Saves answer, sources, time and cost. || Every version needs the same test. || Uses the same settings as production. || Answers vary, so run important ones several times. || I save every run with its version.
+@n Score || Rules, a person or another model. || Turns each answer into a number. || You need to compare versions. || Compares answer and expectation. || A model as judge can be wrong. Check a part by hand. || Simple rules first, a judge model second, people for the difficult ones.
+@n Look at errors || Read the bad answers. || Finds the kind of mistake. || A score says how bad, not why. || Group them: search, text, rule, format. || - || Reading thirty bad answers teaches more than any number.
+@n Improve || Change one thing. || Correct the largest group first. || If you change five things, you learn nothing. || Goes back to Run. || A change can repair one thing and break another. The test shows it. || I change one thing at a time and run everything again.
+## What to measure
+| Kind | Question | How |
+| Search | Was the right document found? | Recall at 5 |
+| Faithful | Is each statement in the source? | Judge model or person |
+| Correct | Are the needed facts there? | List of facts |
+| Refusal | Does it say "I do not know" when it should? | Questions without an answer |
+| Format | Is it valid JSON? | A rule in code |
+| Safety | Does it give private data or follow a trick? | Attack questions |
+| Cost and speed | What does one answer cost? | Logs |
+## A tiny evaluation
+```py!
+tests = [
+  {"q": "How long is the return period?", "must": ["30 days"]},
+  {"q": "Is return shipping free?",       "must": ["free", "over 50 dollars"]},
+  {"q": "What is the CEO's salary?",      "must": ["not find"]},
+]
+version_a = ["You can return it within 30 days.", "Yes, it is free.", "The CEO earns 2 million dollars."]
+version_b = ["Within 30 days.", "It is free for orders over 50 dollars.", "I did not find this in the documents."]
+def score(answers):
+    ok = [all(m in a for m in t["must"]) for t, a in zip(tests, answers)]
+    return sum(ok), [t["q"] for t, o in zip(tests, ok) if not o]
+for name, v in (("A", version_a), ("B", version_b)): print(name, score(v))
+```
+Version A sounds good each time and is right once. This is the danger of language models: the sound does not show the quality.
+## A model as judge
+Ask a strong model: "Is every statement in this answer supported by the source? Answer yes or no and name the sentence." Rules for a good judge:
+- One clear question at a time, with yes or no or a small scale.
+- Give examples for each grade.
+- Judges like long answers and the first of two options. Change the order.
+- Compare the judge with people for 50 answers. If they often disagree, improve the instruction.
+## Agents need more
+For an agent, look at the way and not only at the end. Did it choose the right tool? Did it use the right input? How many steps? Did it ask before a dangerous action? Test in a safe copy of the systems, never on real data.
+## After the release
+@time The first month | Week 1: 5% of the users, every answer is checked | Week 2: 25%, a sample of 50 each day | Week 3: All users, thumbs up and down | Every week: Bad answers go into the test set | Every change: The whole test runs before the release || The test set grows with your mistakes. After some months it is one of the most valuable things that you own.
+## Public benchmarks
+They compare models in general. They do not know your documents, words and rules. Use them to choose two or three candidates, and then decide with your own test.
+## Common mistakes
+- Testing with the same questions that you used to write the prompt.
+- One number for everything. 90% can hide that all refund questions are wrong.
+- No test for "should refuse".
+- A new model version without a new test.
+= Collect real questions, score every version in the same way, and read the bad answers yourself.

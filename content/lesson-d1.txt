@@ -1,0 +1,358 @@
+# analyst | How a good analyst works
+## The job is not the chart
+Someone asks: "Can you give me the sales by region?" A weak analyst makes the chart. A good one asks: "What do you want to decide with it?" Perhaps they want to know where to open a new store. Then sales by region is not the best answer. The job is to help with a decision.
+> Ask: which decision? > Define: what do the words mean? > Get: SQL > Check: is it complete and true? > Analyze: compare, split > Tell: one message > Follow up: what happened?
+## Make a vague question clear
+| They say | You ask |
+| "Customers are unhappy" | How do we see it? Complaints, returns, or lost customers? |
+| "Is the new page better?" | Better in what: more orders or more money? |
+| "Active users" | Active in which time, and doing what? |
+Write one sentence and let them agree: "We compare the share of visitors who order, old page and new page, two weeks each."
+## Look at the data before you trust it
+1. How many rows, and which days?
+2. What is one row?
+3. Which columns have empty values?
+4. What are the smallest and largest values?
+5. Is anything there twice?
+```sql!
+CREATE TABLE orders (id INT, day DATE, region TEXT, amount INT);
+INSERT INTO orders VALUES (1,'2026-01-01','North',50),(2,'2026-01-01','South',70),(3,'2026-01-02','North',NULL),
+ (4,'2026-01-03','South',9000),(4,'2026-01-03','South',9000),(5,'2026-01-03','North',40);
+SELECT COUNT(*) AS row_count, COUNT(DISTINCT id) AS ids, COUNT(*) - COUNT(amount) AS no_amount,
+       MIN(day) AS first_day, MAX(day) AS last_day, MIN(amount) AS smallest, MAX(amount) AS largest FROM orders;
+```
+In five seconds you see: one order is there twice, one has no amount, and 9000 looks strange. All three would change your average.
+## Mean, median and the rest
+The mean is moved by single large values. The median is not. For waiting times, say: "Half of the calls are answered in 6 minutes, and 9 of 10 in 14 minutes." This tells more than "the average is 8".
+## A number fell. Find the reason
+1. Is the data complete, and is the definition the same?
+2. Is it normal, for example a holiday?
+3. Split the number: total = customers x orders for each customer x amount for each order. Which part fell?
+4. Split by region, product and channel. Where is most of the fall?
+5. What happened there at that time? Ask people. The reason is often not in the data.
+## Compare fairly
+Region A grew by 10% and B by 2%. But A had a holiday campaign. Always ask: compared with what? Good comparisons are the same period last year, a plan, a similar group, or best of all a random test.
+## A strange thing: Simpson's paradox
+```sql!
+CREATE TABLE t (hospital TEXT, severity TEXT, patients INT, healed INT);
+INSERT INTO t VALUES ('A','light',100,95),('A','severe',900,630),('B','light',900,828),('B','severe',100,60);
+SELECT hospital, severity, ROUND(100.0*healed/patients,1) AS healed_percent FROM t
+UNION ALL SELECT hospital, 'ALL', ROUND(100.0*SUM(healed)/SUM(patients),1) FROM t GROUP BY hospital ORDER BY 2, 1;
+```
+Hospital A is better for light cases and for severe cases. But in total it looks worse, because it treats more severe cases. If someone shows you a total, ask what is inside.
+## Tell it so that people act
+- Put the answer in the title: "Orders fell because of the mobile app", not "Orders by channel".
+- One chart, one message.
+- Say how sure you are, and what you do not know.
+- End with a next step and a name.
+## A take-home task
+1. Read the question twice. Write down your assumptions.
+2. Clean the data and say what you changed.
+3. Answer the main question first. Extra ideas come at the end.
+4. Send clear code and one page of text.
+5. Say what you would do with more time.
+## Common mistakes
+- Making the report before the question is clear.
+- "A and B move together, so A causes B."
+- Ten numbers and no answer.
+- Changing the filter until the result looks good.
+= Ask for the decision, check the data, compare fairly, and say the answer in one sentence.
+
+# powerbi | Power BI: model first, then measures, then visuals
+## Why most slow or wrong reports have the same cause
+People load one wide table and start to draw. It works for a week. Then totals are wrong and every page is slow. The reason is almost never the chart. It is the model.
+> Get data: Power Query > Model: star with relationships > Measures: DAX > Visuals: pages > Share: workspace, app, roles
+## Build the star
+Put events in fact tables and descriptions in dimension tables. Each dimension has one row for each key. The relationship goes from the dimension (1) to the fact (many). Filters flow in this direction, like water down a hill.
+- Make your own date table with every day, and mark it as the date table.
+- Use a single filter direction. "Both" can give surprising numbers.
+- Hide key columns, so that users see only useful fields.
+## Two places to calculate
+| | Calculated column | Measure |
+| Calculated | During refresh | When someone looks |
+| Stored | Yes, for each row | No |
+| Knows | The current row | The current filters |
+| Use it for | Slicers, groups | Totals, averages, shares |
+## Filter context, the heart of DAX
+Look at one cell in a table: region North, January. Before Power BI calculates it, it filters the model to North and January. Then it calculates the measure on the rows that are left. Each cell does this again. This set of filters is the filter context.
+CALCULATE changes the filters before the calculation:
+```dax
+Sales = SUM ( Fact[Amount] )
+
+Sales Last Year = CALCULATE ( [Sales], SAMEPERIODLASTYEAR ( 'Date'[Date] ) )
+
+Growth % = DIVIDE ( [Sales] - [Sales Last Year], [Sales Last Year] )
+
+Share of All Regions = DIVIDE ( [Sales], CALCULATE ( [Sales], REMOVEFILTERS ( Region ) ) )
+```
+Read the last one slowly. In the cell North, [Sales] is the amount of North. The second part removes the filter on Region, so it is the amount of all regions. The result is a share.
+DIVIDE is better than "/" because it gives an empty value and no error when the second number is zero.
+## Why a total can look wrong
+A total row is not the sum of the cells above. It is calculated again, without the filter of the row. For an average or a count of different customers, this is right. If you want the sum of the rows, say it: `SUMX ( VALUES ( Region[Name] ), [My Measure] )`.
+## How to store the data
+| Mode | Speed | Fresh | Use it when |
+| Import | Fastest | After each refresh | The normal choice |
+| DirectQuery | Depends on the source | Now | Very large or must be live |
+| Direct Lake | Almost like import | Soon after the table changes | Data is in Fabric |
+| Composite | Mixed | Mixed | Large facts live, small tables imported |
+With incremental refresh, only the last days are loaded again and the old years stay.
+## Rows that only some people may see
+Row-level security is a filter on a table for a role, for example `[Email] = USERPRINCIPALNAME()`. Put it on a dimension, and it flows to the facts. Test it with "View as". It works only for people with the role Viewer in the workspace. Members and admins see everything.
+## A slow page
+1. Open Performance Analyzer and refresh the page.
+2. Which visual is slow, and is it the DAX query or the drawing?
+3. Fewer visuals on the page. Each one sends its own query.
+4. Remove columns with very many values, such as time with seconds or long texts.
+5. Look at the measure. FILTER over a whole fact table is a typical problem. Filter a column.
+## Common mistakes
+- One flat table with 80 columns.
+- The automatic date tables for each date column. Switch them off.
+- Each report has its own definition of revenue. Use one shared model.
+- Twelve colors and a 3D chart.
+= Good Power BI work happens before the first visual. Star model, clear measures, and only then the page.
+
+# excel | Excel and Power Query for people who want no surprises
+## Why Excel still matters
+Every company uses it, and many decisions are made in it. The problem is not Excel. The problem is a file with hidden steps that only one person understands. Good Excel work can be checked and repeated.
+## Four areas in every file
+> Input: raw data, never changed > Settings: dates, rates > Calculation: formulas > Output: the page that people read
+Do not mix them. If the raw data is in its own sheet, you can replace it next month without breaking the formulas.
+## Tables first
+Press Ctrl+T. The range becomes a Table. It grows when you add rows, formulas are filled down, and you write `=[@Paid]/[@Billed]` and not `=F2/E2`. Anyone can read this.
+## Look up a value
+```excel
+=XLOOKUP([@PayerID], Payers[ID], Payers[Name], "not found")
+=INDEX(Payers[Name], MATCH([@PayerID], Payers[ID], 0))
+=VLOOKUP([@PayerID], Payers, 3, FALSE)
+```
+All three give the same name. XLOOKUP is the clearest, but it needs a newer Excel. VLOOKUP counts columns. If someone adds a column, the 3 is wrong. Always use the exact match (0 or FALSE), or you may get a similar value without any warning.
+If a lookup finds nothing although you see the value, compare the types. The number 7 and the text "7" are different. Spaces are also a common reason. TRIM removes them.
+## Count and add with conditions
+```excel
+=SUMIFS(Claims[Paid], Claims[State], "IL", Claims[Day], ">="&DATE(2026,1,1), Claims[Day], "<"&DATE(2026,2,1))
+=COUNTIFS(Claims[Status], "refused", Claims[Payer], $A5)
+```
+"Before February 1" is safer than "up to January 31", because January 31 at 15:00 is later than January 31.
+## Power Query: record the work once
+Suppose you get a file each month with a title row, empty lines and months as columns.
+1. Data > Get Data > From Folder. Now all files in the folder are read.
+2. Remove the top rows, and use the first row as header.
+3. Select the name columns > Unpivot Other Columns. Months become rows.
+4. Set the types. Do this as the last step, and look for errors.
+5. Close and load.
+Next month you put the new file into the folder and press Refresh. Each step is written on the right side, so another person can follow it.
+## Pivot tables
+A pivot table is a GROUP BY with the mouse: rows and columns are the groups, and values are the sums. Two details matter. Refresh it after the data changes, or make it refresh when the file opens. And check if a field is counted and not summed. This happens when one cell contains text.
+## Check a file that you did not make
+1. Compare the total with the source system.
+2. Look for numbers typed into formula columns. Go To Special > Constants helps.
+3. Look for hidden sheets and links to other files.
+4. Change one input. Does the output change as you expect?
+5. Look at the last row. Is it inside the sum?
+## When to leave Excel
+More than a few hundred thousand rows, several people who edit at the same time, private data, or a process that must run every day. Then use a database and Power BI. You can take your Power Query steps with you.
+## Common mistakes
+- Copy and paste as a monthly process.
+- Colors as information. A formula cannot read "yellow means done".
+- Merged cells in data.
+- Dates as text. 01/02/2026 is January in the US and February in Europe.
+= Separate input, calculation and output, use Tables, and let Power Query do the monthly work.
+
+# viz | Charts that people understand in five seconds
+## What a chart is for
+Our eyes compare lengths very well and angles badly. A good chart uses this. It lets the reader see the answer before reading any number. A bad chart looks nice and needs an explanation.
+## Choose by the question
+| The question | Chart |
+| How did it change over time? | Line |
+| Which is larger? | Horizontal bars, sorted |
+| What is the share of the whole? | Stacked bar, or a pie with two or three parts |
+| Do two numbers move together? | Scatter plot |
+| How are values spread? | Histogram or box plot |
+| What explains the difference? | Waterfall |
+| One important number | A large number with a comparison |
+## Make a weak chart strong
+1. Write the message as the title: "Refused claims doubled since June".
+2. Remove everything that does not help: borders, shadows, most grid lines.
+3. Sort the bars by size.
+4. Use grey for everything and one strong color for the point that matters.
+5. Write the names next to the lines, so nobody must search in a legend.
+6. Add a comparison: last year, target or average.
+## Be honest
+- Bars start at zero. If they start at 95, a difference of 1% looks like double.
+- Two different axes in one chart can show any story. Avoid them.
+- Show the time period and the source.
+- Say if data is missing or not final.
+- Do not use only red and green. About 1 in 12 men cannot see the difference well. Add a word or a sign.
+## A dashboard is read like a newspaper
+> Top: are we fine? 3 to 5 numbers with targets > Middle: what changed? trends > Bottom: where and why? details and lists
+Before you build, ask the users three things. What do you decide each week? Which number do you look at first? What do you do when it is red? If nobody can answer the last one, the number is only decoration.
+## A good KPI
+It has a name, a definition, a source, a target, an owner and an action. "Response time" is not enough. "Minutes from the call to the arrival, median, for urgent calls, target 8, owner: head of operations" is a KPI.
+Watch also for side effects. If people are measured only by speed, quality may fall. So show a second number next to it.
+## Tell it in a meeting
+1. The answer in one sentence.
+2. The chart. Say what the axes are, then point at the place that matters.
+3. The reason, and how sure you are.
+4. What you suggest.
+5. Stop talking and let them ask.
+## Two teams, two numbers
+Marketing says 12,000 active customers, and finance says 9,500. Do not choose a winner. Put both definitions next to each other, count the customers that are only in one list, and show the reason. Then the owners decide, and each number gets its own name.
+## Common mistakes
+- A pie with nine parts.
+- Too many filters. Users get lost.
+- Numbers like 1,234,567.89 where 1.2 million is enough.
+- A dashboard that shows everything and says nothing.
+= First the question, then the chart, then remove half of it. The title says the answer.
+
+# stats | Statistics you can explain to anyone
+## Why we need it
+You ask 100 people and 54 like the new design. Is it really better, or was it chance? Statistics does not give certainty. It tells you how surprised you should be.
+## Describe data
+- **Mean:** all values added and divided by the number. One extreme value moves it.
+- **Median:** the middle value. Strong against extremes.
+- **Standard deviation:** how far values usually are from the mean.
+- **Percentile:** 90% of the values are below the 90th percentile.
+With a bell shape, about 68% of values are within one standard deviation of the mean, and about 95% within two.
+## Why averages behave well
+Throw one die, and each number is equally likely. Throw 30 dice and take the average. It is almost always near 3.5. If you repeat this many times, the averages form a bell, also when the original data has another shape. This is the central limit theorem. It is the reason why we can make statements from a sample.
+```py!
+import random; random.seed(1)
+avg = [sum(random.randint(1, 6) for _ in range(30)) / 30 for _ in range(20000)]
+m = sum(avg) / len(avg); sd = (sum((x - m) ** 2 for x in avg) / len(avg)) ** .5
+print(f"average of the averages {m:.2f}, spread {sd:.2f}")
+print(f"within two spreads: {sum(abs(x - m) < 2 * sd for x in avg) / len(avg):.1%}")
+```
+## A test, step by step
+Old page: 200 of 4,000 visitors buy. New page: 250 of 4,000.
+1. Start with doubt: "there is no difference". This is the null hypothesis.
+2. Ask: if this were true, how often would I see a difference this large or larger by chance? This is the p-value.
+3. If it is rare, below 5%, chance is a bad explanation.
+4. Look at the size too. Is the difference large enough to matter?
+```py!
+from math import sqrt, erf
+a, na, b, nb = 200, 4000, 250, 4000
+p1, p2, p = a / na, b / nb, (a + b) / (na + nb)
+z = (p2 - p1) / sqrt(p * (1 - p) * (1 / na + 1 / nb))
+pval = 2 * (1 - (1 + erf(abs(z) / sqrt(2))) / 2)
+se = sqrt(p1 * (1 - p1) / na + p2 * (1 - p2) / nb)
+print(f"old {p1:.2%}, new {p2:.2%}, p-value {pval:.3f}")
+print(f"the real difference is probably between {p2 - p1 - 1.96 * se:.2%} and {p2 - p1 + 1.96 * se:.2%}")
+```
+What the p-value is not: it is not the chance that the new page is better, and it says nothing about how much better.
+## Two ways to be wrong
+| | In truth no difference | In truth a difference |
+| You say "different" | False alarm (type 1) | Right |
+| You say "no difference" | Right | Missed (type 2) |
+The 5% limit controls false alarms. Power, usually 80%, is the chance to find a real difference. Small effects need many people. Half the effect needs about four times as many.
+## Errors that people make in tests
+- They look every day and stop when it looks good. This makes many false alarms.
+- They test twenty numbers. By chance, one of them will look good.
+- They find no significant result and say "there is no effect". Perhaps the test was too small.
+## Bayes: why a positive test can be wrong
+A disease affects 1 in 100. The test finds 90% of the ill and is right for 95% of the healthy. Take 1,000 people. 10 are ill, and 9 of them test positive. 990 are healthy, and about 50 test positive by mistake. So of 59 positive people, only 9 are ill. That is about 15%. If something is rare, most alarms are false.
+## Cause or only together?
+Ice cream sales and drowning rise together, because both follow the sun. To show a cause, change one thing for a random group. If this is not possible, compare similar groups, or compare the change with a group that was not affected (difference in differences). Say clearly what you could not exclude.
+## Regression in one minute
+A line through points. `price = 50,000 + 200 x square feet` means: one more square foot goes with 200 dollars more, if the other things in the model stay the same. Look at the leftover errors. If they have a pattern, something is missing.
+= A p-value measures surprise, an interval measures size, and only a fair comparison shows a cause.
+
+# finance | Finance and credit risk for data people
+## Three statements, one story
+A bakery sells bread for 100 dollars. The customer pays next month. Flour cost 40.
+- **Income statement:** did we earn? 100 minus 40 is a profit of 60.
+- **Balance sheet:** what do we have and owe? The customer owes us 100.
+- **Cash flow:** did money move? We paid 40 and received nothing. Minus 40.
+So a company can make a profit and still have no money. If you understand this, you understand why finance people check your numbers so carefully.
+## Budget, actual and variance
+Variance is the difference between plan and reality. A good analysis splits it: did we sell more or fewer pieces (volume), or at another price (price)?
+```py!
+plan_q, plan_p, real_q, real_p = 1000, 10.0, 1100, 9.5
+print("total variance ", real_q * real_p - plan_q * plan_p)
+print("because of volume", (real_q - plan_q) * plan_p)
+print("because of price ", (real_p - plan_p) * real_q)
+```
+We sold more, but cheaper. Both parts together give the total.
+## Lending money: what can go wrong
+A bank gives 1,000 people 10,000 dollars each. Some will not pay it back. The bank does not know who, but it can estimate how much it will lose.
+> PD: chance of default > LGD: share that is lost > EAD: amount open at that time > Expected loss: multiply all three
+If PD is 2%, LGD 40% and EAD 10,000, the expected loss is 80 dollars for each customer. The interest must cover it. Capital is for bad years, when losses are higher than expected.
+## The five questions about a borrower
+1. Did they pay before? (history)
+2. Can they pay? (income against debts)
+3. How much of their own money is in it?
+4. Is there security, such as a house?
+5. What is the situation, for example the economy?
+Your features come from these questions: late payments, debt-to-income ratio, use of credit lines, age of the oldest account.
+## Scorecards
+Most banks use logistic regression and turn the result into points. For example, "no late payment: 40 points, one: 15, more: 0". Everyone can explain why a person got 620 points. In the US, a bank must tell a rejected person the main reasons. Data such as race or religion must not be used, and also not fields that replace them, such as some zip codes.
+| Measure | Question it answers |
+| Gini or AUC | Does the score separate good from bad? |
+| KS | Where is the largest distance between both groups? |
+| Calibration | If we say 5%, do 5% really fail? |
+| PSI | Do today's customers look like those in the training? |
+## Compare loans of the same age
+A bank grows fast. Half of its loans are two months old. New loans have had no time to fail, so the total default rate looks low. This is misleading. A vintage analysis groups loans by start month and compares them at the same age: after 6, 12 and 18 months.
+Roll rates look at the way: how many customers move from 30 to 60 days late, and from 60 to 90? A rise in the first step warns you months before the losses come.
+## Rejected customers
+You know only how accepted customers paid. The model has never seen the rejected ones. If you use it for all people, it may be wrong for some. This is called selection bias. Banks use reject inference or accept a small number at random to learn.
+## Reconcile, always
+Finance will not use a report that is wrong by one dollar. Compare your total with the general ledger, explain each difference, and close the month so that old numbers do not change.
+## The default rate rises
+1. Is it real, or did the definition change?
+2. Look at vintages. Are new loans worse at the same age?
+3. Split by channel, region and score.
+4. Did the rules become softer?
+5. Is it the whole market?
+= Profit is not cash, expected loss is three numbers multiplied, and loans are compared only at the same age.
+
+# healthcare | Healthcare data, from the call to the payment
+## Why it is special
+A wrong number in a shop costs money. A wrong number in healthcare can hurt a person. The data is also very private. And the systems were built for care and billing, not for analysis. So correctness, privacy and the meaning of codes are more important than speed.
+## Follow one ambulance trip
+> Call: 911 at 14:02 > Dispatch: unit and times > Care: record by the paramedic > Coding: what was done, in codes > Claim: sent to the insurance > Answer: paid, reduced or refused > Follow-up: correct and send again
+Each step has its own system. Dispatch knows times, care knows symptoms, billing knows money. They often do not share one number. To find a trip that was never billed, you must connect them.
+## Protected health information
+PHI is health information that can be connected to a person. A diagnosis with a name is PHI, and also an appointment date with an address. HIPAA is the US law about it. In daily work it means:
+- Use only the data that the task needs (minimum necessary).
+- Give access by role, and record who looked at what.
+- Encrypt data when it is stored and when it moves.
+- Use a contract (BAA) with every company that handles the data for you.
+- No PHI in logs, in emails, in test systems, or in a public AI tool.
+## Remove what identifies a person
+Safe Harbor means that you remove 18 kinds of identifiers. These include names, dates except the year, full zip codes, phone numbers and record numbers. Expert determination means that a specialist shows that the risk is very small. For research, people often use a limited data set with a data use agreement.
+```py!
+import datetime as d
+p = {"name": "Ann Lee", "mrn": "88123", "zip": "60601", "birth": d.date(1931, 5, 2), "visit": d.date(2026, 1, 5), "diagnosis": "I10"}
+def deidentify(p):
+    age = p["visit"].year - p["birth"].year - ((p["visit"].month, p["visit"].day) < (p["birth"].month, p["birth"].day))
+    return {"zip3": p["zip"][:3], "age": "90+" if age >= 90 else age, "year": p["visit"].year, "diagnosis": p["diagnosis"]}
+print(deidentify(p))
+```
+Three digits of a zip code are allowed only if more than 20,000 people live in the area. In a free text field, names can still hide.
+## The codes
+| Code | For | Example |
+| ICD-10-CM | Diagnosis | I10, high blood pressure |
+| CPT, HCPCS | What was done | A0429, ambulance, basic life support, emergency |
+| LOINC | Lab tests | 4548-4, HbA1c |
+| RxNorm, NDC | Drugs | the exact product |
+| SNOMED CT | Clinical terms | used in health records |
+Codes change each year. Store the valid dates, or old data gets the wrong meaning.
+## How systems talk
+- **HL7 v2:** old messages with lines and the sign |. Still used in most hospitals. ADT messages say that a patient arrived, moved or left.
+- **FHIR:** modern, with JSON and web addresses. A patient, a visit and a lab result are "resources".
+- **X12 837 and 835:** the claim to the insurance, and its answer with the payment.
+## Is it the same person?
+"Jon Smith, 1980-03-02" and "John Smith, 1980-03-02". Exact rules match on several equal fields. Probabilistic matching gives points for similar fields and sends unsure pairs to a person. Joining two different people is worse than missing a pair, because one could get the other's allergy.
+## The money
+- **Clean claim rate:** claims that are accepted at the first try.
+- **Denial rate:** refused claims. Always look at the reason codes.
+- **Days in A/R:** how long until the money comes.
+- **Unbilled trips:** finished work without a claim. This is lost money, and data can find it.
+A trip can have several claims, because a refused one is sent again. If you join trips with claims, count the trips before the join.
+## Numbers do not match between dispatch and billing
+1. Compare one closed day.
+2. Which trips are only on one side? Cancelled calls are normal there.
+3. Look at the time zone and at trips over midnight.
+4. Look at the match rule. Too strict loses trips, and too loose connects wrong ones.
+5. Keep a list of open cases with an owner.
+= Know the way from the call to the payment, protect the person behind each row, and be clear if a row is a trip, a visit or a claim.

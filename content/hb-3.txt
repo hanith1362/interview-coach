@@ -1,0 +1,481 @@
+# analyst
+made: Managers have always asked questions. With computers, companies had many more numbers than answers. The analyst turns a question into a number, and a number into a decision.
+who: Marketing, finance, operations, hospitals, sports clubs and governments.
+alt: Data scientist: for predictions and experiments | BI developer: builds the reports that many people use | Analytics engineer: builds the tables behind them
+know: sql, excel, stats
+like: A doctor. The patient says "I feel bad". The doctor asks, measures, compares with normal values, and then says what to do. || A doctor knows normal values for a human. For your company, you must first find out what is normal.
+l3: Good analysis separates description, explanation and decision. Decompose a metric into factors or segments, and separate rate effects from mix effects. Prefer experiments. Where they are not possible, use difference in differences, regression discontinuity or matched groups, and name the assumptions. Report effect sizes with intervals, and say which decision would change if the number were 10% different.
+biz: E-commerce || Fewer people finish their order. The funnel shows that the loss is at the payment step, only on one phone model.
+biz: Healthcare || Waiting times rise on Mondays. The analysis shows that staff is lower and not that more patients come.
+biz: Telecommunications || Customers leave after a price change. The analyst compares them with customers without the change.
+ba: Answer to "Why did sales fall?" || A page with 12 charts || "Sales fell 8%. 6 points come from the app, where payment failed for two days." || The second answer has a number, a place and a reason. People can act.
+adv: Mix effect || The average order can fall although every customer group spends more, if the group with small orders grows. Always split the average by group.
+adv: Cohorts || Group customers by their first month and follow each group. So you see if newer customers are better or worse than older ones.
+adv: Counterfactual || Ask what would have happened without the action. This is the real comparison, and everything else is only close to it.
+c: Decision > metric > data > check > answer || Order of work
+c: total = customers x orders x amount || Split a number into factors
+c: (new - old) / old || Change in percent
+c: percentage points || Difference between two percentages: 5% to 6% is 1 point or 20%
+c: median, p90 || Typical case and slow case
+doc: Microsoft: data analyst learning path | https://learn.microsoft.com/en-us/training/career-paths/data-analyst
+@tree Which kind of analysis? | Do they ask WHAT happened? -> Report or trend | Do they ask WHY? -> Split by parts and compare groups | Do they ask WHAT IF or DOES IT WORK? -> Experiment or fair comparison | Do they ask WHAT NEXT? -> Forecast or model || The question decides the method. If you answer "why" with a report, people will ask again.
+@time One week of a good analysis | Monday: Ask for the decision and agree on one sentence | Tuesday: Get the data and check it, with counts, empty values and extremes | Wednesday: Compare and split until you find the reason | Thursday: Show a first draft to one user | Friday: Present the answer first, then the proof || Most mistakes happen on Monday, not on Wednesday. A clear question saves days.
+# powerbi
+made: Excel files became too large, and everyone had another version. In 2015, Microsoft released Power BI, which combines data loading (Power Query), a fast engine and reports for many people.
+who: Finance, sales, hospitals, factories, and every company that uses Microsoft 365.
+alt: Tableau: very free visual analysis | Looker: metrics defined as code | Excel: for one person and small tables
+know: modeling, excel, sql
+like: A car. The model is the engine, DAX is the gear stick, and visuals are the paint. People see the paint, but the engine decides how it drives. || You can change the paint in a minute. A bad engine must be built again.
+l3: VertiPaq stores each column with dictionary and run-length encoding, so memory depends on the number of different values. The formula engine plans and the storage engine scans. A slow measure often sends many small queries to the storage engine. Context transition turns a row context into a filter context when CALCULATE is used. Since composite models and Direct Lake, the storage mode is a choice for each table.
+biz: Finance || The CFO sees income against budget each morning, with the same definitions as the accounting system.
+biz: Operations || A control room sees response times by area, and row-level security shows each manager only one area.
+biz: Retail || Store managers get one page on the phone: sales, returns and stock.
+ba: Share of total is wrong || Measure = [Sales] / SUM(Fact[Amount]) gives 100% in each row || DIVIDE([Sales], CALCULATE([Sales], REMOVEFILTERS(Region))) || Both parts had the same filter. The second one removes it for the total.
+adv: Calculation groups || One set of time calculations, such as year to date and last year, works for all measures. You do not write 40 measures.
+adv: Incremental refresh || Only the last days are loaded, and older years stay. It needs the parameters RangeStart and RangeEnd and a source that can filter.
+adv: Version control || PBIP saves the model and the report as text files. Then changes can be reviewed in Git.
+c: CALCULATE([Sales], 'Date'[Year] = 2026) || Change the filter
+c: SAMEPERIODLASTYEAR('Date'[Date]) || Compare with last year
+c: SUMX(Orders, Orders[Qty] * Orders[Price]) || Calculate each row, then add
+c: ALLSELECTED(Region) || Keep the choice of the user
+c: VAR x = ... RETURN x || Steps in a measure
+doc: Power BI documentation | https://learn.microsoft.com/en-us/power-bi/
+doc: DAX reference | https://learn.microsoft.com/en-us/dax/
+@map From source to page | Source > Power Query > Model > DAX measure > Visual > Reader | Most problems start in the first three boxes.
+@n Source || A database, a file or a lakehouse. || Holds the data. || - || Is read by Power Query or directly. || The refresh fails, and people see old data. || I prefer a clean table from the warehouse over a manual file.
+@n Power Query || The cleaning step. || Sets types, removes columns and joins small tables. || Data is rarely ready to use. || Sends work back to the database if it can (query folding). || Without folding, it loads everything and becomes slow. || I check if my steps still fold.
+@n Model || Tables and relationships. || Connects facts and dimensions as a star. || Filters must flow in a clear way. || Is stored in memory and compressed. || A wrong relationship gives wrong totals. || I build the star first and hide the key columns.
+@n DAX measure || A formula with a name. || Calculates for the current filters. || The same definition must work everywhere. || Asks the model again for each cell. || A bad measure makes a page slow. || A measure is calculated when somebody looks, not during the refresh.
+@n Visual || A chart or a table. || Shows one answer. || People understand pictures faster. || Sends one query to the model. || Too many visuals make a slow page. || One page, one question.
+@n Reader || The person who decides. || Uses slicers and reads. || Without a reader, the report is useless. || Sees only the rows that the role allows. || If nobody opens it, ask why. || I test the security with "View as".
+@cmp Calculated column and measure | Column: Refresh: calculate for each row > Store: in memory > View: ready value | Measure: Refresh: nothing > View: read filters > Calculate: now || Use a column to filter or group by it. Use a measure for totals, averages and shares. If you can choose, take the measure, because it needs no memory and follows the filters.
+# excel
+made: VisiCalc and Lotus showed in the early 1980s that a table with formulas can replace hours of work on paper. Excel came in 1985 and is still the most used data tool in the world.
+who: Everyone: accountants, teachers, engineers and managers.
+alt: Google Sheets: good for working together | Power BI: for reports with many readers | A database: when data becomes large or important
+know: 
+like: A very large sheet of squared paper that can calculate. || Paper shows who wrote over a number. Excel does not, unless you protect and check it.
+l3: Excel builds a dependency tree and calculates changed cells again in the right order. Volatile functions such as OFFSET, INDIRECT and TODAY calculate every time and slow down large files. Dynamic arrays return a whole range from one formula. The data model inside Excel uses the same engine as Power BI, so it can hold millions of rows and measures in DAX.
+biz: Finance || A budget file with inputs, rates and results in separate sheets, so that a controller can check it.
+biz: Clinic || Power Query joins twelve monthly files from an insurance company with one click.
+biz: Sales || A small list of customers with conditional colors shows who has not ordered for 60 days.
+ba: Monthly report || Open 12 files, copy, paste, delete titles: 3 hours || Power Query reads the folder: Refresh, 1 minute || The steps are recorded and are the same every month. The times are an example.
+adv: LET and LAMBDA || LET gives names to parts of a formula. LAMBDA makes your own function without a macro.
+adv: Dynamic arrays || FILTER, SORT, UNIQUE and SEQUENCE fill as many cells as they need. You see a # at the end when you refer to the whole result.
+adv: What-if tools || Goal Seek finds the input for a wanted result. Data tables show many results at once. Solver finds the best mix under limits.
+c: =XLOOKUP(id, ids, names, "not found") || Find a value
+c: =SUMIFS(amount, state, "IL", day, ">="&A1) || Sum with conditions
+c: =LET(x, A1*2, x+1) || Name a part
+c: =FILTER(T, T[State]="IL") || All matching rows
+c: Ctrl+T || Make a Table
+c: F4 || Switch between A1 and $A$1
+doc: Excel functions by category | https://support.microsoft.com/en-us/office/excel-functions-by-category-5f91f4e9-7b42-46d2-9bd1-63f26a86c0eb
+@map A file that others can trust | Raw data > Settings > Calculation > Check > Output | Five sheets, five jobs.
+@n Raw data || The sheet or query with the data as it came. || Is replaced each month. || If you change it by hand, nobody can repeat your work. || Feeds the calculation. || Rows are missing. The check sheet must show it. || I never type into the raw data.
+@n Settings || Dates, rates and limits. || Holds every number that a person may change. || A rate inside a formula is invisible. || Is used by the formulas by name. || One wrong rate changes everything, so it has a date and a source. || No fixed numbers inside formulas.
+@n Calculation || Formulas in a Table. || One formula for each column. || Different formulas in one column hide errors. || Reads raw data and settings. || A broken cell is easy to find if all others are the same. || Each column has exactly one formula.
+@n Check || A small area with controls. || Compares count and total with the source. || Trust needs proof. || Reads raw data and output. || It turns red. || I look here before I send the file.
+@n Output || The page for the reader. || Shows few numbers and one chart. || Readers do not want to see formulas. || Reads the calculation. || - || The reader sees the answer and the date of the data.
+# viz
+made: In 1786, William Playfair drew the first line and bar charts to show trade. He understood that the eye finds a pattern faster than the mind reads a table.
+who: Everyone who must explain numbers: analysts, doctors, journalists, engineers.
+alt: A table: when exact values matter | One sentence: when there is only one number | A map: when the place is the message
+know: analyst
+like: A road sign. The driver has two seconds. It has one message, strong contrast and no decoration. || A road sign is the same for everyone. A chart must fit its reader. A manager and an engineer need different ones.
+l3: Perception studies rank visual channels: position and length are read most exactly, then angle, area and color strength. Use color for meaning only: one color for categories without order, light to dark for amounts, two directions for plus and minus. Small multiples compare many groups better than one crowded chart. Show uncertainty with intervals, and write what the reader should see.
+biz: Hospital || A line chart shows waiting time with a target line. Everyone sees the two bad weeks at once.
+biz: Factory || A heat map with hour and machine shows that errors come at the change of shift.
+biz: Shop || A waterfall chart shows which three causes explain the fall in profit.
+ba: Compare 12 regions || Pie chart with 12 colors and a legend || Sorted horizontal bars, one color, the own region marked || The reader sees the order at once and does not search for colors.
+adv: Small multiples || Draw the same small chart for each region with the same axes. The eye finds the different one immediately.
+adv: Index charts || Set all series to 100 at the start. Then you can compare growth, also when sizes are very different.
+adv: Accessible charts || Use enough contrast, text beside the lines, and signs as well as colors. Write the main message as text for screen readers.
+c: Time -> line || Change over time
+c: Rank -> sorted bars || Which is largest
+c: Relation -> scatter || Do two values move together
+c: Spread -> histogram, box plot || How values are distributed
+c: Title = the message || "Costs rose 12% since May"
+doc: Microsoft: tips for Power BI dashboards | https://learn.microsoft.com/en-us/power-bi/create-reports/service-dashboards-design-tips
+@tree Which chart? | Does it change over time? -> Line chart | Do I compare amounts? -> Sorted bars | Do I show parts of one total? -> Stacked bar, or a pie with up to 3 parts | Do I look for a relation between two numbers? -> Scatter plot | Do I explain a change from A to B? -> Waterfall | Is it only one number? -> A large number with a comparison || First say your message in one sentence. The words in the sentence often name the chart: "rose", "largest", "share", "the more, the more".
+@cmp Before and after cleaning a chart | Before: Title: Sales by region > 12 colors > Legend at the side > 3D bars | After: Title: North sells twice as much as East > 1 strong color, rest grey > Names at the bars > Flat, sorted bars || Nothing was added on the right side. Most improvements come from removing things and from a title that says the message.
+# stats
+made: Farmers, doctors and brewers had the same problem: is this result real or luck? William Gosset, who worked for the Guinness brewery, developed the t-test in 1908 to judge small samples of beer.
+who: Medicine, product tests, quality control, insurance and research.
+alt: Machine learning: when prediction matters more than explanation | Simple charts: when the difference is obvious | A full count: when you have all the data
+know: analyst
+like: Tasting soup. You stir it well and take one spoon. You do not have to eat the whole pot. || A spoon is enough only if the pot was stirred. If your sample is not random, more spoons do not help.
+l3: A confidence interval and a test are two views of the same calculation. Power depends on effect size, variance, sample size and the significance level. Checking a test every day raises the false alarm rate, unless you use sequential methods. Many comparisons need a correction, such as Holm or false discovery rate. Regression estimates are causal only under strong assumptions: no hidden common causes, no colliders, and the right form.
+biz: E-commerce || Two versions of a page are shown to random visitors. After two weeks, the test says if the difference is more than luck.
+biz: Medicine || A new drug lowers blood pressure by 4 points, and the interval is 1 to 7. The doctor asks if this is enough to matter.
+biz: Factory || Every hour, five screws are measured. If the average leaves the normal range, the machine is stopped.
+ba: Report a test result || "p = 0.03, significant!" || "Sales rose by 2.1 points, probably between 0.4 and 3.8. The cost is paid back above 1 point." || The second sentence helps to decide. The first does not.
+adv: Difference in differences || Compare the change in a treated group with the change in an untreated group. It works if both would have moved in the same way without the action.
+adv: Bootstrap || Draw many samples from your own data with replacement and calculate the number each time. The spread shows how sure you are, also for a median.
+adv: Bayesian view || Start with what you believe, add data, and get a new belief. The result is a sentence such as "there is an 87% chance that B is better".
+c: mean ± 1.96 x sd / sqrt(n) || 95% interval for a mean
+c: z = (p1 - p2) / se || Test for two shares
+c: power 80%, alpha 5% || Usual plan for a test
+c: type 1 = false alarm, type 2 = missed || Two kinds of errors
+c: correlation is not causation || Ask what else could explain it
+doc: NIST: engineering statistics handbook | https://www.itl.nist.gov/div898/handbook/
+@map A fair test from start to end | Question > Random groups > Measure > Compare > Decide | Every box protects you from one kind of mistake.
+@n Question || One sentence with one main number. || Says what you want to know and which effect matters. || If you look at twenty numbers, one looks good by luck. || Decides how many people you need. || A question changed later makes the result worthless. || I write the main metric and the smallest useful effect before the start.
+@n Random groups || Chance decides who gets what. || Makes both groups similar. || Without it, eager customers choose the new version, and it looks better. || Sends each person to one version for the whole test. || Check the sizes. 60 to 40 instead of 50 to 50 means that something is broken. || Randomization also balances things that I did not measure.
+@n Measure || Collect the result for the planned time. || Counts people and results. || Weekdays differ, so full weeks are needed. || Writes to one table. || Lost events make the test useless, so I test the tracking first. || I do not stop early because it looks good.
+@n Compare || Calculate difference, interval and p-value. || Shows size and surprise. || Our eyes see patterns in luck. || Uses the numbers of both groups. || Too few people give a wide interval. || I report the interval and not only p.
+@n Decide || People choose. || Compares benefit, cost and risk. || A significant result can still be too small. || Uses the result and the business view. || - || I say what I would do, and how sure I am.
+# finance
+made: Lending is thousands of years old. In the 1950s, Bill Fair and Earl Isaac showed that a formula with a few facts predicts repayment better than the feeling of a bank clerk. From this came the credit score.
+who: Banks, card companies, insurance companies and online lenders.
+alt: Rules by hand: easy, but coarse | Machine learning: stronger, but harder to explain | Human decision: for large and special loans
+know: stats, ml, sql
+like: Lending money to 100 friends. You do not know who will not pay back, but you can guess that about two of them will not. So you plan for it. || Friends are independent. In a crisis, many customers fail at the same time, and the average no longer helps.
+l3: PD, LGD and EAD can be measured at a point in time or through the cycle. Under IFRS 9 and CECL, expected losses over the life of a loan must be booked early, with several economic scenarios. Model risk rules ask for independent validation, monitoring and documentation. Reject inference, population stability and overrides decide if a scorecard still works in real life.
+biz: Card company || If a customer uses 95% of the limit for three months, the chance of default is higher. The bank lowers the limit or offers a plan.
+biz: Car loans || The loss after a default is lower than for a card, because the bank can sell the car. LGD is lower.
+biz: Accounting || The bank sets money aside today for losses that it expects over the life of the loans.
+ba: Default rate rises from 3% to 4% || "The customers are getting worse." || "At 12 months, loans from the new app fail at 7%, all others at 3% as before." || Same data, split by channel and age. Now someone can act.
+adv: Weight of evidence || Each group of a feature gets a number that shows how much more often good customers are in it. Scorecards use this to make a non-linear feature simple.
+adv: Stress test || What happens if unemployment doubles? PD and LGD are calculated again with bad values, and the bank checks if its capital is enough.
+adv: Fairness || Compare approval and default rates between groups. Remove fields that stand for protected facts, and document the test.
+c: EL = PD x LGD x EAD || Expected loss
+c: DTI = monthly debt / monthly income || Can they pay?
+c: Utilization = balance / limit || Use of the credit line
+c: Gini = 2 x AUC - 1 || Quality of a score
+c: 30, 60, 90 days past due || Usual steps of delay
+doc: FDIC: credit card activities, scoring and modeling | https://www.fdic.gov/regulations/examinations/credit_card/ch8.html
+@map From application to loss | Application > Score > Decision > Repayment > Collection > Loss | Data is born at every step.
+@n Application || A person asks for money. || Gives income, job and amount. || The bank must know who asks. || Is enriched with bureau data. || Wrong or false data. Checks and documents help. || I keep the data as it was on that day, because the model must not see the future.
+@n Score || A model turns facts into a number. || Estimates the chance of default. || Thousands of decisions must be fast and equal. || Goes to the decision rules. || The world changes and the score gets worse, so it is monitored. || I can explain which facts lowered the score.
+@n Decision || Rules with limits. || Says yes, no or "a person must look". || Risk, law and business meet here. || Uses score and policy. || A wrong limit lets in too much risk. || A rejected customer must be told the main reasons.
+@n Repayment || The customer pays each month. || Creates the history. || This is the truth that the model wanted to predict. || Feeds the next model. || Payments come late: 30, 60, 90 days. || I compare loans at the same age, by start month.
+@n Collection || The bank tries to get its money. || Calls, new plans, sale of the car or house. || Often a part can be saved. || Changes how much is lost. || It costs time and money. || Collection decides the LGD.
+@n Loss || What is not paid back. || Is booked. || The interest of all customers must cover it. || Goes into PD, LGD and EAD of the next year. || A crisis makes it larger than expected. For this the bank holds capital. || Expected loss is covered by the price, and unexpected loss by capital.
+# genai
+made: In 2017, Google researchers published the transformer. In the following years, companies trained larger and larger models on text. In November 2022, ChatGPT showed everyone what this can do.
+who: Customer service, programmers, doctors who write notes, lawyers who read contracts, and data teams.
+alt: Rules or search: for clear, fixed questions | Classic machine learning: for tables and numbers | A small language model: for one simple task on your own server
+know: python, dl, network
+like: A new colleague who has read very much, speaks all languages and never says "I am not sure" by himself. || A colleague remembers your last talk. The model starts from zero each time, unless your program gives it the history.
+l3: Models are pretrained to predict tokens, then tuned with instructions and human or AI feedback. Decoding uses cached keys and values, so the first token is slow and the next ones are fast. Quality in a product comes from context: what you retrieve, how you order it and what you leave out. Agents add planning, tools and memory, and every step adds cost, delay and risk. Security must be outside the model: rights, sandboxes, approval and logs.
+biz: Insurance || The system reads a letter, finds the claim number and writes a draft answer. A person checks and sends it.
+biz: Healthcare || A visit is turned into a short note. The doctor reads and corrects it before it is saved.
+biz: Data team || An assistant explains why a pipeline failed and suggests a fix. A person approves it.
+ba: Sort 10,000 messages || Long prompt, large model, one by one: slow and expensive || Short prompt with 3 examples, small model, batch mode, fixed JSON || Similar quality for this simple task at much lower cost. Always prove it with your own test set.
+adv: Structured output || Many APIs can force the answer into a JSON schema. Your program then does not have to guess where the answer is. Check the values as well, because a valid form can hold a wrong fact.
+adv: Prompt caching || If the start of the prompt stays the same, the provider can reuse the work. Put fixed text first and changing text last.
+adv: Several agents || Split the work only if one agent has too many tools or topics. More agents mean more messages, more cost and more places for errors.
+c: system, user, assistant || Roles of messages
+c: max_tokens, temperature || Length and variation
+c: tools=[{name, description, input_schema}] || Describe what the model may ask for
+c: "Answer only from the text. If it is not there, say so." || Rule against invented facts
+c: evaluate(prompt_v2, test_set) || Measure each change
+doc: Anthropic: building effective agents | https://www.anthropic.com/engineering/building-effective-agents
+@map An agent at work | User > Agent program > Language model > Tools > Guardrails > Answer | The program is in control, not the model.
+@n User || A person with a task. || Asks: "Why was claim C7 refused?" || - || Talks to the agent program. || The question can be unclear. The agent should ask back. || I show the user what the agent can and cannot do.
+@n Agent program || Your code. || Keeps the history, calls the model and runs tools. || The model cannot do anything alone. || Is between user, model and tools. || Without a step limit it can run forever. || The loop, the limits and the logs are my code.
+@n Language model || The part that reads and writes. || Chooses the next step or writes the answer. || Language and planning are hard to program with rules. || Gets text and gives text or a tool request. || It can be slow, down or wrong. I need a timeout and a second plan. || The model suggests, and my code decides.
+@n Tools || Functions and APIs. || Look up a claim, send a mail, run a query. || The model has no access to your systems. || Are run by the program with fixed inputs. || They return a clear error, so the model can try another way. || Each tool has the smallest rights that it needs.
+@n Guardrails || Checks around the model. || Check inputs, rights, amounts and private data. || Text from outside can contain bad instructions. || Stop a step or ask a person. || Without them, one bad document can cause damage. || Important actions need the approval of a person.
+@n Answer || The result for the user. || Gives the reason and the source. || People must be able to check it. || Is logged with cost and time. || A wrong answer goes into the test set. || I measure answers with a fixed list of questions.
+@tree Prompt, RAG, agent or fine-tuning? | Is it one clear task with all facts in the text? -> A good prompt | Are the facts in your documents? -> RAG | Must it act in other systems? -> Agent with tools | Must it follow a special style in thousands of cases? -> Fine-tuning || Start at the top. Each step down costs more work. Many projects never need the third or fourth step.
+# ai
+made: Language models do not know your documents and sometimes invent facts. In 2020, researchers at Facebook AI described retrieval-augmented generation: first search, then write.
+who: Companies with many documents: HR rules, manuals, contracts, medical guidelines.
+alt: Normal search: if a list of links is enough | Long context: put all text into the prompt if it is small | Fine-tuning: for style, not for facts
+know: genai, databases
+like: An exam with open books. The student may look into the book, finds the right page and then writes the answer. || A student notices when the page is wrong. The model may use a wrong page without any doubt.
+l3: Retrieval quality limits everything after it. Combine sparse (BM25) and dense search with rank fusion, then rerank with a cross-encoder. Chunks lose context, so add the title or a short summary to each. HNSW trades memory and build time for recall, controlled by M and ef. Filters by rights must be applied inside the search, or the top results may be empty after filtering. Evaluate retrieval (recall@k, MRR) and generation (faithfulness, relevance) separately.
+biz: Hospital || A nurse asks about a rule for a rare medicine. The answer shows the guideline, the page and the date.
+biz: Manufacturing || A technician describes an error, and the system finds the right page out of 4,000 pages of manuals.
+biz: Bank || An employee asks about a loan rule. The system searches only documents that this person may read.
+ba: Question with an exact code: "form W-8BEN" || Only vectors: finds text about tax forms in general || Hybrid: word search finds the exact form, vectors add related text || Meaning and exact words are different strengths. Use both.
+adv: Parent and child parts || Search in small parts, because they are exact. Give the model the larger section around the hit, because it needs context.
+adv: Graph and structured data || Some questions need relations or sums, not text. Then use SQL or a graph as a second tool next to the vector search.
+adv: Freshness || Each document has a valid date and a version. Old versions stay for the record but are filtered out for answers.
+c: chunk size, overlap || How the text is cut
+c: top_k || How many parts are found
+c: cosine similarity || Nearness of meaning
+c: recall@5 || Is the right part in the first five?
+c: CREATE INDEX ON docs USING hnsw (emb vector_cosine_ops) || Index in pgvector
+doc: pgvector | https://github.com/pgvector/pgvector
+@map RAG from document to answer | Documents > Chunks > Embedding model > Vector index > Search and rerank > Language model > Answer | The first four steps run before any question.
+@n Documents || PDF, Word, web pages. || Contain the knowledge. || The model has never seen them. || Are read and cleaned. || Old or wrong text gives old or wrong answers. || Quality starts with the source: owner, date and rights.
+@n Chunks || Parts of some hundred words. || Hold one idea each. || A whole book is too long, and one sentence is too short. || Go to the embedding model with title and page. || If a table is cut in half, its meaning is lost. || I cut at headings and test two or three sizes.
+@n Embedding model || Turns text into numbers. || Puts similar meanings close together. || A computer cannot compare meaning in words. || Is used for documents and for questions. || If you change the model, all vectors must be calculated again. || The same model must be used on both sides.
+@n Vector index || A store for vectors with a fast search. || Finds the nearest ones among millions. || Comparing with each one is too slow. || Holds text, vector, date and rights. || It can be built again from the documents. || The index is approximate. It trades a little accuracy for speed.
+@n Search and rerank || Finds candidates and sorts them. || Combines word search and vector search, then orders them again. || The first result is often not the best. || Filters by the rights of the user. || If the right part is missing here, no model can save the answer. || I measure recall at 5 before I look at the answers.
+@n Language model || Writes the answer. || Uses only the parts that it gets. || People want an answer and not ten links. || Gets the question, the parts and the rules. || It may add something that is not in the text. || I tell it to name sources and to say "not found".
+@n Answer || Text with sources. || Shows the user where it comes from. || Trust needs a way to check. || Goes to the user and to the log. || Bad answers go into the test set. || I test search and answer separately.
+# ml
+made: In 1959, Arthur Samuel let a computer learn to play checkers. He did not write the strategy, he let it learn from games. Today, more data and faster computers make the same idea useful everywhere.
+who: Banks (fraud), shops (recommendations), hospitals (risk), factories (failures), energy companies (forecasts).
+alt: Rules: if you can write them down | Statistics: if you want to explain and not only predict | Language models: for text
+know: python, stats, sql
+like: Teaching a child what a dog is. You do not give a definition. You show many dogs, and also cats. || A child learns from five examples and has common sense. A model needs many examples and knows only what was in them.
+l3: Generalization depends on the data split: use time-based or grouped splits when rows are related. Tune with nested or separate validation data and touch the test set once. Calibrated probabilities matter when costs decide the threshold. Class imbalance is usually better handled with thresholds and weights than with synthetic data. Explain with permutation importance or SHAP, and remember that they explain the model and not the world.
+biz: Hospital || The model lists patients with a high risk of coming back within 30 days. A nurse calls them.
+biz: Retail || A forecast of sales for each store and day decides how much bread is baked.
+biz: Banking || Each payment gets a fraud score. Above a limit, the customer must confirm it.
+ba: Fill missing values || Average of the whole table, then split into training and test || Split first, calculate the average only from the training part, inside a pipeline || In the first way, the test data has already influenced the model. The score is too good.
+adv: Gradient boosting in practice || Set a small learning rate, many trees and early stopping on validation data. Depth and the number of leaves control how complicated it gets.
+adv: Point-in-time features || For each training row, use only what was known at that moment. A feature store or a careful AS OF join does this.
+adv: Uplift || Do not ask who will buy, but who will buy because of the coupon. This needs an experiment.
+c: train / validation / test || Learn, choose, prove
+c: Pipeline(steps=[...]) || Preparation and model as one object
+c: recall = TP / (TP + FN) || How many real cases were found
+c: precision = TP / (TP + FP) || How many alarms were right
+c: cross_val_score(model, X, y, cv=5) || Five different tests
+doc: scikit-learn user guide | https://scikit-learn.org/stable/user_guide.html
+@map The machine learning life cycle | Question > Data > Features > Training > Evaluation > Deployment > Monitoring | After the last box, you start again at the first.
+@n Question || The decision behind the model. || Says who does what with the prediction. || Many models fail because nobody uses them. || Defines the target and the metric. || The model answers the wrong question very well. || I start with the action, not with the algorithm.
+@n Data || Old cases with the known answer. || Shows the model what happened. || Without answers there is nothing to learn. || Comes from the warehouse, with a date. || Missing groups lead to a model that is bad for them. || I check who is not in the data.
+@n Features || Facts that are known before the answer. || Describe each case. || Good features matter more than a clever model. || Are calculated in the same way for training and use. || A feature from the future makes the score too good. || For each feature I ask if I know it at that moment.
+@n Training || The model learns. || Changes its numbers until the error is small. || - || Uses only the training part. || It can learn noise by heart. || I start with a simple model as a baseline.
+@n Evaluation || The honest exam. || Tests on data that the model has never seen. || A score on training data proves nothing. || Compares with the baseline and between groups. || The wrong metric hides the problem. || I choose the metric by the cost of each mistake.
+@n Deployment || The model goes to work. || Writes predictions into a table or answers through an API. || A model in a notebook helps nobody. || Is saved with a version. || I can go back to the old version. || I start with batch if nobody needs the answer at once.
+@n Monitoring || Watching after the start. || Compares inputs, predictions and later the truth. || The world changes. || Gives an alarm and starts a new cycle. || The model gets worse and nobody notices. || I check the data first, before I train again.
+# dl
+made: The idea of artificial neurons is from the 1940s. It became strong around 2012, when graphics cards and large image collections made it possible to train networks with many layers.
+who: Phones (speech), cars (cameras), hospitals (images), translation, search and all language models.
+alt: Gradient boosting: for tables | Classic image or text features: for small data | A ready model through an API: if you do not need your own
+know: python, ml
+like: A factory line. The first workers find simple shapes, the next combine them into parts, and the last one says "this is a cat". || Workers understand what they do. A network has only numbers, and nobody told it what an eye is.
+l3: Training needs stable signals: normalization, residual connections and good starting weights. AdamW with warmup and a falling learning rate is common for transformers. Attention costs grow with the square of the length, so there are special ways to save memory. Fine-tuning with LoRA changes small extra matrices and not all weights. Quantization stores weights with 8 or 4 bits for faster and cheaper use.
+biz: Medicine || A network marks places in an X-ray that a doctor should look at first.
+biz: Manufacturing || A camera looks at each bottle and finds broken ones.
+biz: Customer service || Speech becomes text, and the text is sorted by topic.
+ba: Train a text classifier with 800 examples || A new network from zero: 61% right || A ready language model, only the last part trained: 88% right || The ready model already knows the language. The numbers are an example.
+adv: Transfer learning || Take a trained model, keep most layers fixed and train the last ones. This is the normal way with little data.
+adv: LoRA || Train only small additional matrices. A large model can be adapted on one good graphics card.
+adv: Mixed precision || Use 16-bit numbers for most calculations. Training is faster and needs less memory, with almost the same quality.
+c: loss.backward(); optimizer.step(); optimizer.zero_grad() || One learning step
+c: model.eval(); torch.no_grad() || Use the model without learning
+c: Dropout, weight decay, early stopping || Against overfitting
+c: batch size, learning rate, epochs || The three most important settings
+c: softmax || Turns scores into shares that add up to 1
+doc: PyTorch tutorials | https://pytorch.org/tutorials/
+@map Inside a language model | Text > Tokens > Embeddings > Attention > Feed-forward layer > Next token | Attention and feed-forward repeat many times.
+@n Text || Your question. || Is the start for the model. || - || Is cut into tokens. || Unclear text gives unclear answers. || The model sees only what is in the context window.
+@n Tokens || Pieces of words with a number. || Turn text into a list of numbers. || A network can only calculate with numbers. || Each number points to a row in the embedding table. || Rare words become many tokens, and this costs more. || I count tokens, because length and price depend on them.
+@n Embeddings || A list of numbers for each token, plus its position. || Give a first meaning. || A simple number has no meaning. || Go into the first layer. || Without position, "dog bites man" and "man bites dog" would look the same. || Similar words have similar vectors.
+@n Attention || Each token looks at the others. || Mixes in information from the important ones. || Meaning depends on the context. || Compares queries with keys and mixes the values. || Very long text needs much memory. || Attention answers: which other words matter for this word?
+@n Feed-forward layer || A small network for each token. || Works on the mixed information. || Much of the learned knowledge is here. || Gives the result to the next attention layer. || - || A model repeats attention and feed-forward dozens of times.
+@n Next token || A list of chances for all possible tokens. || One is chosen and added to the text. || Writing is repeated guessing. || Goes back to the start for the next round. || A wrong token can lead the whole answer in a wrong direction. || The model writes one token after the other. It does not plan the whole text in advance.
+# mlops
+made: Many companies had good models that never left the laptop. The tools of software teams, such as versions, tests and releases, were adapted for models. This became MLOps.
+who: Teams with more than one model in daily use.
+alt: A ready platform: Databricks, SageMaker, Vertex AI, Azure ML | Simple start: a script, a schedule and a table | A model API from a provider: no own operation
+know: ml, linuxgit, containers
+like: A restaurant and not one good dinner. You need the same quality every day, also when the chef is on holiday. || Food stays good if the recipe is the same. A model can get worse with exactly the same code, because the world changes.
+l3: Treat training as a pipeline with versioned data, code, parameters and environment. Promote by alias and not by copying files. Online serving needs latency budgets, feature freshness and fallbacks. Monitor inputs, outputs, delayed labels and segments. Automated retraining needs gates: data checks, comparison with the current model and a way back.
+biz: Bank || The fraud model gets a new version each month. For one week it only runs in the shadow of the old one.
+biz: Shop || A forecast runs each night in batch. If it fails, the forecast of yesterday is used.
+biz: Hospital || Every prediction is saved with the model version, so a decision can be explained later.
+ba: Release a new model || Copy the file over the old one on Friday evening || Shadow, then 5% of traffic, compare, then all. The old version stays ready. || A bad model is noticed when it affects few people, and going back takes seconds.
+adv: Feature store || One definition for each feature, history for training and fast values for the live system.
+adv: Serving on GPUs || Batching several requests, caching and smaller number formats raise the use of an expensive card.
+adv: LLMOps || Versions for prompts, documents and test questions. Traces show each step of an agent with cost and time.
+c: mlflow.log_params / log_metric || Write down a training run
+c: models:/claim_refusal@champion || Load the current model by alias
+c: docker build -t score:v7 . || Image for the service
+c: p95 latency || 95% of answers are faster than this
+c: PSI > 0.25 || Clear change of an input
+doc: MLflow documentation | https://mlflow.org/docs/latest/
+@map A model in daily work | Training pipeline > Registry > Service > Application > Monitor | The monitor closes the circle.
+@n Training pipeline || Steps that run automatically. || Checks data, trains and evaluates. || A training by hand cannot be repeated. || Writes the model and its numbers to the registry. || If the data check fails, no new model is made. || Data, code, settings and result all have a version.
+@n Registry || A store for models. || Keeps versions, and an alias points to the current one. || You must know what is in use. || Is read by the service. || The service keeps the model that it has already loaded. || I release by moving an alias, and I go back in the same way.
+@n Service || A program with the model inside. || Checks the input and answers. || Other systems should not need Python. || Gets requests over HTTP. || Several copies run. If the model is down, a simple rule answers. || Input checks and the model version are part of each answer.
+@n Application || The product that people use. || Shows or uses the prediction. || Only here a prediction becomes useful. || Calls the service and saves what happened after it. || It must also work without an answer. || I plan what the user sees when the model does not answer.
+@n Monitor || Dashboards and alarms. || Watches speed, inputs, predictions and quality. || Models fail quietly. || Reads logs and later the real results. || Nobody notices the damage. || First I check if the data changed, then I decide about new training.
+# lc
+made: People have wanted to ask databases in normal language since the 1970s. It worked badly until language models became good at writing SQL around 2023. LangChain appeared in 2022 to connect models with tools and data.
+who: Companies that want managers to get answers without waiting for an analyst.
+alt: A good dashboard: for questions that come every week | Databricks Genie, Snowflake Cortex Analyst, Power BI Copilot: ready products | A semantic layer with a menu: safe and simple
+know: sql, genai, python
+like: An interpreter between a guest and the kitchen. The guest speaks normal language, and the kitchen understands only orders in a fixed form. || An interpreter asks when something is unclear. A model often guesses, unless you tell it to ask.
+l3: Accuracy on public benchmarks does not transfer to real schemas with hundreds of tables and private terms. The largest gains come from a small curated schema, column descriptions, example queries that are chosen by similarity, and value lookup ("Illinois" is stored as "IL"). Validate with a parser, run with a read-only role and a timeout, and compare result sets for evaluation. Constrain important metrics through a semantic layer.
+biz: Retail || A store manager asks: "Which products did not sell last week?" and gets a table with the query below it.
+biz: Hospital || Only approved views without names can be used, so no patient can be found.
+biz: Finance || Revenue comes from the semantic layer, so the answer is equal to the official report.
+ba: Prompt for the model || All 400 tables, no explanation: often wrong joins || 6 clean views, one sentence for each column, 5 tested examples || The model has fewer ways to be wrong. This helps more than a larger model.
+adv: Ask back || If "best customers" can mean revenue or number of orders, the system should ask. Teach it with examples of unclear questions.
+adv: Value lookup || Search the real values of a column first. Then "St. Francis" finds the right spelling in the database.
+adv: LangGraph || A graph with steps, conditions and saved state. After an error, it goes back to the writing step, and a person can approve the query.
+c: sqlglot.parse_one(sql) || Read SQL safely before running it
+c: GRANT SELECT ON VIEW v TO ROLE ai_reader || Smallest rights
+c: LIMIT, statement timeout || Protect the database
+c: execution accuracy || Same result as the correct query?
+c: few-shot examples || Question and SQL pairs in the prompt
+doc: LangGraph documentation | https://docs.langchain.com/oss/python/langgraph/overview
+@map A question becomes SQL | Question > Find tables > Write SQL > Check > Database > Answer | Two boxes protect you: Check and Database.
+@n Question || Normal language. || "How many claims were denied in May?" || - || Goes to the search for tables and terms. || It can have two meanings. The system should ask back. || I collect real questions, because they become my test set.
+@n Find tables || A search over views, columns and terms. || Chooses the few that fit. || Too many tables confuse the model. || Gives descriptions and examples to the model. || With the wrong table, everything after it is wrong. || A small set of clean views is the best improvement.
+@n Write SQL || The language model. || Writes one SELECT. || - || Uses tables, terms and examples from the prompt. || It may invent a column. The database error helps it to correct this. || I limit it to two or three tries.
+@n Check || Your code with a SQL parser. || Allows only one SELECT on approved views and adds a limit. || The model cannot be trusted with rights. || Stops the query or lets it pass. || A weak check is dangerous, so the database has its own limits as well. || The parser is the second wall, and the read-only role is the first.
+@n Database || The warehouse with a special user. || Runs the query with a time limit. || Real protection must be here. || Gives rows back or an error. || A heavy query is stopped by the limit. || The user behind the question must have the right to see each row.
+@n Answer || Number, short text and the query. || Shows how it was calculated. || People must be able to check it. || Goes to the user and the log. || A wrong answer becomes a new test. || I always show the filter that was used, for example the dates.
+# healthcare
+made: Hospitals began to use computers for bills, later for patient records. Each system was built alone. Standards such as HL7 (1987) and FHIR help them to talk to each other. HIPAA (1996) protects patients in the US.
+who: Hospitals, ambulance services, insurance companies, drug companies and public health offices.
+alt: Ready platforms: Epic, Oracle Health | Cloud services for FHIR: for exchange with other systems | Own warehouse: for analysis
+know: sql, etl, security
+like: One patient, five doctors, five paper folders. Your job is to put the pages into one folder and to lock it. || Paper has a name on each page. Digital systems use different numbers for the same person, and a wrong match is dangerous.
+l3: Analytical models such as OMOP map local codes to standard concepts. Patient matching uses exact rules and scores, and it needs review and a way to undo a merge. Claims have versions, reversals and adjustments, so the last status must be calculated. FHIR gives resources with references, and bulk export moves large groups. Row-level access, audit logs and minimum necessary apply to analysts as well.
+biz: Ambulance service || Dispatch and billing are matched by date, unit and time. Trips without a claim are listed every morning.
+biz: Insurance || The reasons for refused claims are counted by payer. One missing document causes a third of them.
+biz: Public health || Hospitals report cases each day without names. A sudden rise in one area is seen early.
+ba: Match two systems || Join on patient name and date: 71% matched, some wrong || Rule 1: trip number. Rule 2: unit + day + time within 10 minutes. Rest: list for a person || More matches, and each match shows its rule. The numbers are an example.
+adv: OMOP || A common table design for research. The same study code can run in many hospitals.
+adv: Tokenization || Names are replaced by codes that are the same in several datasets. Researchers can connect data without seeing who it is.
+adv: Consent || A patient can allow one use and refuse another. The rule must travel with the data.
+c: ICD-10, CPT, HCPCS, LOINC, RxNorm, SNOMED || Codes for illness, work, lab, drugs and terms
+c: 837 / 835 || Claim and payment message
+c: ADT^A01 || HL7 message: patient admitted
+c: GET /Patient/123 || Read one patient with FHIR
+c: Safe Harbor: 18 identifiers || Remove them to make data de-identified
+doc: HL7 FHIR | https://hl7.org/fhir/
+doc: HHS: HIPAA for professionals | https://www.hhs.gov/hipaa/for-professionals/index.html
+@map Healthcare data integration | Dispatch & Patient record & Billing > Interface > Protected zone > Matching > Reports | Three systems become one picture.
+@n Dispatch || The system for calls and vehicles. || Knows times, places and units. || Help must arrive quickly. || Sends trips to the interface. || Calls are written on paper and typed in later, so times can be wrong. || One row here is one trip.
+@n Patient record || The medical system (EHR). || Knows diagnoses, drugs and results. || Doctors need the history. || Sends HL7 or FHIR messages. || Messages wait in a queue and come later. || I use only the fields that the question needs.
+@n Billing || The system for claims. || Knows what was charged and paid. || The service must be paid. || Sends claims and gets answers from payers. || A refused claim is sent again and becomes a second row. || One trip can have several claims.
+@n Interface || The program that receives messages. || Checks and translates formats and codes. || Each system speaks another language. || Writes to the protected zone. || It keeps the original message, so it can be read again. || I count messages in and out every hour.
+@n Protected zone || Encrypted storage with strict rights. || Holds raw health data. || The law and the patient demand it. || Few roles may read it, and each access is logged. || An incident must be reported by fixed rules. || Analysts get views without names.
+@n Matching || Rules that connect the same trip or person. || Links dispatch, record and billing. || There is no common number. || Saves the rule and a score for each link. || A wrong link is worse than a missing one. || Unsure pairs go to a person.
+@n Reports || Pages for operations and finance. || Show response time, open cases and refused claims. || Numbers lead to action. || Read only clean tables without names. || They show the time of the last load. || I agree on each definition with both teams.
+# research
+made: After the thalidomide tragedy around 1960, countries demanded proof that a drug works and is safe. Clinical trials got strict rules, so that hope and money cannot decide.
+who: Drug companies, universities, hospitals and contract research organizations.
+alt: Real-world data: cheaper and larger, but less certain | Animal or lab studies: before people | Registries: for rare diseases
+know: stats
+like: A fair race. All runners start at the same line, the referee does not know them, and the rules are written before the start. || Runners can be watched all the time. Patients go home, forget pills and move away. The plan must say how to handle this.
+l3: The estimand framework (ICH E9 R1) defines treatment, population, variable, intercurrent events and summary measure before the analysis. ICH E6(R3) moves good clinical practice towards risk-based quality. Blinded data review, prespecified analysis and controlled unblinding protect the result. Each derived value must be traceable from the table to the source.
+biz: Heart drug || 4,000 patients, half get the new drug, half the old one. After two years, heart attacks are compared.
+biz: Vaccine || Thousands of healthy people take part, because serious side effects can be rare.
+biz: Rare disease || Only 60 patients exist. A registry is used as the comparison group.
+ba: Handle a strange value after the lock || Correct it quickly in the dataset || Report, assess, decide in the team, document, and unlock only if needed || The result can be trusted only if every change is visible.
+adv: Interim analysis || An independent group looks at the data during the study and can stop it early. Special limits prevent false success.
+adv: Adaptive design || Some parts can change during the study, such as the dose, but only by rules that were written before.
+adv: Decentralized studies || Visits by video and devices at home. More data arrives, with new questions about quality and privacy.
+c: Protocol, SAP, CRF, EDC || Plan, statistics plan, form, data system
+c: ITT, safety, per protocol || Who is counted
+c: AE, SAE || Adverse event, serious adverse event
+c: MedDRA, WHODrug || Dictionaries for events and drugs
+c: Query -> answer -> closed || Life of a question about a value
+doc: ICH: efficacy guidelines | https://www.ich.org/page/efficacy-guidelines
+@time A study from idea to result | Month 0: Protocol and statistics plan are written | Month 3: First patient, first visit | Month 20: Last patient, last visit | Month 21: Last questions are closed, the database is locked | Month 21: Unblinding, now the team learns who got what | Month 23: Tables and the study report are ready || The order matters. The plan comes before the data, and the lock comes before the unblinding. The months are an example.
+@map The way of one value | Clinic > EDC system > Query > Lock > SDTM > ADaM > Table | Every step leaves a trace.
+@n Clinic || A nurse measures blood pressure. || Writes the value into the record. || The patient is the source of everything. || Enters it into the EDC system. || A value was not measured. It stays missing and is never invented. || I respect missing values. They are information too.
+@n EDC system || A web form for studies. || Saves the value with time and name. || Paper is slow and full of errors. || Runs checks and sends questions back. || The audit trail keeps old and new values. || No value disappears. Changes are visible.
+@n Query || A question about a value. || "1200 mmHg: is this correct?" || Mistakes must be corrected at the source. || Goes to the clinic and comes back with an answer. || Open queries delay the lock. || I never correct a value by myself.
+@n Lock || The end of data changes. || Makes the database read-only. || The analysis must not influence the data. || Gives the final data to programmers. || Unlocking needs a formal decision. || After the lock, I report findings and do not repair them.
+@n SDTM || Standard tables of collected data. || Gives each fact a fixed place. || Reviewers know where to look. || Is the source for ADaM. || Rule checks find mistakes. || SDTM holds what was collected.
+@n ADaM || Tables ready for analysis. || Adds baseline, change and flags. || Statistics should need only one simple step. || Is the source for tables. || A second programmer checks it. || ADaM holds what was analyzed.
+@n Table || The result in the report. || Shows numbers for each group. || Doctors and agencies decide with it. || Can be followed back to the clinic. || One wrong number damages the trust in all others. || I can explain each number back to its source.
+# clinicalr
+made: R was created in the 1990s by two statisticians in New Zealand. It is free and made for statistics. Drug companies used SAS for decades and now build common R packages together, known as the pharmaverse.
+who: Statisticians and programmers in drug companies, CROs, universities and agencies.
+alt: SAS: the long-time standard | Python: general language, fewer clinical packages | Both SAS and R: common today
+know: research, stats
+like: A kitchen where every cook can add a new tool to the wall. There is a tool for almost everything. || Not every tool was tested by an expert. For a study you use fixed versions and check them.
+l3: R works on vectors and copies on change. The tidyverse builds pipelines of small verbs. For regulated work, the team documents package risk, fixes versions with renv, and proves results through double programming. Admiral builds ADaM with derive_ functions, metacore holds the specification, and xportr writes XPT files. Pilot submissions of the R Consortium have shown to the FDA that packages in R can be reviewed.
+biz: Drug company || A safety table is made in R each week, and a second person makes it in SAS. Both must be equal.
+biz: Hospital || Survival curves of two treatments are compared in one figure.
+biz: Agency || A reviewer runs the script again and gets the same numbers.
+ba: Mean by treatment || A loop over treatments with ten lines || adsl |> group_by(TRT01A) |> summarise(mean_age = mean(AGE, na.rm = TRUE)) || Shorter, readable and without index errors.
+adv: Functions for tables || Write one function for a type of table and use it for each parameter. Test it with a small dataset.
+adv: Shiny || A small web app lets doctors filter the data themselves. For decisions, the validated table counts.
+adv: Quarto || Text, code and results are in one document. The report is always up to date with the data.
+c: library(dplyr); df |> filter() |> mutate() || Steps on a table
+c: left_join(a, b, by = "USUBJID") || Join
+c: is.na(x), coalesce(x, 0) || Missing values
+c: survfit(Surv(AVAL, 1 - CNSR) ~ TRT01A, data = adtte) || Kaplan-Meier
+c: diffdf::diffdf(a, b, keys = "USUBJID") || Compare two datasets
+c: renv::snapshot() || Save the versions
+doc: Admiral package | https://pharmaverse.github.io/admiral/
+@cmp SAS and R side by side | SAS: DATA step: row by row > Missing: smaller than any number > Join: MERGE after sorting > Log: read it every time | R: Vectors: whole columns > Missing: NA stays unknown > Join: left_join, no sorting > Warnings: check the messages || When you rebuild a program, most differences come from the second row. In SAS, "age < 18" is true for a missing age. In R, the result is NA, and filter() drops the row.
+@map From SDTM to a table in R | SDTM > Specification > admiral > ADaM > Table package > QC | Each step can be repeated by another person.
+@n SDTM || Standard input tables. || Hold the collected values. || Everyone starts from the same place. || Are read into R with haven. || A wrong value goes back to the data team. || I do not change SDTM in my program.
+@n Specification || A document with every variable. || Says name, type and rule. || Code without a rule cannot be checked. || Is read by metacore. || If it is unclear, two people get two results. || I read the rule before I write code.
+@n admiral || A package with tested functions. || Derives baseline, flags and dates. || These rules are the same in many studies. || Works on data frames with clear arguments. || I fix the version, so an update cannot change the result. || I use tested functions for common rules and my own code for special ones.
+@n ADaM || The analysis dataset. || Has one row for each patient, parameter and visit. || The table should need only one step. || Is saved as XPT with xportr. || Checks find wrong names and lengths. || It is traceable back to SDTM.
+@n Table package || For example rtables or gtsummary. || Makes the table for the report. || Copying numbers by hand causes errors. || Reads ADaM. || - || No number is typed by hand.
+@n QC || A second program by another person. || Compares all values. || Two people rarely make the same mistake. || Uses diffdf or arsenal. || Differences are discussed with the specification in hand. || "No differences" is saved as proof.
+# sas
+made: SAS began in the 1960s and 70s at North Carolina State University to analyze data from farms. Banks, insurance and drug companies trusted it, because it is stable and well documented.
+who: Clinical programmers, statisticians, banks and government offices.
+alt: R: free, strong in statistics and graphics | Python: general use and machine learning | SQL: for data in a database
+know: stats, sql
+like: A clerk with a stack of cards. He takes one card, does everything on it, puts it into the output box and takes the next. || A clerk remembers the card before. SAS forgets it, unless you use RETAIN or LAG.
+l3: The DATA step compiles first and creates the program data vector, then loops through the rows. Lengths and types are fixed at compile time by the first use. BY groups create first. and last. flags. Hash objects allow lookups in memory without sorting. Macro code runs before the DATA step, so macro values from a running step are available only later through CALL SYMPUTX.
+biz: Clinical study || A listing of all serious adverse events is made every week with the same tested macro.
+biz: Bank || Old risk programs in SAS are still used every month and are now moved to Python step by step.
+biz: Government || Survey data with weights is analyzed with special procedures.
+ba: Look up a name for 50 million rows || Sort both tables, then MERGE || Load the small table into a hash object, read the large one once || No sorting of the large table is needed.
+adv: Arrays || Repeat the same change for many columns, for example replace 99 by missing in 40 questions.
+adv: ODS || The output delivery system sends results of procedures to RTF, PDF, Excel or datasets.
+adv: Validation || Keep programs, logs and outputs together. A program is accepted when an independent program gives the same result.
+c: data a; set b; where age >= 18; run; || Filter into a new table
+c: proc sort data=a; by usubjid; run; || Sort
+c: proc freq data=a; tables sex*trt / missing; run; || Counts
+c: proc means data=a n mean std; class trt; var age; run; || Averages
+c: if first.usubjid then ... || First row of a patient
+c: %let day = 05JAN2026; || Macro variable
+doc: SAS documentation | https://documentation.sas.com/
+@map What the DATA step does | Input table > Program data vector > Your statements > Output > Back to the top | The loop runs once for each row.
+@n Input table || The dataset after SET. || Gives one row. || - || Is read row by row. || A missing BY order gives an error. || I check the number of rows in the log.
+@n Program data vector || A desk with one place for each variable. || Holds the current row. || SAS works on one row at a time. || Is filled by SET and changed by your code. || New variables are empty at the start of each round. || RETAIN keeps a value for the next row.
+@n Your statements || IF, calculations and functions. || Change values on the desk. || - || Run from top to bottom. || A typing error in a name creates a new empty variable. The log shows "uninitialized". || The order of statements matters.
+@n Output || The new dataset. || Gets the row at the end of the step. || - || Is written by itself, or by OUTPUT. || With OUTPUT in the code, the automatic writing is off. || OUTPUT inside a loop makes several rows from one.
+@n Back to the top || The next round. || Clears new variables and reads the next row. || This is the hidden loop. || Ends when there are no more rows. || - || If I understand this loop, I understand most SAS programs.
+# sdtm
+made: Each company sent study data in its own form, and reviewers lost weeks. CDISC, a group of companies and experts, made common standards. The FDA requires them for new studies since the end of 2016.
+who: Clinical programmers, data managers, statisticians and agencies.
+alt: OMOP: for observational data | FHIR: for exchange between hospitals | Own format: not accepted for submissions
+know: research, sas
+like: A moving company with labeled boxes. Every kitchen box has the same label in every house, so the workers know where it goes. || Boxes keep their content. In SDTM, one wide form can become many rows in several boxes.
+l3: Observations are classified by general classes with topic, identifier, timing and qualifier variables. Relationships go through RELREC and supplemental qualifiers. ADaM needs traceability with SRCDOM, SRCVAR and SRCSEQ or kept sequence numbers. Define-XML describes metadata, and controlled terminology has its own versions. The study data technical conformance guide of the FDA says which versions are accepted.
+biz: Drug company || Studies from three countries are pooled for safety, because the tables have the same form.
+biz: Agency || A reviewer opens the AE table of any study and knows the columns.
+biz: CRO || One tested macro works for many customers.
+ba: Vital signs || One row per visit: SYSBP, DIABP, PULSE as columns || Three rows per visit: VSTESTCD = SYSBP, DIABP, PULSE || A new test needs no new column. All tools work in the same way.
+adv: Partial dates || SDTM keeps "2026-01" as it was collected. ADaM fills it by a rule and marks it with a flag.
+adv: Define-XML || The map of the submission: each dataset, variable, code list and rule, with links.
+adv: Pooling || Different studies can use different dictionary versions. They must be coded again before they are put together.
+c: DM, AE, VS, LB, EX, CM || Common SDTM domains
+c: ADSL, ADAE, ADVS, ADTTE || Common ADaM datasets
+c: --TESTCD, --ORRES, --STRESN || Test, original value, standard number
+c: AVAL, BASE, CHG, ABLFL || Value, baseline, change, baseline flag
+c: --DY = date - first dose + 1 || Study day, there is no day 0
+doc: CDISC standards | https://www.cdisc.org/standards
+@er Patient, events and measurements | ADSL(USUBJID PK, TRT01A, SAFFL, TRTSDT) > AE(USUBJID FK, AESEQ PK, AEDECOD, AESTDTC) & VS(USUBJID FK, VSSEQ PK, VSTESTCD, VSSTRESN) > ADAE(USUBJID FK, AESEQ FK, TRTEMFL) & ADVS(USUBJID FK, PARAMCD, AVAL, BASE, CHG) || One patient has many events and many measurements. The analysis tables in the last row take their facts from SDTM and the treatment dates from ADSL. The sequence number leads back from ADAE to AE.
+@cmp SDTM and ADaM | SDTM: Collected facts > Few calculated values > Standard domains > Question: what was recorded? | ADaM: Made from SDTM > Baseline, change, flags > Ready for one step > Question: what was analyzed? || If a value was measured, it belongs to SDTM. If a value was calculated for the statistics, it belongs to ADaM.
+# rwe
+made: Trials answer: can it work? Insurance companies and doctors also ask: does it work for normal people, and is it worth the price? Electronic records made it possible to study millions of patients.
+who: Drug companies, insurance companies, health agencies and universities.
+alt: Randomized trial: the strongest proof | Registry: deep data for one disease | Patient survey: quality of life and opinions
+know: research, stats, healthcare
+like: Judging a diet by looking at what people already eat. You see real life, but healthy people may also do more sport. || In an experiment you choose the diet. Here you must find out why each person eats like this.
+l3: Emulate a target trial: write the trial that you would like to run, then copy each part with the data. This avoids immortal time and prevalent user bias. Balance groups with propensity scores and check it with standardized differences. Negative control outcomes show hidden bias. For models, use Markov or partitioned survival models with probabilistic sensitivity analysis and discounting.
+biz: Diabetes || New users of two drugs are followed for three years, and hospital visits are compared.
+biz: Insurance || The company pays the full price only if patients in real life have fewer relapses.
+biz: Safety || After approval, a rare side effect is found in the data of five million people.
+ba: Define the users || Everyone with at least one purchase in the year || First purchase after 365 days without the drug, followed from that day || The second group starts at a clear time. The first includes old users who have already tolerated the drug.
+adv: Target trial || Write down: who can take part, which treatments, start, follow-up, outcome and analysis. Then find each part in the data.
+adv: Negative control || Test an outcome that the drug cannot change, such as broken arms. If the groups differ here too, something is hidden.
+adv: Markov model || Patients move between states such as healthy, ill and dead each year. The model adds costs and QALYs.
+c: index date, washout, follow-up || Three times that you must define
+c: standardized difference < 0.1 || Groups are similar
+c: ICER = extra cost / extra QALY || Price of one more healthy year
+c: hazard ratio || Risk at any time, compared
+c: E-value || How strong must a hidden factor be?
+doc: FDA: real-world evidence | https://www.fda.gov/science-research/science-and-research-special-topics/real-world-evidence
+@time One patient in the study | Day -365: Observation begins, the person is insured | Day -365 to -1: No purchase of the drug, so this is a new user | Day 0: First purchase, the index date | Day 0 to 730: Follow-up, we look for hospital visits | Day 412: Hospital visit, the event is counted || The time before day 0 describes the patient and proves "new user". The time after day 0 shows the result. Never mix both: facts after day 0 must not be used to form the groups.
+@map From raw data to evidence | Claims data > Cohort > Balance > Compare > Sensitivity > Decision | Each box removes one reason for doubt.
+@n Claims data || Bills from pharmacies and hospitals. || Show what was paid and when. || They exist for millions of people. || Are cleaned and connected by patient. || Missing insurance looks like "no illness". || I require continuous insurance in the time before.
+@n Cohort || The group that you study. || Is built with fixed rules in a fixed order. || A clear group is half of the answer. || Gives an attrition table. || One wrong rule changes the result. || I show how many people each rule removes.
+@n Balance || Makes both groups similar. || Uses propensity scores for matching or weights. || Doctors do not give drugs by chance. || Uses only facts from before day 0. || If balance is not possible, the comparison is not fair. || I show the balance before I show the result.
+@n Compare || Measures the difference. || Gives a hazard ratio with an interval. || - || Uses the balanced groups. || Few events give a wide interval. || I say "is associated with" and not "causes".
+@n Sensitivity || Repeats the study with other choices. || Changes definitions and tests hidden factors. || One result can be luck or a choice. || Compares all versions. || If the result changes, it is weak. || I plan these tests before I see the result.
+@n Decision || Doctors, payers and agencies. || Decide about use and price. || Evidence is made for decisions. || Read the report and the protocol. || - || I say clearly what the data cannot show.

@@ -1,0 +1,620 @@
+@ I|APIs|Handle API status codes
+p: Given a status code, return 'ok', 'retry' or 'fail'. Retry 429 and 5xx; other 4xx fail.
+py:
+def solve(code):
+    if 200 <= code < 300:
+        return "ok"
+    if code == 429 or 500 <= code < 600:
+        return "retry"
+    return "fail"
+c:
+[solve(c) for c in (200, 404, 429, 503)]
+x: A 4xx means the request is wrong, so repeating it cannot help. 429 and 5xx are usually temporary.
+n: For 429, respect the Retry-After header. Raising an error on every non-200 status is a common mistake.
+@ I|Pandas|Handle missing values by column
+p: Fill missing miles with the median and missing payer with 'Unknown', then drop rows with no id. Return the DataFrame.
+py:
+import pandas as pd
+
+def solve(rows):
+    df = pd.DataFrame(rows).dropna(subset=["id"])
+    df["miles"] = df["miles"].fillna(df["miles"].median())
+    df["payer"] = df["payer"].fillna("Unknown")
+    return df.reset_index(drop=True)
+c:
+solve([{"id": 1, "miles": 10, "payer": "Aetna"}, {"id": 2, "miles": None, "payer": None}, {"id": None, "miles": 5, "payer": "X"}, {"id": 3, "miles": 20, "payer": "Medicare"}])
+x: Treat each column on its own terms. One fillna for the whole table is rarely right.
+n: Say why a value is missing before choosing how to fill it, and keep a flag column when it matters.
+@ I|Pandas|Group and aggregate with names
+p: For each unit return the number of trips and average miles.
+py:
+import pandas as pd
+
+def solve(rows):
+    return (pd.DataFrame(rows)
+            .groupby("unit", as_index=False)
+            .agg(trips=("miles", "size"), avg_miles=("miles", "mean")))
+c:
+solve([{"unit": "M1", "miles": 10}, {"unit": "M2", "miles": 4}, {"unit": "M1", "miles": 20}])
+x: Named aggregation gives clean column names. size counts rows, count skips NaN.
+n: groupby drops NaN keys by default. Pass dropna=False to keep them.
+@ I|Pandas|Merge and find unmatched rows
+p: Left join trips to claims and return the ids of trips with no claim.
+py:
+import pandas as pd
+
+def solve(trips, claims):
+    m = pd.DataFrame(trips).merge(pd.DataFrame(claims), on="trip_id", how="left", indicator=True, validate="one_to_many")
+    return m.loc[m["_merge"] == "left_only", "trip_id"].tolist()
+c:
+solve([{"trip_id": 1}, {"trip_id": 2}, {"trip_id": 3}], [{"trip_id": 1, "paid": 10}, {"trip_id": 1, "paid": 5}])
+x: indicator shows where each row came from. validate raises an error if the keys are not as unique as you assumed.
+n: Check the row count before and after every merge. That one habit catches most fan-out bugs.
+@ I|Pandas|Top N rows per group
+p: Return the two highest-paid employees per department.
+py:
+import pandas as pd
+
+def solve(rows):
+    df = pd.DataFrame(rows).sort_values(["dept", "salary"], ascending=[True, False])
+    return df.groupby("dept").head(2).reset_index(drop=True)
+c:
+solve([{"dept": "A", "name": "x", "salary": 1}, {"dept": "A", "name": "y", "salary": 3}, {"dept": "A", "name": "z", "salary": 2}, {"dept": "B", "name": "w", "salary": 9}])
+x: Sort first, then head(n) takes the first rows of each group.
+n: To keep ties use groupby(...)["salary"].rank(method="dense", ascending=False) <= 2.
+@ I|Pandas|Previous value with shift
+p: Add prev and change columns for each device's temperature.
+py:
+import pandas as pd
+
+def solve(rows):
+    df = pd.DataFrame(rows)
+    df["prev"] = df.groupby("device")["temp"].shift(1)
+    df["change"] = df["temp"] - df["prev"]
+    return df
+c:
+solve([{"device": "a", "temp": 70}, {"device": "a", "temp": 74}, {"device": "b", "temp": 60}])
+x: shift within a group is SQL's LAG with PARTITION BY.
+n: Sort by time first. shift uses the row order it is given.
+@ I|Pandas|Replace a slow loop with vectorized code
+p: Add a fee column: 10 when miles is over 15, otherwise 5. Do not loop.
+py:
+import numpy as np
+import pandas as pd
+
+def solve(miles):
+    df = pd.DataFrame({"miles": miles})
+    df["fee"] = np.where(df["miles"] > 15, 10, 5)
+    return df
+c:
+solve([10, 20, 15])
+x: np.where runs in compiled code on the whole column at once.
+n: Speed order: vectorized, then itertuples, then apply(axis=1), then iterrows. Use np.select for several conditions.
+@ I|Pandas|Process a large CSV in chunks
+p: Sum amount per customer from CSV text, reading 2 rows at a time.
+py:
+import io
+import pandas as pd
+
+def solve(text):
+    parts = [c.groupby("cust")["amt"].sum() for c in pd.read_csv(io.StringIO(text), chunksize=2)]
+    return pd.concat(parts).groupby(level=0).sum().to_dict()
+c:
+solve("cust,amt\na,1\nb,2\na,3\nb,4\na,5\n")
+x: Aggregate each chunk, then aggregate the partial results. This is map and reduce.
+n: Works for sums and counts. For an average carry both the sum and the count. Also pass usecols and dtype to save memory.
+@ I|Pandas|Reduce DataFrame memory
+p: Convert the unit column to category and trips to the smallest integer type. Return the dtypes as text.
+py:
+import pandas as pd
+
+def solve():
+    df = pd.DataFrame({"unit": ["M1", "M2"] * 500, "trips": range(1000)})
+    df["unit"] = df["unit"].astype("category")
+    df["trips"] = pd.to_numeric(df["trips"], downcast="integer")
+    return {c: str(t) for c, t in df.dtypes.items()}
+c:
+solve()
+x: Categories store each distinct text once and use small codes for the rows.
+n: Use df.memory_usage(deep=True) to prove the gain. High-cardinality columns gain nothing.
+@ I|Pandas|Pivot long data to wide
+p: Turn region, month and amount rows into one row per region with a column per month and 0 for gaps.
+py:
+import pandas as pd
+
+def solve(rows):
+    return (pd.DataFrame(rows)
+            .pivot_table(index="region", columns="month", values="amt", aggfunc="sum", fill_value=0)
+            .reset_index().rename_axis(None, axis=1))
+c:
+solve([{"region": "E", "month": "Feb", "amt": 2}, {"region": "E", "month": "Jan", "amt": 1}, {"region": "W", "month": "Jan", "amt": 5}])
+x: pivot_table aggregates duplicates; pivot raises an error on them.
+n: melt does the reverse. Columns come out alphabetically, so use an ordered category for months.
+@ I|NumPy|Standardize a column
+p: Return z-scores rounded to 2 decimals, and zeros when all values are the same.
+py:
+import numpy as np
+
+def solve(values):
+    a = np.array(values, dtype=float)
+    sd = a.std()
+    return (np.zeros_like(a) if sd == 0 else (a - a.mean()) / sd).round(2).tolist()
+c:
+solve([10, 20, 30])
+solve([5, 5])
+x: Broadcasting applies the arithmetic to every element with no loop.
+n: NumPy's std divides by n and pandas divides by n-1 by default. That is a classic mismatch.
+@ I|NumPy|Find outliers with the IQR rule
+p: Return values below Q1 - 1.5*IQR or above Q3 + 1.5*IQR.
+py:
+import numpy as np
+
+def solve(values):
+    a = np.array(values, dtype=float)
+    q1, q3 = np.percentile(a, [25, 75])
+    k = 1.5 * (q3 - q1)
+    return a[(a < q1 - k) | (a > q3 + k)].tolist()
+c:
+solve([10, 12, 11, 13, 12, 95])
+x: Boolean masks filter without a loop. Use & and | with brackets, not and / or.
+n: Quartiles are not pulled by the outlier itself, unlike the mean and standard deviation.
+@ I|Collections|Group records by key
+p: Group trips by unit into {unit: [ids]}.
+py:
+from collections import defaultdict
+
+def solve(trips):
+    g = defaultdict(list)
+    for unit, tid in trips:
+        g[unit].append(tid)
+    return dict(g)
+c:
+solve([("M1", 1), ("M2", 2), ("M1", 3)])
+x: defaultdict creates the list the first time a key appears.
+n: itertools.groupby only groups neighbouring items, so it needs sorted input. That is a common trap.
+@ I|Collections|Join two lists of dicts
+p: Inner join orders to customers on cid without pandas. Return (name, amount) pairs.
+py:
+def solve(orders, customers):
+    by_id = {c["cid"]: c["name"] for c in customers}
+    return [(by_id[o["cid"]], o["amt"]) for o in orders if o["cid"] in by_id]
+c:
+solve([{"cid": 1, "amt": 5}, {"cid": 9, "amt": 1}, {"cid": 1, "amt": 7}], [{"cid": 1, "name": "Maya"}])
+x: Build a hash map from the smaller side, then probe it with the larger one. This is exactly a hash join.
+n: O(n + m) rather than O(n * m) with nested loops.
+@ I|Strings|Parse a log line with a regex
+p: From lines like '2025-05-01 ERROR load_claims: timeout' return a dict of date, level, job and msg, or None.
+py:
+import re
+
+PAT = re.compile(r"(?P<date>\S+) (?P<level>[A-Z]+) (?P<job>\w+): (?P<msg>.*)")
+
+def solve(line):
+    m = PAT.fullmatch(line)
+    return m.groupdict() if m else None
+c:
+solve("2025-05-01 ERROR load_claims: timeout after 30s")
+solve("garbage")
+x: Named groups make the output readable. Compile once when you use a pattern in a loop.
+n: Write JSON logs in your own jobs so nobody has to parse text.
+@ I|Strings|Mask PHI in text
+p: Replace SSNs (123-45-6789) and 10-digit phone numbers (309-555-0100) with [SSN] and [PHONE].
+py:
+import re
+
+def solve(s):
+    s = re.sub(r"\b\d{3}-\d{2}-\d{4}\b", "[SSN]", s)
+    return re.sub(r"\b\d{3}-\d{3}-\d{4}\b", "[PHONE]", s)
+c:
+solve("Pt 123-45-6789 call 309-555-0100")
+x: The two patterns differ in the middle group, so neither catches the other.
+n: Regex masking helps with logs but is not de-identification under HIPAA. Safe Harbor lists 18 identifier types.
+@ I|Logging|Configure logging correctly
+p: Log an info and an error line in the format LEVEL:message to a text buffer, and return the lines.
+py:
+import io, logging
+
+def solve():
+    buf = io.StringIO()
+    log = logging.getLogger("etl_demo")
+    log.setLevel(logging.INFO)
+    log.handlers = [logging.StreamHandler(buf)]
+    log.handlers[0].setFormatter(logging.Formatter("%(levelname)s:%(message)s"))
+    log.propagate = False
+    log.info("rows=%s", 10)
+    log.debug("not shown")
+    log.error("load failed")
+    return buf.getvalue().splitlines()
+c:
+solve()
+x: Pass values as arguments (rows=%s, 10) so the text is built only when the line is really written.
+n: Inside except, use log.exception to include the stack trace. Never log PHI or secrets.
+@ I|Search|Binary search
+p: Return the index of target in a sorted list, or -1.
+py:
+def solve(a, target):
+    lo, hi = 0, len(a) - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if a[mid] == target:
+            return mid
+        if a[mid] < target:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return -1
+c:
+solve([1, 3, 5, 8, 13], 8)
+solve([1, 3], 2)
+x: Halve the range each time: O(log n).
+n: The bisect module does this. Sorted data being easy to skip is also why partition pruning works.
+@ I|Stacks|Check balanced brackets
+p: Return True if (), [] and {} are balanced.
+py:
+def solve(s):
+    pairs = {")": "(", "]": "[", "}": "{"}
+    stack = []
+    for ch in s:
+        if ch in "([{":
+            stack.append(ch)
+        elif ch in pairs and (not stack or stack.pop() != pairs[ch]):
+            return False
+    return not stack
+c:
+solve("{[()]}")
+solve("(]")
+solve("((")
+x: The most recent opening bracket must close first, which is what a stack gives you.
+n: Do not forget the final "stack is empty" check.
+@ I|Sliding window|Longest run without repeats
+p: Return the length of the longest substring with no repeated character.
+py:
+def solve(s):
+    last, start, best = {}, 0, 0
+    for i, ch in enumerate(s):
+        if last.get(ch, -1) >= start:
+            start = last[ch] + 1
+        last[ch] = i
+        best = max(best, i - start + 1)
+    return best
+c:
+solve("abcabcbb")
+solve("bbbb")
+solve("")
+x: Move the window's start past the last copy of the repeated character.
+n: O(n), because each character is visited once.
+@ I|Sorting|Merge two sorted lists
+p: Merge two sorted lists into one sorted list without calling sort.
+py:
+def solve(a, b):
+    out, i, j = [], 0, 0
+    while i < len(a) and j < len(b):
+        if a[i] <= b[j]:
+            out.append(a[i]); i += 1
+        else:
+            out.append(b[j]); j += 1
+    return out + a[i:] + b[j:]
+c:
+solve([1, 4, 9], [2, 3, 10])
+x: Always take the smaller head. This is the merge step of a sort-merge join.
+n: heapq.merge does the same lazily for many sorted files.
+@ I|Intervals|Merge overlapping intervals
+p: Merge overlapping [start, end] ranges.
+py:
+def solve(iv):
+    out = []
+    for s, e in sorted(iv):
+        if out and s <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return out
+c:
+solve([[8, 10], [1, 4], [3, 6], [9, 9]])
+x: Sort by start, then stretch the last range or begin a new one.
+n: max matters because a range can sit fully inside the previous one.
+@ A|Concurrency|Fetch several sources with threads
+p: Call fetch(x) for each input using a thread pool and return the results in input order.
+py:
+from concurrent.futures import ThreadPoolExecutor
+
+def fetch(x):
+    return x * 10
+
+def solve(xs):
+    try:
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            return list(ex.map(fetch, xs))
+    except RuntimeError:  # browsers without thread support
+        return [fetch(x) for x in xs]
+c:
+solve([1, 2, 3])
+x: Threads help with waiting (APIs, databases) because the GIL is released during I/O. ex.map keeps the input order.
+n: For CPU-heavy work use ProcessPoolExecutor. Limit the workers to what the API allows.
+@ A|Concurrency|Continue when one task fails
+p: Run load(t) for each table. Return {table: 'ok' or the error text} so that one failure does not stop the others.
+py:
+def load(t):
+    if t == "claims":
+        raise ValueError("bad file")
+    return "ok"
+
+def solve(tables):
+    out = {}
+    for t in tables:
+        try:
+            out[t] = load(t)
+        except Exception as e:
+            out[t] = f"failed: {e}"
+    return out
+c:
+solve(["trips", "claims", "payers"])
+x: Isolate each unit of work, collect the results, then decide.
+n: After the loop, raise if anything failed. Otherwise Airflow marks the task as successful.
+@ A|Caching|Build an LRU cache
+p: Implement a cache with capacity 2: get returns -1 when missing, and put evicts the least recently used. solve runs the operations and returns the get results.
+py:
+from collections import OrderedDict
+
+class LRU:
+    def __init__(self, cap):
+        self.cap, self.d = cap, OrderedDict()
+    def get(self, k):
+        if k not in self.d:
+            return -1
+        self.d.move_to_end(k)
+        return self.d[k]
+    def put(self, k, v):
+        self.d[k] = v
+        self.d.move_to_end(k)
+        if len(self.d) > self.cap:
+            self.d.popitem(last=False)
+
+def solve(ops):
+    c, out = LRU(2), []
+    for op in ops:
+        if op[0] == "put":
+            c.put(op[1], op[2])
+        else:
+            out.append(c.get(op[1]))
+    return out
+c:
+solve([("put", 1, 1), ("put", 2, 2), ("get", 1), ("put", 3, 3), ("get", 2), ("get", 3)])
+x: OrderedDict tracks the order of use, so both operations are O(1).
+n: functools.lru_cache does this for pure functions.
+@ A|Graphs|Order tasks by dependency
+p: Given {task: [upstream tasks]}, return a valid run order, or None when there is a cycle. Pick alphabetically when several are ready.
+py:
+import heapq
+
+def solve(deps):
+    tasks = set(deps) | {u for ups in deps.values() for u in ups}
+    waiting = {t: set(deps.get(t, [])) for t in tasks}
+    ready = [t for t in tasks if not waiting[t]]
+    heapq.heapify(ready)
+    order = []
+    while ready:
+        t = heapq.heappop(ready)
+        order.append(t)
+        for x in tasks:
+            if t in waiting[x]:
+                waiting[x].remove(t)
+                if not waiting[x]:
+                    heapq.heappush(ready, x)
+    return order if len(order) == len(tasks) else None
+c:
+solve({"mart": ["int_a", "int_b"], "int_a": ["stg"], "int_b": ["stg"]})
+solve({"a": ["b"], "b": ["a"]})
+x: Repeatedly run whatever has no unmet dependency (Kahn's algorithm). Leftovers mean a cycle.
+n: This is how Airflow and dbt order their graphs. Python also ships graphlib.TopologicalSorter.
+@ A|Heaps|Top K without sorting everything
+p: Return the k largest numbers, largest first, using a heap of size k.
+py:
+import heapq
+
+def solve(nums, k):
+    h = []
+    for n in nums:
+        if len(h) < k:
+            heapq.heappush(h, n)
+        elif n > h[0]:
+            heapq.heapreplace(h, n)
+    return sorted(h, reverse=True)
+c:
+solve([5, 1, 9, 3, 7, 8], 3)
+x: The smallest of the current top k sits at h[0], so most numbers are rejected at once.
+n: O(n log k) time and O(k) memory, so it works on a stream that never ends.
+@ A|Files|Write a file atomically
+p: Write text so that readers never see a half-written file. solve writes, then returns the content and whether a temp file was left behind.
+py:
+import os, tempfile
+
+def atomic_write(path, text):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+def solve(text):
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "out.csv")
+    atomic_write(p, text)
+    return [open(p).read(), len(os.listdir(d)) > 1]
+c:
+solve("a,b\n1,2")
+x: Write to a temp file in the same folder, then rename. The rename is a single step.
+n: On S3 there is no rename. Write to a staging prefix and then a manifest or _SUCCESS file, or use Delta or Iceberg.
+@ A|ETL|Watermark-based incremental extract
+p: Return rows newer than the watermark and the new watermark. If nothing is new, keep the old one.
+py:
+def solve(rows, watermark):
+    new = [r for r in rows if r["ts"] > watermark]
+    return new, max((r["ts"] for r in new), default=watermark)
+c:
+solve([{"id": 1, "ts": "2025-01-01"}, {"id": 2, "ts": "2025-01-03"}], "2025-01-02")
+solve([{"id": 1, "ts": "2025-01-01"}], "2025-01-02")
+x: default protects against an empty batch, where max would raise an error.
+n: Save the watermark only after the load has committed. Otherwise a crash loses data.
+@ A|ETL|Idempotent load into SQLite
+p: Load rows into table t(id primary key, v) so that running twice gives the same result. solve loads twice and returns the rows.
+py:
+import sqlite3
+
+def load(con, rows):
+    with con:  # commit, or roll back on error
+        con.executemany("INSERT INTO t VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET v = excluded.v", rows)
+
+def solve(rows):
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")
+    load(con, rows)
+    load(con, rows)
+    return con.execute("SELECT * FROM t ORDER BY id").fetchall()
+c:
+solve([(1, "a"), (2, "b")])
+x: The primary key plus upsert makes a retry harmless. Placeholders prevent SQL injection.
+n: A plain INSERT on a daily schedule adds the same rows again on each run. This is the fix.
+@ A|ETL|Reconcile source and target totals
+p: Given two lists of (key, amount), return a list of issues: row count, total, and up to 3 mismatched keys. An empty list means they match.
+py:
+def solve(src, tgt, tol=0.01):
+    issues = []
+    if len(src) != len(tgt):
+        issues.append(f"count {len(src)} vs {len(tgt)}")
+    a, b = sum(v for _, v in src), sum(v for _, v in tgt)
+    if abs(a - b) > tol:
+        issues.append(f"total {a} vs {b}")
+    s, t = dict(src), dict(tgt)
+    bad = [k for k in sorted(s.keys() | t.keys()) if abs(s.get(k, 0) - t.get(k, 0)) > tol]
+    if bad:
+        issues.append(f"keys {bad[:3]}")
+    return issues
+c:
+solve([(1, 10.0), (2, 5.0)], [(1, 10.0), (2, 5.0)])
+solve([(1, 10.0), (2, 5.0)], [(1, 10.0), (3, 4.0)])
+x: Go from cheap to detailed: count, total, then keys.
+n: Use Decimal for money. Floats need a tolerance.
+@ A|Streaming|Tumbling window counts
+p: Events are (epoch_seconds, key). Count events per key in 60-second windows. Return {(window_start, key): count}.
+py:
+from collections import Counter
+
+def solve(events, size=60):
+    return dict(Counter((ts // size * size, k) for ts, k in events))
+c:
+solve([(0, "a"), (59, "a"), (60, "a"), (61, "b")])
+x: Integer division rounds each time down to the start of its window.
+n: Real streams also need a watermark to decide when a window is finished.
+@ A|Streaming|Deduplicate a stream with limited memory
+p: Skip event ids seen within the last n distinct ids. Return the accepted ids.
+py:
+from collections import OrderedDict
+
+def solve(ids, n):
+    seen, out = OrderedDict(), []
+    for i in ids:
+        if i in seen:
+            continue
+        seen[i] = True
+        out.append(i)
+        if len(seen) > n:
+            seen.popitem(last=False)
+    return out
+c:
+solve([1, 2, 1, 3, 4, 1], 2)
+x: Remembering every id forever would run out of memory, so old ones are dropped.
+n: The last 1 is accepted again because it fell out of the window. Spark's watermark makes the same trade-off.
+@ A|Testing|Write tests for a transform
+p: normalize(s) trims, lower-cases and turns empty text into None. Write test cases and return the number passed.
+py:
+def normalize(s):
+    s = (s or "").strip().lower()
+    return s or None
+
+CASES = [(" Peoria ", "peoria"), ("", None), (None, None), ("   ", None)]
+
+def solve():
+    return sum(normalize(given) == want for given, want in CASES)
+c:
+solve()
+x: Cover the normal case, empty, None and spaces only. Edge cases are where pipelines break.
+n: In pytest use @pytest.mark.parametrize("given,want", CASES).
+@ A|Memory|Show shared references
+p: Predict the result: a list is copied with b = a[:], where a = [[1], [2]], then b[0].append(9). Return a and a deep copy made before the change.
+py:
+import copy
+
+def solve():
+    a = [[1], [2]]
+    deep = copy.deepcopy(a)
+    b = a[:]
+    b[0].append(9)
+    return a, deep
+c:
+solve()
+x: A slice copies only the outer list, so the inner lists are still shared.
+n: CPython frees objects when their reference count reaches zero, and a cycle collector handles the rest.
+@ A|AI|Chunk text with overlap for RAG
+p: Split words into chunks of size n with an overlap of k words.
+py:
+def solve(text, n, k):
+    w = text.split()
+    step = n - k
+    return [" ".join(w[i:i + n]) for i in range(0, max(len(w) - k, 1), step)]
+c:
+solve("one two three four five six seven", 4, 1)
+solve("short", 4, 1)
+x: Overlap keeps a sentence that crosses a boundary findable in at least one chunk.
+n: Production systems split on headings and count tokens, not words. AI skills appear more and more in engineer postings.
+@ A|AI|Find the closest vectors
+p: Return the indexes of the top k documents by cosine similarity to the query.
+py:
+import numpy as np
+
+def solve(query, docs, k):
+    q, d = np.array(query, float), np.array(docs, float)
+    sims = d @ q / (np.linalg.norm(d, axis=1) * np.linalg.norm(q))
+    return np.argsort(-sims)[:k].tolist()
+c:
+solve([1, 0], [[0, 1], [2, 0.1], [1, 1]], 2)
+x: Cosine compares direction and ignores length. One matrix product scores every document.
+n: This is exact search, O(n). FAISS and Pinecone use approximate indexes when there are millions of vectors.
+@ A|Streaming|Rolling average with a deque
+p: Return the average of the last n readings after each new reading, rounded to 1 decimal, without re-adding the whole window.
+py:
+from collections import deque
+
+def solve(values, n):
+    window, total, out = deque(), 0, []
+    for v in values:
+        window.append(v)
+        total += v
+        if len(window) > n:
+            total -= window.popleft()
+        out.append(round(total / len(window), 1))
+    return out
+c:
+solve([70, 72, 80, 90], 2)
+x: Add the new value and subtract the one that leaves, so each step is O(1).
+n: popleft on a deque is O(1), while list.pop(0) is O(n).
+@ A|ETL|Turn API quotes into rows ready to load
+p: Convert quote dicts with keys symbol, c, t into (symbol, price, ISO UTC time) tuples. Skip rows with a zero or missing price and remove repeats of (symbol, time).
+py:
+from datetime import datetime, timezone
+
+def solve(quotes):
+    out = {}
+    for q in quotes:
+        if not q.get("c"):
+            continue
+        ts = datetime.fromtimestamp(q["t"], tz=timezone.utc).isoformat()
+        out[(q["symbol"], ts)] = (q["symbol"], q["c"], ts)
+    return list(out.values())
+c:
+solve([{"symbol": "AAPL", "c": 190.5, "t": 0}, {"symbol": "AAPL", "c": 190.5, "t": 0}, {"symbol": "XXXX", "c": 0, "t": 0}])
+x: Always convert timestamps with an explicit time zone. Without one, the result depends on the server.
+n: Without the duplicate check, the same quote is inserted again whenever the market is closed.

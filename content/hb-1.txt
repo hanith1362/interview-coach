@@ -1,0 +1,327 @@
+# sql
+made: In 1970, Edgar Codd at IBM had an idea: store data in simple tables and let people ask for what they want, not how to find it. SQL grew from this idea. Before it, a programmer had to write a new program for each question.
+who: Almost everyone who works with data. Shops ask for daily sales, hospitals look for open cases, banks add up balances. Tools such as Power BI and dbt also write SQL for you in the background.
+alt: pandas or Polars: for a file on one computer | PySpark: for complex logic on very large data | NoSQL query languages: when you always ask by one key
+know: databases
+like: Ordering in a restaurant. You say "a pizza without onions". You do not tell the cook how to hold the knife. || A cook makes one dish. A database can choose between many ways to get the same answer, and a bad order can cost an hour.
+l3: The optimizer turns your query into a tree of operators. It moves filters down, chooses the join order and picks hash, merge or nested loop joins with cost estimates. These estimates come from statistics about rows and distinct values. When values are correlated or skewed, the estimates are wrong, and a plan that looked cheap becomes slow. This is why the same query can be fast for one customer and slow for another.
+biz: Banking || A bank checks each morning if the sum of all bookings is equal to the change in all balances. One SQL query compares both sides and lists the accounts that differ.
+biz: Healthcare || A clinic wants to call patients who missed their yearly check. An anti join finds patients without a visit in the last 12 months.
+biz: Retail || A shop finds products that are bought together. The table of order lines is joined with itself on the order number.
+ba: Find one month of orders || WHERE YEAR(order_day) = 2026 AND MONTH(order_day) = 1 || WHERE order_day >= '2026-01-01' AND order_day < '2026-02-01' || The second filter leaves the column free, so the database can use an index or skip partitions.
+adv: Join types inside the engine || A nested loop goes through the second table for each row of the first. It is good for a few rows with an index. A hash join builds a table in memory from the smaller side. It is good for large tables with an equal sign. A merge join walks through two sorted lists.
+adv: Recursive queries || A recursive CTE calls itself until no new rows come. Use it for trees, such as an employee and all people below, or for a calendar. Always add a stop, because a circle in the data runs forever.
+adv: Grouping sets || GROUP BY GROUPING SETS, ROLLUP and CUBE calculate several levels in one pass, for example city, country and total. The function GROUPING() tells you if an empty value means "all" or a real NULL.
+c: SELECT ... FROM ... JOIN ... ON ... WHERE ... GROUP BY ... HAVING ... ORDER BY || The order in which you write
+c: ROW_NUMBER() OVER (PARTITION BY k ORDER BY ts DESC) || Newest row for each key is number 1
+c: COALESCE(a, 0) || First value that is not NULL
+c: COUNT(*) FILTER (WHERE x > 5) || Count only some rows. Others use SUM(CASE WHEN ... THEN 1 END)
+c: EXPLAIN SELECT ... || Shows the plan
+c: NOT EXISTS (SELECT 1 FROM b WHERE b.id = a.id) || Rows without a partner
+doc: PostgreSQL documentation: the SQL language | https://www.postgresql.org/docs/current/sql.html
+@map What happens to your query | You > Parser > Optimizer > Executor > Storage | Tap a box. The next step is marked in color.
+@n You || The person or program that sends the query. || Writes the question as text. || Only you know what the question means. || Sends text to the database over a connection. || A wrong question gives a wrong answer, without any error. || I first say what one row of the result should mean.
+@n Parser || The reader. || Checks the grammar, the table names, the columns and your rights. || Errors should be found before any work begins. || Gives a clean tree to the optimizer. || You see "syntax error" or "column does not exist". || The parser only checks form and rights, not if the logic is right.
+@n Optimizer || The planner. || Compares several ways and takes the one with the lowest estimated cost. || The same answer can take one second or one hour. || Uses statistics about the tables and gives a plan to the executor. || With old statistics it chooses a bad plan, and the query becomes slow. || When a query is suddenly slow, I compare estimated rows with real rows in the plan.
+@n Executor || The worker. || Runs the plan: reads, joins, groups and sorts. || Someone must do the real work. || Asks storage for blocks and sends rows back to you. || If memory is too small, it writes to disk and gets slow. || Sorts and hash tables that do not fit in memory are a typical reason for slow queries.
+@n Storage || Files with rows or columns, and indexes. || Gives only the needed blocks. || Data must survive a restart. || Sends blocks to the executor through a cache in memory. || Without a useful index or partition, the whole table is read. || The fastest way to read data is not to read it: filters, partitions and indexes.
+@tree Which join do I need? | Do I need only rows that exist in both tables? -> INNER JOIN | Must all rows of the first table stay? -> LEFT JOIN | Do I want rows WITHOUT a partner? -> NOT EXISTS | Must lonely rows of both sides stay? -> FULL JOIN | Do I need every combination? -> CROSS JOIN || Read from top to bottom and stop at the first yes. Then check one thing: can one row match several rows? If yes, make the many side one row per key before you add up numbers.
+# python
+made: Guido van Rossum published Python in 1991. He wanted a language that reads almost like English. Later, libraries such as NumPy and pandas made it the common language for data.
+who: Data engineers call APIs and move files with it. Analysts clean data. Data scientists train models. Airflow pipelines are written in it.
+alt: SQL: when the data is already in a database | Scala or Java: for some Spark and Kafka systems | Bash: for very small file tasks
+know: linuxgit
+like: A workshop with a very large tool wall. You take a finished tool from the wall and build quickly. || Each tool on the wall has its own version. If two tools need different versions of a third one, they fight. That is why projects use virtual environments.
+l3: CPython compiles your code to bytecode and runs it in a loop. Every value is an object with a type and a reference counter, so a loop over a million numbers is slow. NumPy and Polars keep plain numbers side by side in memory and work on them in C or Rust. In the standard build, one lock (the GIL) lets only one thread run Python code at a time. Threads help while waiting, and processes help while calculating.
+biz: E-commerce || Every hour a Python job asks the delivery company's API for the state of all parcels. It handles pages, limits and errors, and saves the raw answers.
+biz: Healthcare || A script reads files from a lab, checks the patient number and the units, and puts bad rows into a separate file with a reason.
+biz: Finance || A job downloads exchange rates each evening and converts all bookings into dollars, with Decimal and not with float.
+ba: Add a column to a million rows || for i, row in df.iterrows(): df.loc[i, "total"] = row.price * row.qty || df["total"] = df["price"] * df["qty"] || The first way runs Python for each row. The second works on whole columns in fast code, often hundreds of times faster.
+adv: Async for many API calls || asyncio starts many requests and continues with another while one is waiting. Limit the number at the same time with a semaphore, or you overload the other side.
+adv: Typing and data classes || Type hints do not change how the program runs. Tools such as mypy use them to find errors before you start. Pydantic goes further and checks real input at runtime.
+adv: Packaging || A project has a pyproject.toml, a lock file with exact versions, and an environment made by venv or uv. Then the same code gives the same result next year.
+c: python -m venv .venv || Own environment for a project
+c: with open(path) as f: || Closes the file in every case
+c: [x for x in items if x > 0] || Short list with a condition
+c: try: ... except ValueError as e: ... finally: ... || Catch one kind of error and always clean up
+c: dict.get("key", 0) || Value or a default
+c: pytest -q || Run the tests
+doc: The Python tutorial | https://docs.python.org/3/tutorial/
+@map A small pipeline in Python | Source > Extract > Transform > Load > Log | Each box is one function. Tap it to see its job.
+@n Source || An API, a file or a database. || Holds the data that you want. || It belongs to someone else, so you cannot change its rules. || Answers requests with pages or rows. || It can be slow, closed, or change its fields. || I treat the source as something that will fail one day, so I add timeouts and retries.
+@n Extract || The function that only reads. || Goes through all pages and saves the raw answer. || If you mix reading and calculating, you cannot test either. || Gives raw data to transform. || After a crash it continues from the last saved point. || I save the raw data first. Then I can repeat the logic without calling the API again.
+@n Transform || The function with the business rules. || Sets types, removes duplicates, calculates. || Rules change more often than anything else. || Gets data in and gives data back, nothing more. || A wrong rule makes wrong numbers without an error, so it needs tests. || It is a pure function, so I test it with five rows.
+@n Load || The function that writes. || Replaces a day or merges by key. || A second run must not create duplicates. || Writes to the warehouse in one transaction. || If it stops in the middle, the transaction is undone. || I can run the same day twice and get the same result.
+@n Log || The diary of the run. || Writes start, end, rows and errors. || At 7 in the morning, you need answers and not guesses. || Reads numbers from all steps and can send an alert. || Without it, a job with zero rows looks fine. || I log how many rows came in, went out and were refused.
+# pyspark
+made: Spark was written in Scala. Most data people know Python. PySpark gives them the power of Spark without learning Scala.
+who: Teams with data that is too large for one machine: click data, sensor data, years of bank bookings.
+alt: SQL in the warehouse: often enough and simpler | pandas or Polars: for data on one machine | Scala Spark: for libraries and special performance
+know: python, spark
+like: You are a chef who writes recipes, and twenty cooks prepare the food. You write "cut the onions", and all cooks cut a part. || The cooks understand only the standard recipes. If you invent your own step (a Python UDF), each onion must be carried to you and back.
+l3: A DataFrame in PySpark is a thin Python object that points to a plan in the JVM. Built-in functions become part of this plan, so Catalyst can improve them. A Python UDF is a black box. Rows leave the JVM, go to a Python worker and return. Pandas UDFs send batches in Arrow format, which reduces the cost. With Spark Connect, the client sends the plan over the network and does not share a process with the driver.
+biz: Telecommunications || Billions of call records arrive each day. PySpark counts dropped calls for each antenna and hour.
+biz: Manufacturing || Sensor values from machines are joined with repair records, to see which values come before a failure.
+biz: Banking || Ten years of bookings are cleaned and written again in a new format before a migration.
+ba: Clean a text column || clean = udf(lambda s: s.strip().upper()); df.withColumn("c", clean("c")) || df.withColumn("c", F.upper(F.trim("c"))) || The built-in functions run inside Spark. No row goes to Python.
+adv: Several tests in one pass || Do not run ten counts for ten checks. Use one agg with many expressions. Then the table is read once.
+adv: Control the join || Use hints such as broadcast, or change the number of partitions before a large join. Always check the plan with explain("formatted").
+adv: Write few and good files || Before writing, repartition by the partition column, or let the table format write optimized files. If 200 tasks each write to 30 days, you get up to 6,000 small files.
+c: df.printSchema() || Columns and types
+c: df.select("a", F.col("b") * 2) || Choose and calculate
+c: df.groupBy("k").agg(F.sum("x")) || Group and add up
+c: df.join(F.broadcast(dim), "id", "left") || Join with a small table
+c: df.explain("formatted") || Show the plan
+c: df.write.mode("append").saveAsTable("t") || Save as a table
+doc: PySpark documentation | https://spark.apache.org/docs/latest/api/python/
+@cmp Transformations and actions | Transformations (only a plan): select > filter > join > groupBy | Actions (start the work): count > show > write > collect || The left side costs nothing at first. Spark only writes it down. When you call something from the right side, Spark looks at the whole list, improves it and starts. So an error in a filter often appears only later, at the action.
+@map From Python to the result | Your Python code > Plan > Driver > Executor 1 & Executor 2 > Result | Your code never touches the rows. It only describes the work.
+@n Your Python code || The script or notebook. || Describes columns and rules. || Python is easy to write and read. || Sends the description to Spark in the JVM. || A typing error in a column name is found when the plan is checked. || My Python code builds a plan. The rows are handled inside Spark.
+@n Plan || A tree of steps. || Is improved: filter early, read fewer columns. || Only a full plan can be optimized. || Goes to the driver. || A UDF hides its content, so this part cannot be improved. || I use built-in functions, so Catalyst can see what I do.
+@n Driver || The manager process. || Cuts the plan into stages and tasks. || Someone must organize the work. || Sends tasks to executors and collects their state. || If it dies, the whole job stops. A large collect() can kill it. || I do not bring large data to the driver.
+@n Executor 1 || A worker with cores and memory. || Works on some partitions. || Many workers finish faster than one. || Reads from storage and exchanges data in a shuffle. || If it is lost, the driver gives its tasks to another one. || Lost tasks can be repeated, because Spark knows how each partition was made.
+@n Executor 2 || Another worker. || Does the same work on other partitions. || The work is shared. || Sends its part to others when a group needs all rows of a key. || If one partition is much larger, this worker is late and all wait. || One slow task means skew.
+@n Result || A table, a file or some rows on the screen. || Is written by the executors in parallel. || Large results must not pass through one machine. || Goes to the lake or the warehouse. || A failed write must not leave half of the data. Delta solves this. || I write to a table and only show a few rows.
+# spark
+made: In 2009, students at UC Berkeley found that Hadoop MapReduce was slow, because it wrote to disk after each step. Spark keeps data in memory between steps when it can. It became an Apache project in 2013.
+who: Companies with terabytes of data. It runs inside Databricks, AWS Glue, EMR, Fabric and Google Dataproc.
+alt: Snowflake or BigQuery: if everything is SQL | Flink: for very fast streams | DuckDB or Polars: if the data fits on one machine
+know: python, sql
+like: A large kitchen. The head chef plans, and many cooks work at their own tables. When all tomatoes must go to one table, people run through the kitchen. That is the shuffle. || Cooks can talk. Executors only exchange data at fixed moments, and everyone waits for the last one.
+l3: Catalyst improves the logical plan and chooses a physical plan. Tungsten stores rows in a compact binary form and creates code for whole stages. Adaptive query execution looks at the real sizes after each shuffle. Then it can join small partitions, split skewed ones and change a sort-merge join into a broadcast join. Failed tasks are calculated again from their lineage or from shuffle files.
+biz: E-commerce || Every night all clicks are grouped into visits, and for each product the shop learns what people looked at before.
+biz: Data centers || Temperature values from thousands of machines are combined into hourly averages, and strange values are marked.
+biz: Financial services || A risk team calculates the loss of a portfolio in ten thousand invented futures. Each worker takes some of them.
+ba: Join a large and a small table || Sort-merge join: both tables are shuffled, 40 GB move over the network || Broadcast join: the 5 MB table is copied to each executor, the large table stays || The plan shows BroadcastHashJoin and one Exchange less.
+adv: Bucketing and clustered tables || If two tables are already stored by the join key, a join can skip the shuffle. In modern lakehouses, clustering and adaptive execution often replace manual bucketing.
+adv: Dynamic allocation || Spark can ask for more executors when tasks wait and return them when they are idle. Good for changing load, but a lost executor may hold shuffle data.
+adv: Memory in detail || Execution memory is for joins and sorts, storage memory is for cache, and they can borrow from each other. Python workers need extra memory outside the JVM (memory overhead). "Container killed" often means this part was too small.
+c: spark.sql.shuffle.partitions || Number of partitions after a shuffle, 200 by default
+c: spark.sql.adaptive.enabled || Adaptive execution, on by default
+c: spark.sql.autoBroadcastJoinThreshold || Limit for automatic broadcast, 10 MB
+c: df.repartition(100, "key") || New partitions with a shuffle
+c: df.coalesce(10) || Fewer partitions without a full shuffle
+c: df.cache(); df.unpersist() || Keep in memory, then free it
+doc: Spark: cluster overview | https://spark.apache.org/docs/latest/cluster-overview.html
+doc: Spark: SQL performance tuning | https://spark.apache.org/docs/latest/sql-performance-tuning.html
+@map Spark at work | Driver > Cluster manager > Executor A & Executor B > Shuffle > Result | Follow one job from the plan to the result.
+@n Driver || The program with your code. || Makes the plan, the stages and the tasks. || One place must know the whole job. || Asks the cluster manager for executors and sends them tasks. || The job ends. In cluster mode it can be started again. || The driver plans and the executors work. I never collect large data to the driver.
+@n Cluster manager || The office that gives machines, for example YARN, Kubernetes or Databricks. || Starts executors and watches them. || Many jobs share the same machines. || Talks to the driver and the machines. || New executors cannot start, but running ones usually continue. || It gives resources. It does not know what the job does.
+@n Executor A || A worker process with some cores. || Runs one task per core and keeps cached data. || Parallel work is the whole idea. || Reads partitions from storage and writes shuffle files. || The driver repeats its tasks on another executor. || A lost executor makes the job slower, but not wrong.
+@n Executor B || A second worker. || Does the same for other partitions. || Two do half each. || Gives its shuffle files to other executors. || If it is lost, its shuffle files may be lost too, and a stage is partly repeated. || Repeating a stage is normal after a lost machine.
+@n Shuffle || An exchange of data between all executors. || Brings equal keys to the same task. || A group or a large join needs all rows of a key in one place. || Writes to local disk, then sends over the network. || Skew makes one task huge. Too little memory makes it spill. || The shuffle is the most expensive part, so I filter and select columns before it.
+@n Result || Output files or rows. || Is written by each task for its own partition. || No single machine has to hold everything. || Goes to the lake or table. || Too many tasks make too many small files. || I check the number and size of the files after a job.
+@cmp Before and after fixing skew | Before: 199 tasks: 20 s > 1 task: 40 min > Job: 41 min | After: Hot key: split in 8 > 200 tasks: 30 s > Job: 3 min || On the left, one key has half of all rows, so one task does half of the work. On the right, the hot key gets a random number from 0 to 7. Eight tasks share it. At the end a small second step adds the eight parts. The times are an example.
+# streaming
+made: For many years, data was processed at night. Then companies wanted to react at once: stop a fraud, show the position of a car, warn about a machine. Streaming systems process each event soon after it happens.
+who: Banks for fraud, taxi apps for positions, factories for alarms, shops for stock levels.
+alt: Micro-batch every few minutes: simpler, often enough | Batch each night: for reports | A database trigger or a queue: for one small reaction
+know: kafka, spark
+like: Batch is doing the dishes once in the evening. Streaming is washing each plate right after the meal. || A clean plate stays clean. In a stream, an old event can still arrive later and change a result that you thought was finished.
+l3: The engine tracks progress with offsets and keeps state in a store, often RocksDB. State and offsets are saved together in a checkpoint. After a failure, the source is read again from the saved offset. The result is exactly once only if the sink is transactional or idempotent. The watermark is the largest event time seen minus the allowed delay, and it decides when state can be deleted.
+biz: Banking || Each card payment is compared with the last ones. Two payments in two countries within ten minutes raise an alarm.
+biz: Healthcare || A control room sees the position and the state of each ambulance, updated every few seconds.
+biz: Supply chain || A truck reports its position. If the expected arrival is more than an hour late, the warehouse gets a message.
+ba: Count events for each 10 minutes || Group by the time of arrival. Late events land in the wrong window. || Group by the event time with a watermark of 30 minutes || The numbers for 10:00 are right, also when a phone was offline for some minutes.
+adv: Kinds of windows || Tumbling windows stand side by side. Sliding windows overlap, for example the last hour, new every five minutes. Session windows end after a pause.
+adv: Joining two streams || Both sides must be remembered until the partner arrives. So you need a watermark on both and a time limit, for example "click within one hour after the ad".
+adv: Backpressure || If the reader is slower than the writer, a good system slows down the reading and does not fill its memory. In Spark you limit the size of a batch, for example with maxOffsetsPerTrigger.
+c: spark.readStream / writeStream || Start of a stream and its output
+c: .withWatermark("ts", "30 minutes") || How long to wait for late rows
+c: F.window("ts", "10 minutes") || Group by time window
+c: .option("checkpointLocation", path) || Remember position and state
+c: .trigger(availableNow=True) || Process all new data, then stop
+c: .foreachBatch(fn) || Run normal code, such as MERGE, for each batch
+doc: Structured Streaming guide | https://spark.apache.org/docs/latest/streaming/index.html
+@cmp Batch and streaming | Batch: Collect: all day > Start: 1 AM > Process: all rows > Ready: 3 AM | Streaming: Event: 10:02:01 > Process: this event > Update: the result > Ready: 10:02:03 || Batch waits and then works on everything. Streaming works all the time on small pieces. Batch is easier to repeat and cheaper. Streaming is faster but needs state, a watermark and someone who watches it day and night.
+@time A late event | 10:01: The event happens in a tunnel, the phone is offline | 10:10: The window 10:00 to 10:10 is over, but it stays open because of the watermark | 10:20: The phone sends the event, and it is counted in the right window | 10:40: The newest event is 10:40, minus 30 minutes is 10:10, so the window closes | 10:55: Another event from 10:02 arrives. It is too late and is dropped || The watermark is a promise: I wait 30 minutes and not longer. A longer time finds more late events but needs more memory and gives the final result later.
+# kafka
+made: LinkedIn built Kafka around 2010. They had many systems and connected each one with every other. It became a mess of lines. Kafka put one central log in the middle, and every system talks only to it.
+who: Banks for payments, shops for orders, car companies for sensor data, and every company that sends changes from databases to other systems.
+alt: SQS or RabbitMQ: for simple tasks that one worker does once | Kinesis, Event Hubs, Pub/Sub: similar idea, run by a cloud provider | A file each hour: if nobody needs the data sooner
+know: distributed, formats
+like: A restaurant. Waiters (producers) put orders on a rail. The rail has several lanes (partitions). The kitchen, the bar and the cashier (consumer groups) all read the same orders. || In a restaurant, an order is thrown away after cooking. Kafka keeps it for days, so a new team can read all old orders again.
+l3: A partition is an append-only log, stored in segments on disk. Followers copy from the leader. The in-sync replicas (ISR) are those that are up to date. A message is committed when all in-sync replicas have it, and consumers only see committed messages. If the leader dies, a replica from the ISR takes over. In current versions, KRaft controllers store the metadata of the cluster. ZooKeeper was removed in Kafka 4.0.
+biz: Banking || A payment becomes an event. The fraud check, the account system and the notification app read the same event, each at its own speed.
+biz: Retail || Each sale in a store is an event. The stock system lowers the number, and the reorder system reacts when it is low.
+biz: Data centers || Thousands of servers send their temperature. One group makes alarms, and another saves everything for reports.
+ba: Send many small messages || linger.ms=0, no compression: 50,000 small requests per second || linger.ms=20, batch.size=128 KB, compression=zstd: far fewer, larger requests || A delay of 20 milliseconds saves a lot of network and broker work. The numbers are an example.
+adv: Transactions || A producer can write to several partitions and commit the read offset in one transaction. Readers with isolation.level=read_committed see all or nothing. This gives exactly once from Kafka to Kafka.
+adv: Rebalancing || When a consumer joins or leaves, partitions are given out again. Cooperative rebalancing moves only the needed partitions, so the others continue to work.
+adv: Tiered storage || Old segments can move to object storage. Brokers keep only recent data on their disks, and long retention becomes cheaper.
+c: kafka-topics.sh --create --topic trips --partitions 12 --replication-factor 3 || Create a topic
+c: kafka-consumer-groups.sh --describe --group etl || Show the lag
+c: acks=all, min.insync.replicas=2 || Safe writing
+c: enable.idempotence=true || No repeats from retries
+c: enable.auto.commit=false || You decide when a message is done
+c: cleanup.policy=compact || Keep the newest message for each key
+doc: Kafka documentation | https://kafka.apache.org/documentation/
+@map Kafka architecture | Producer > Topic > Partition 0 & Partition 1 > Broker > Consumer group > Offset | Tap Producer first and follow the marked box.
+@n Producer || A program that sends messages. || Chooses a topic and a key, collects messages and sends them. || The sender should not have to know the readers. || Talks to the leader broker of each partition and waits for its answer. || It tries again. Without idempotence, a repeat can create a duplicate. || I use acks=all, idempotence and a key, so messages are safe and in order for each key.
+@n Topic || A named list of messages, such as "payments". || Groups messages of one kind. || Readers should find only what they need. || Is made of partitions that live on brokers. || A topic itself cannot fail, but wrong retention can delete data too early. || One topic holds one kind of event, with a clear schema and an owner.
+@n Partition 0 || One ordered part of the topic. || Keeps messages in the order of arrival. || One list on one machine would be too slow. || The hash of the key decides which messages come here. || If its leader broker dies, a copy on another broker takes over. || Order is guaranteed inside a partition, so the key matters.
+@n Partition 1 || Another part of the same topic. || Takes other keys. || Two parts can be written and read at the same time. || Has its own leader and its own reader in each group. || If one key is too frequent, this partition gets too much work. || The number of partitions is the maximum number of readers that work in one group.
+@n Broker || One Kafka server. || Saves partitions on disk and answers producers and consumers. || Several servers share the load and hold copies. || Copies data to other brokers. || Its partitions get a new leader within a short time. With three copies nothing is lost. || With replication factor 3 and min in-sync 2, one broker can fail without losing a message.
+@n Consumer group || Readers that share the work. || Each partition goes to one member. || One reader is often too slow. || Asks brokers for messages and commits its position. || Its partitions go to the other members, and they continue from the last commit. || Another group reads the same data again without disturbing the first one.
+@n Offset || A number that says how far a group has read. || Is saved after the work is done. || After a restart, the reader must know where to continue. || Is stored in Kafka itself, in a special topic. || If the program stops before the commit, some messages come twice. || I write first, commit after that, and make the write idempotent.
+# airflow
+made: Airbnb built Airflow in 2014. They had hundreds of jobs that depended on each other, and cron could not show what was waiting or why something failed.
+who: Data teams that connect many systems: load files, start Spark, run dbt, send reports.
+alt: Dagster: thinks in data tables, good for testing | Prefect: simple Python flows | Databricks Jobs, ADF, Step Functions: if everything is in one platform
+know: python, etl
+like: A project manager on a building site. The painter starts only when the walls are dry. If someone is sick, the manager calls again tomorrow. || A project manager can see if the wall is good. Airflow only knows that the painter said "done". You must check the quality yourself.
+l3: The DAG processor reads your files and saves the structure in the metadata database. The scheduler creates a run for each data interval and puts tasks whose upstream tasks are finished into a queue. The executor sends them to workers. In Airflow 3, workers talk to an API server and no longer directly to the database, and each DAG has versions.
+biz: Retail || Every night: load sales from 200 stores, check that all are there, build the numbers, send the report at 6 AM.
+biz: Healthcare || Claims are loaded each day. If a file from one insurance company is missing, only this branch waits.
+biz: Machine learning || Once a week: prepare data, train the model, compare it with the old one, and release it only if it is better.
+ba: Wait for a file || A sensor in poke mode holds a worker slot for three hours || A deferrable sensor gives the slot back and wakes up when the file is there || Ten waiting tasks no longer block the whole system.
+adv: Dynamic task mapping || expand() makes one task for each item of a list while the DAG runs. Good for "one task for each file", when you do not know how many files come.
+adv: Assets || A task can say which table it updates. Another DAG starts when this table is new. So teams depend on data and not on a clock.
+adv: Pools and priorities || A pool limits how many tasks use one source at the same time. Priority decides who goes first when slots are rare.
+c: schedule="0 5 * * *" || Every day at 5:00
+c: catchup=False || Do not run all missed days
+c: retries=3, retry_delay=... || Try again after errors
+c: a >> b >> [c, d] || Order: a, then b, then c and d together
+c: airflow dags test my_dag 2026-01-05 || Run one date for a test
+c: trigger_rule="all_done" || Run also when something before failed
+doc: Airflow documentation | https://airflow.apache.org/docs/apache-airflow/stable/
+@map Airflow inside | DAG file > Scheduler > Metadata database > Worker > Outside system | Airflow gives orders. The outside system does the heavy work.
+@n DAG file || A Python file with tasks and arrows. || Describes what must run and in which order. || Code can be reviewed and kept in Git. || Is read by the DAG processor again and again. || An import error hides the DAG from the page. || I keep the top of the file light, because it is read all the time.
+@n Scheduler || The part that decides. || Creates runs and finds tasks that are ready. || Nobody should watch the clock. || Reads and writes the metadata database and fills the queue. || No new task starts. Running tasks may finish. You can run two schedulers. || If nothing starts, I check the scheduler and the free slots first.
+@n Metadata database || Usually PostgreSQL. || Remembers runs, states, connections and settings. || Without memory, a restart would forget everything. || All parts depend on it. || Airflow stops. So it needs a backup. || It is not a place for data. Large results do not belong into XCom.
+@n Worker || The process that runs a task. || Starts your code or calls another system. || Many tasks can run at the same time. || Gets work from the queue and reports the state. || The task is marked as failed and is tried again. || My tasks are idempotent, so another try does no harm.
+@n Outside system || Snowflake, Spark, dbt or an API. || Does the real work with the data. || It is made for large data, and Airflow is not. || Gets a command and answers "done" or "error". || The task fails, waits and tries again. || Airflow is the conductor and not the orchestra.
+# etl
+made: As soon as companies had more than one system, they needed a way to bring data together. In the 1990s, this was done on separate ETL servers. Cloud warehouses became so strong that today the transformation often happens inside them.
+who: Every company that makes reports from more than one system.
+alt: Ready connectors such as Fivetran or Airbyte: for well-known apps | Data sharing or federation: read the data where it is | Streaming: if minutes matter
+know: sql, python
+like: Cooking for a big party. You buy food (extract), wash and cut it (transform) and put it on the table (load). ELT means that you bring everything into a very large kitchen first and cut it there. || Food that you cut cannot become whole again. Raw data can stay whole, if you keep a copy. Always keep it.
+l3: The hard parts are state and time. Each load must know its window, take a consistent picture of the source, and publish the result in one atomic step. Late data needs an overlap, deletes need CDC or key comparison, and a rerun must give the same result. A metadata-driven design keeps these rules in one engine and only the differences in a table.
+biz: Banking || Bookings from the core system, the card system and the loan system are joined by customer for one view.
+biz: Healthcare || Trips from dispatch and claims from billing are matched, so that no finished trip stays unbilled.
+biz: Manufacturing || Orders from SAP and values from machines come together, to see the real cost of each product.
+ba: Load a table with 100 million rows each night || TRUNCATE and load everything: 3 hours || Read only rows after the watermark minus 3 days and MERGE them: 6 minutes || Only the changes move. A full comparison once a week finds deleted rows. The times are an example.
+adv: Exactly one consistent picture || If you read orders at 1:00 and order lines at 1:20, some lines have no order. Read from a snapshot or a copy of the database, or use one fixed upper time for all tables.
+adv: Write, audit, publish || Write into a hidden version, check it, and make it visible in one step. Delta, Iceberg and Snowflake can do this with branches, clones or swaps.
+adv: Slowly growing sources || An API without a "changed since" filter forces a full read. Save a hash of each row and write only rows whose hash is new.
+c: WHERE updated_at > :old AND updated_at <= :new || Fixed window for one run
+c: MERGE INTO t USING s ON t.id = s.id || Update or insert by key
+c: BEGIN; DELETE day; INSERT day; COMMIT; || Replace one day safely
+c: ALTER TABLE a SWAP WITH b || Publish at once (Snowflake)
+c: run_id, table, start, end, rows_in, rows_out, status || Columns of an audit table
+doc: Microsoft: ETL and ELT | https://learn.microsoft.com/en-us/azure/architecture/data-guide/relational-data/etl
+@cmp ETL and ELT | ETL: Source > Transform: on a server > Warehouse: only clean data | ELT: Source > Warehouse: raw data > Transform: with SQL inside || In ETL, private or bad data never enters the warehouse, but if a rule changes, you must load from the source again. In ELT, the raw data is already there, so you can repeat the transformation at any time. But you must limit who sees the raw area.
+@map A safe load | Source > Landing > Staging > Checks > Final table > Audit table | The user sees only the final table.
+@n Source || The system that owns the data. || Gives rows or files. || It exists for its own work, not for you. || Is read with a watermark or through its log. || No new data comes. You must notice it. || I ask the owner when data is complete and how deletes are handled.
+@n Landing || A folder with untouched files. || Keeps the raw copy with the date. || If a rule was wrong, you can start again from here. || Feeds staging. || If it is deleted, history is lost, so it has a retention rule. || Raw data is my insurance.
+@n Staging || A table for this load only. || Sets types and removes duplicates. || Users must not see half-finished work. || Reads landing and gives rows to the checks. || It is emptied and filled again. No harm. || Staging can be destroyed at any time. That is its strength.
+@n Checks || Rules with a limit. || Count rows, empty keys, double keys and totals. || A finished job is not the same as right data. || Stop or allow the last step. || Without them, users find the errors. || I block publishing when a check on keys or totals fails.
+@n Final table || The table for reports. || Is changed in one transaction. || Readers must see the old or the new state, nothing between. || Is read by BI and by other models. || If the transaction fails, the old data stays. || Publishing is one atomic step.
+@n Audit table || One row for each run. || Saves time, rows and status. || Every incident starts with the question "what ran?". || All steps write to it, and alerts read from it. || You are blind, although the data is fine. || It tells me in one minute which date and which step failed.
+# modeling
+made: In the 1990s, Ralph Kimball and Bill Inmon described how to build a warehouse. Kimball put the business user first: facts in the middle, descriptions around them. This star is still the standard for reports.
+who: Every team that builds reports for more than one person.
+alt: One big table: for a single dashboard | Data Vault: for many sources and strict audit | Normalized tables: for the operational system itself
+know: sql, databases
+like: A shopping receipt. The lines are facts: 2 pieces, 8 dollars. The shop, the date and the customer card are dimensions. || A receipt never changes. In a warehouse, the customer moves and the product gets a new category, so you must decide what old receipts should show.
+l3: The grain decides which measures can be added. Additive facts can be summed over all dimensions, semi-additive ones such as balances not over time, and non-additive ones such as ratios not at all. Store the parts of a ratio and divide at the end. Type 2 dimensions need a surrogate key in the fact, or a join on a date range. Conformed dimensions allow drill-across: two facts are grouped separately and joined on the shared dimension.
+biz: Retail || One row for each product on each receipt. With date, store and product you can answer almost every sales question.
+biz: Telecommunications || One row for each call. The tariff of the customer changes, so it is a Type 2 dimension.
+biz: Healthcare || One fact for trips and one for claims, connected by shared dimensions such as patient group and date.
+ba: Trips and claims in one report || Join both facts directly: a trip with 2 claims counts its miles twice || Group each fact by month first, then join the two results by month || Each number is calculated at its own grain, so nothing is counted twice.
+adv: Late arriving dimension || A sale arrives before its customer. Insert a placeholder row with the business key and "unknown", and update it when the customer data comes.
+adv: Factless fact || A table without numbers, for example "student was in class on this day". You count the rows.
+adv: Many-to-many || A bank account can have two owners. Use a bridge table with a weight, for example 0.5 each, if you want totals that are still right.
+c: Grain: one row per ... || The first sentence of each model
+c: customer_key, customer_id, name, valid_from, valid_to, is_current || Type 2 dimension
+c: ON f.customer_id = d.customer_id AND f.day >= d.valid_from AND f.day < d.valid_to || Join to the right version
+c: key 0 = "unknown" || Row for missing values
+c: SUM(a) / NULLIF(SUM(b), 0) || Ratio of totals, not average of ratios
+doc: Kimball Group: dimensional modeling techniques | https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/
+@er A star schema for ambulance trips | dim_date(date_key PK, day, month, year) & dim_station(station_key PK, name, region) > fact_trip(trip_id PK, date_key FK, station_key FK, payer_key FK, unit_key FK, miles, minutes) > dim_payer(payer_key PK, name, valid_from, valid_to) & dim_unit(unit_key PK, type) || PK is the key of a table, and FK points to another table. The fact in the middle has one row per trip. Each line means: one row of the dimension belongs to many trips. A question such as "miles by region and month" uses the fact, dim_station and dim_date.
+@cmp Star schema and snowflake schema | Star: fact_sales > dim_product: name, category, department | Snowflake: fact_sales > dim_product: name > dim_category > dim_department || In the star, the category is written in each product row. That repeats text but needs one join. In the snowflake schema, the category has its own table. That saves a little space but needs more joins. For reports, choose the star. The name has nothing to do with the company Snowflake.
+# cdc
+made: Copying a whole database each night became too slow. But every database already writes a log of all changes, to recover after a crash. The idea of CDC is to read this log.
+who: Banks, shops and hospitals that need a fresh copy of a live database without slowing it down.
+alt: Watermark column: simple, but no deletes | Full copy: for small tables | Outbox table: the application writes its own events
+know: databases, kafka
+like: A long document that you share with a friend. You do not send all 300 pages again. You send "page 12, line 3 is now different". || Your friend must apply the changes in the right order. If one message is lost, every later version is wrong.
+l3: The connector reads the write-ahead log or binlog and sends an ordered stream with a log position. An initial snapshot is combined with the changes from the same position. Delivery is at least once, so the target applies changes by key and keeps only the highest position. The log must be kept until the connector has read it. A stopped connector can fill the disk of the source database.
+biz: Banking || Account changes reach the fraud system within seconds, and the core system does not notice it.
+biz: E-commerce || When the price of a product changes, the search index and the cache are updated from the same change event.
+biz: Healthcare || A copy of the patient system is used for reports, so that no analyst query slows down the clinic.
+ba: Keep a copy of 500 million customers || Copy all rows every night: 4 hours and a slow source || Read 200,000 changes from the log and merge them: minutes || The source does almost no extra work, and deletes are visible too. The numbers are an example.
+adv: Schema changes || When a column is added, events change their form in the middle of the stream. A schema registry or schema evolution in the target must handle it.
+adv: Outbox pattern || An application must save an order and send an event. If it does both separately, one can fail. So it writes the event into an outbox table in the same transaction, and CDC sends it.
+adv: Rebuild history || If you keep all change events, you can create a Type 2 table for any time in the past. LEAD gives the end date of each version.
+c: op: c, u, d, r || Create, update, delete, first read (Debezium)
+c: MERGE ... WHEN MATCHED AND s.op = 'd' THEN DELETE || Apply deletes
+c: ROW_NUMBER() OVER (PARTITION BY id ORDER BY lsn DESC) = 1 || Only the last change for each key
+c: AUTO CDC INTO ... KEYS (id) SEQUENCE BY lsn STORED AS SCD TYPE 2 || Databricks pipelines
+c: IS DISTINCT FROM || Compare values, also NULL
+doc: Debezium documentation | https://debezium.io/documentation/
+@map A change on its way | Application > Database log > Connector > Kafka topic > Merge > Copy in warehouse | One changed address moves from left to right.
+@n Application || The program that people use. || Changes a row, for example an address. || It does its normal work and knows nothing about CDC. || Writes to its database. || No changes, no events. || CDC needs no change in the application.
+@n Database log || A file with all changes in order. || Is written before the table itself. || The database needs it to recover after a crash. || The connector reads it. || If old parts are deleted too early, the connector loses its place. || Reading the log gives me deletes and the true order.
+@n Connector || A program such as Debezium. || Turns log entries into events. || The log format is different in each database. || Reads the log and writes to Kafka. || It continues from its saved position. If the log is gone, it needs a new snapshot. || I monitor its delay, because a stopped connector can fill the source disk.
+@n Kafka topic || One topic for each table. || Keeps the events in order for each key. || Several systems need the same changes. || The key is the primary key of the row. || It has copies, so one broker can fail. || The key gives me the right order for each customer.
+@n Merge || A job in the warehouse. || Keeps the last event for each key and applies it. || Events can come twice. || Reads events and writes the copy. || It can run again, because the write is by key and position. || I compare the log position, so an old event never wins.
+@n Copy in warehouse || The table for analysts. || Shows the current state or the full history. || Analysts must not work on the live system. || Is read by dbt and BI. || It is late but not wrong. You see the age of the data. || I compare counts with the source every day.
+@cmp SCD Type 1 and Type 2 | Type 1 (overwrite): Before: Ana, Denver > Change: moves to Chicago > After: Ana, Chicago | Type 2 (keep history): Before: Ana, Denver, current > Change: moves to Chicago > After: Ana, Denver, until June 1 > New row: Ana, Chicago, current || With Type 1, a report about last year now shows Chicago, although Ana lived in Denver. With Type 2, last year's orders still belong to Denver. Type 2 needs more rows and a join by date.
+# quality
+made: When reports were made by hand, people saw strange numbers. With automatic pipelines, a wrong file can go through five systems without anybody looking. So checks must be automatic too.
+who: Everyone who makes decisions with data. In banks and healthcare, the law also asks for it.
+alt: dbt tests: if you use dbt | Great Expectations or Soda: rules in code or text files | Monte Carlo and similar tools: find unusual changes by themselves
+know: etl, sql
+like: A kitchen that checks food at three moments: when it is delivered, before it is cooked, and before it goes to the guest. || Bad food smells. Bad data looks completely normal. That is why you need rules and comparisons.
+l3: Rules find known problems, and statistics find unknown ones. For volume and freshness, use a forecast with weekday patterns and not a fixed number. Measure the tools as well: how many alerts were real, how long until detection, and how long until repair. Checks can block a release (write, audit, publish) or only observe. Too many blocking checks stop the business.
+biz: Banking || The sum of all bookings must match the general ledger every day. A difference of one cent is examined.
+biz: Healthcare || A lab value without a unit is refused, because 5 mg and 5 g are not the same.
+biz: E-commerce || If the number of orders in the last hour is far below normal, perhaps the payment page is broken. The check finds more than a data error.
+ba: Row count check || Alert if fewer than 10,000 rows. It rings every Sunday. || Compare with the last Sundays and allow a normal range || Fewer false alarms, so people read the real ones.
+adv: Contracts in the pipeline || The producer tests its data against the contract before it sends anything. So the error is stopped where it is made.
+adv: Reconciliation || Compare source and target in three steps: counts, totals, then rows with a difference. Hash the columns to compare wide rows quickly.
+adv: Quality as a number || Publish for each important table: freshness, share of passed checks and open incidents. Users can then decide if they trust it today.
+c: unique, not_null, accepted_values, relationships || The four standard dbt tests
+c: COUNT(*) - COUNT(DISTINCT id) || Double keys
+c: MAX(loaded_at) || Freshness
+c: ABS(a - b) <= 0.01 || Compare money with a small tolerance
+c: EXCEPT / MINUS || Rows that are in one table and not in the other
+doc: dbt: data tests | https://docs.getdbt.com/docs/build/data-tests
+@tree What do I do with a failed check? | Would the result be wrong for users? -> Stop publishing and keep yesterday's data | Are only some rows bad? -> Put them aside with a reason and load the rest | Is it unusual but possible? -> Publish, warn the owner and look today | Did the same warning come many times without a real problem? -> Change the limit or delete the check || The tree helps you to react in the same way each time. The worst choice is an alert that everybody ignores.
+@map Checks along the way | Arrival > Clean > Join > Publish > Watch | Each place finds another kind of error.
+@n Arrival || The first look at a new file. || Checks name, columns, size and date. || An early error is cheap. || Lets the file in or puts it into quarantine. || A bad file reaches all later steps. || I refuse a file with missing columns before I load it.
+@n Clean || Checks after types are set. || Finds empty keys, duplicates and forbidden values. || Later joins depend on clean keys. || Gives good rows to the join step. || Duplicates multiply in the join. || The key must be unique and filled. This is my first test on every table.
+@n Join || Checks after tables are combined. || Compares row counts before and after. || A wrong join is the most common reason for wrong totals. || Stops the model if the count grew. || Totals are too high, and nobody sees why. || If the row count grows after a left join, the right side is not unique.
+@n Publish || The last gate. || Compares totals with the source. || After this, people make decisions. || Swaps the new data in, or keeps the old. || Wrong numbers reach the management. || Old but right data is better than new and wrong data.
+@n Watch || Checks that run all the time. || Looks at age, amount and unusual changes. || Some problems break no rule. || Sends alerts to the owner. || Users find the problem first. || I want to know about late data before my users do.
+# architecture
+made: One tool cannot do everything. As companies added tools, they needed a plan for how the parts work together, what happens when one fails, and who may see what.
+who: Data architects, senior engineers, and everyone who must explain a system in an interview.
+alt: A single database: enough for many small companies | A platform from one provider: fewer parts, more dependence | Best tool for each job: strong, but more connections to care for
+know: etl, databases, distributed
+like: Planning a city. You need roads (pipelines), storage houses (lake), shops (marts), police (security) and maps (catalog). || A city grows slowly. A data platform can be built again in days, if everything is written as code.
+l3: Architecture is a set of trade-offs: latency against cost, flexibility against control, central team against domain teams. Data mesh gives ownership to business domains with shared standards. It solves an organization problem, not a technical one. Open table formats separate storage from engines, so you can change the engine later. Write each important decision down with its reason.
+biz: Banking || A payment goes to Kafka, is checked in a stream, lands in the lake, is cleaned by Spark, modeled by dbt and shown in Power BI.
+biz: Supply chain || Data from ships, weather and warehouses is combined to say if a delivery will be late.
+biz: Telecommunications || One copy of call data serves billing, network planning and marketing, each with its own rights.
+ba: Reports slow down the shop || Analysts query the live shop database. Each month end the shop is slow. || Changes flow into a warehouse, and reports read from there || The shop and the reports no longer share the same machine.
+adv: Data mesh || Each business area owns its data as a product with a contract, quality numbers and support. A central team gives the platform. It fits large companies, not a team of five.
+adv: Several regions || Copy data to a second region if the business cannot wait. Decide RPO (how much data may be lost) and RTO (how long you may be down) first. They decide the price.
+adv: Decision records || One page for each big decision: situation, options, choice, result. After two years, people still know why.
+c: Rows per day x bytes = GB per day || Size first, tools second
+c: RPO, RTO || Data you may lose, time you may be down
+c: Raw > Clean > Business || Three areas in almost every platform
+c: Idempotent, atomic, observable || Three words for reliable steps
+c: Least privilege || Everyone gets only the needed rights
+doc: AWS Well-Architected: data analytics lens | https://docs.aws.amazon.com/wellarchitected/latest/analytics-lens/analytics-lens.html
+@map One bank payment through the whole platform | Card payment > Kafka > Stream check & Data lake > Spark > dbt > Power BI | This is the example to tell in an interview.
+@n Card payment || Maria pays 30 dollars in a shop. || The bank app writes it into its own database and sends an event. || The payment itself must be fast and safe. || The event goes to Kafka. || The payment is refused or repeated. This is the job of the bank system, not of the data platform. || Everything starts with one event: who, where, when, how much.
+@n Kafka || The central log for events. || Keeps the payment for some days, in order for each card. || Several teams need the same event. || The fraud check and the lake read it, each at its own speed. || A copy on another broker takes over. || Kafka separates the bank app from all readers.
+@n Stream check || A job that reads each event at once. || Compares it with the last payments of this card. || Fraud must be stopped in seconds, not tomorrow. || Sends an alarm back to the bank app. || It continues from its checkpoint. || Only this branch needs real time. The rest can be slower and cheaper.
+@n Data lake || Files in S3 or ADLS, as Delta or Iceberg tables. || Keeps every payment as it came. || Raw history is needed for new questions and for repairs. || Is filled from Kafka and read by Spark. || Cloud storage keeps several copies. || If a rule was wrong, I calculate again from here.
+@n Spark || A cluster for large data. || Cleans the events, removes repeats and adds shop and customer. || Billions of rows are too much for one machine. || Reads the lake and writes clean tables. || Lost tasks run again on another machine. || I merge by payment id, so repeated events do no harm.
+@n dbt || SQL models with tests. || Builds facts and dimensions, for example daily spending for each category. || Business rules must be readable and tested. || Works inside the warehouse. || A failed test stops the next models, and old data stays. || The definition of "spending" is in one tested model.
+@n Power BI || The page that people see. || Shows spending by month, region and category. || Decisions need simple pictures. || Reads the final tables. || It shows the last good data and its time. || One payment is now a small part of one bar in a chart.
+@tree How fresh must the data be? | Must a machine react within a second? -> Stream with Flink or a service | Must a person react within minutes? -> Micro-batch or Structured Streaming | Is once an hour enough? -> Small batch jobs | Is the next morning enough? -> Nightly batch, the cheapest || Start at the bottom in your head: why is the next morning not enough? Each step upwards costs more money and more work at night.

@@ -1,0 +1,107 @@
+Bronze ingestion with Auto Loader
+run 1   120 new files -> 48,000 rows added
+run 2     0 new files -> 0 rows added
+run 3     4 new files -> 1,600 rows added
+===
+Silver table with rules and SCD Type 2
+events   R1 version 1 serious=0 | R1 version 2 serious=1 | (no id) version 1
+
+report_id  version  serious  __START_AT  __END_AT
+R1         1        0        1           2
+R1         2        1        2           NULL
+
+has_id: 1 row dropped
+===
+Recover from a bad update
+version  operation  operationMetrics
+58       UPDATE     numUpdatedRows: 10,000   <- no WHERE
+57       MERGE      numTargetRowsInserted: 40
+
+after RESTORE: version 59, with the same rows as version 57
+===
+Incremental Gold from the Change Data Feed
+changed since version 120   customers 7 and 12
+
+customer_id  paid before  paid after
+7                    500         650
+12             (no row)          90
+all other customers were not touched
+===
+A safe Python producer
+normal run       no output, all records are delivered
+broker is down   FAILED b'10045321' KafkaError{code=_MSG_TIMED_OUT,...}
+===
+Kafka to Delta with an idempotent merge
+batch 1   (R1, offset 5), (R1, offset 8), (R2, offset 3)
+table     R1 from offset 8, R2 from offset 3
+batch 1 again after a crash -> the table stays the same
+===
+Load S3 files securely
+file                    status  rows_parsed  rows_loaded  errors_seen
+landing/bureau.csv      LOADED        1,000        1,000            0
+
+second run: "Copy executed with 0 files processed."
+===
+Dynamic Table instead of stream and task
+raw.claims      claim 1 submitted 08:00, claim 1 paid 09:00, claim 2 submitted 08:30
+claims_current  claim 1 paid 09:00, claim 2 submitted 08:30
+===
+Fix an incremental mart that reads everything
+first run   all 1,000 customers are built
+next run    12 customers have new data -> 12 rows merged, 988 not touched
+===
+A test that catches wrong business logic
+PASS  approval_rate_is_percent
+FAIL  assert_rates_are_valid   Got 2 results, configured to fail if != 0
+===
+Lambda that validates a new file
+good file   {'file': 'landing/claims.csv', 'rows': 2, 'ok': True}    -> validated/claims.csv
+bad header  {'file': 'landing/bad.csv', 'rows': 1, 'ok': False}      -> quarantine/bad.csv
+===
+Least-privilege policy for a landing prefix
+read   landing/loans/bureau.csv   allowed
+read   finance/salaries.csv             AccessDenied
+write  landing/loans/new.csv      AccessDenied
+===
+Incremental copy with a watermark in ADF
+old mark 2025-06-01 02:00, new mark 2025-06-02 02:00
+copied   rows with a date after the old mark, up to and including the new mark
+file     raw/trips/dt=2025-06-02/
+===
+Reusable load pattern: stage, check, publish
+first run    staged 500, checked, 500 rows for 2025-06-01
+second run   staged 500, checked, still 500 rows for 2025-06-01
+empty file   the check returns "bad load", and yesterday's data stays visible
+===
+Find the modeling mistake
+wrong query   miles 340
+fixed query   miles 220
+===
+Write a file-loading DAG that is safe to rerun
+load[0..3]   success, 4 tasks in parallel
+check        success
+second run   the same row counts, no duplicates
+===
+Excel formulas interviewers ask for
+A2 = P7 (not in the list)   -> Unknown
+Aetna in the month in F1    -> 1,100
+6 rows with 4 trip ids      -> 4
+A2 = "M1-Peoria"            -> M1
+===
+DAX measures you should be able to write
+Payer      Billed   Paid  Collection %  Payer Rank
+Medicare    2,000  1,600         80.0%           1
+Aetna       1,000    600         60.0%           2
+===
+From lakehouse table to Direct Lake report
+Tables/fact_claim is visible in the lakehouse, and its columns paid and billed are decimal(12,2)
+===
+Revenue leakage query
+service_level  trips  estimated_billed
+ALS               14            16,800
+BLS               22            13,200
+===
+Safety table: subjects with adverse events by treatment
+TRTA       n    N  pct
+Drug      48  100  48 (48.0%)
+Placebo   31  100  31 (31.0%)

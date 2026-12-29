@@ -1,0 +1,98 @@
+# etl | The nightly pipeline failed
+sym: At 7 AM the dashboard shows data from yesterday. The run is red since 2:14.
+cause: The source system changed its password on the weekend. The first task could not log in.
+look: 1. Read the first error and not the last. 2. Ask what changed since the last good run. 3. Check if only this pipeline is affected or all that use the source.
+fix: Update the secret in the vault and start the run again for the same date. Because the load replaces the day, nothing is double.
+prev: A login without a password where possible, an alert 14 days before a secret ends, and a message to users when data is late.
+say: First I tell the users that the data is late. Then I read the first error. Here it was an expired password. I updated the secret and ran the same date again. Our loads are idempotent, so there were no duplicates. After that, I added a warning before a secret expires.
+# sql | Every order appears twice
+sym: Revenue is almost double since Tuesday. No job has failed.
+cause: A new row came into the small table of regions, and one region now has two rows. The join gives two rows for each order.
+look: 1. Compare the row count before and after each join. 2. Look for keys that are not unique in the small tables. 3. Check what changed on Tuesday.
+fix: Remove the wrong row, or choose one row for each key before the join. Load the affected days again.
+prev: A unique test on every dimension key, and a check that the row count does not grow after a left join.
+say: When a total jumps, I check the joins first. I compare row counts step by step. In this case a dimension had a duplicate key. I corrected it, loaded the days again and added a unique test, so the build now stops before the report is wrong.
+# quality | Some data is missing
+sym: One region has no sales for Sunday. The other regions look normal.
+cause: The source sends one file for each region. One file came three hours late, after the load.
+look: 1. Compare counts by region with last Sunday. 2. Look at the list of files that arrived. 3. Compare arrival time with load time.
+fix: Load the late file and repeat the day.
+prev: Check that all expected files are there before you start, wait with a time limit, and read the last days again to catch late files.
+say: The job was green, but one region was missing. I compared the arrived files with the expected list and found a late file. I loaded it and repeated the day. Now the pipeline waits until all files are there or sends a warning at a fixed time.
+# databricks | A new column stops the load
+sym: The stream stops with a schema error. The partner says that they did not change anything important.
+cause: A new column was added to the JSON files. Auto Loader stopped so that you notice it.
+look: 1. Read the error, which names the new column. 2. Compare an old file with a new one. 3. Ask the partner what the column means.
+fix: Start the stream again. In the default mode, the new column is now part of the table. Decide in Silver if you need it.
+prev: A data contract with a notice before changes, automatic restart of the job, and an alert for new columns. Wrong types go to the rescued data column.
+say: I treat schema changes as normal. New columns are accepted in Bronze, but they do not reach Gold without a decision. Changed types are caught in a separate column. And I ask the partner for a contract, so that we hear about changes before they arrive.
+# spark | One task runs for an hour
+sym: 199 of 200 tasks finish in 30 seconds. The last one runs for an hour, and sometimes the executor dies.
+cause: Data skew. A third of all rows has the same key, here an empty customer id.
+look: 1. In the Spark UI, compare median and maximum of the task sizes. 2. Count rows for each key. 3. Look at what the largest key means.
+fix: Handle the empty keys separately. For real large keys, use adaptive skew join or salting.
+prev: Check the largest keys in Silver, and do not join on empty values.
+say: One slow task tells me that it is skew and not a small cluster. I looked at the key distribution, and it was the null key. I filtered those rows out before the join and added them later. More machines would not have helped, because one key goes to one task.
+# sql | A query is slow since this morning
+sym: The report needed 4 seconds yesterday and needs 5 minutes today.
+cause: A large load changed the table, and the statistics are old. The database now chooses a nested loop.
+look: 1. Is it waiting for a lock, or working? 2. Compare the plan with the old plan. 3. Compare estimated and real rows.
+fix: Update the statistics. The plan goes back to a hash join.
+prev: Update statistics after large loads, and watch the time of important queries.
+say: I first check if the query waits or works. It worked, so I looked at the plan. The database expected 100 rows and got two million. After new statistics, the plan was good again. I added the statistics step to the load.
+# pyspark | Executors run out of memory
+sym: The job fails with "Container killed" or "OutOfMemoryError" after two hours.
+cause: One partition is very large because a file cannot be divided, and a Python UDF needs extra memory.
+look: 1. Driver or executor? 2. Size of the largest partition and spill in the Spark UI. 3. Look for collect, large broadcasts and Python UDFs.
+fix: Use more partitions, replace the UDF by built-in functions, and select fewer columns. Give more memory only after that.
+prev: Files of a good size that can be divided, and an alert when a stage spills a lot.
+say: I first ask if the driver or an executor failed. It was an executor with one huge partition from a single compressed file. I repartitioned after reading and replaced a Python UDF. Then the job was stable with the same cluster.
+# kafka | Consumer lag grows all day
+sym: The dashboard is 40 minutes behind and gets slower every hour.
+cause: Each message is written to the database one by one. At the new amount, the database is too slow.
+look: 1. Did the input grow, or did processing get slower? 2. Is the lag in all partitions or in one? 3. Measure the time for reading, calculating and writing.
+fix: Write in groups of 1,000. Then add consumers, up to the number of partitions.
+prev: An alert when lag grows for 15 minutes, and a load test with double the normal amount.
+say: Lag means that work comes in faster than it goes out. I measured each step, and the write was the slow one. After writing in batches, the lag disappeared in an hour. Adding consumers first would only have put more pressure on the database.
+# snowflake | The bill is twice as high
+sym: The credits doubled this month. Nobody changed the size of a warehouse.
+cause: A dashboard was set to refresh every minute. The warehouse never stops.
+look: 1. Credits by warehouse and day. 2. The queries that ran there, by user and time. 3. Idle time between the queries.
+fix: Refresh every 30 minutes, stop the warehouse after 60 seconds, and give dashboards their own small warehouse.
+prev: A resource monitor for each team, tags for the cost, and a short look at the largest queries each week.
+say: I started with the usage views and found one warehouse that ran day and night. A dashboard asked every minute. We agreed that 30 minutes is enough for the users. The cost went back to normal, and now each team has a budget alert.
+# dbt | A test fails before the report is ready
+sym: dbt build stops at 5:20. The test "unique claim_id" found 14 rows.
+cause: The source sends corrected claims as new rows with the same id. Until now this never happened.
+look: 1. Look at the 14 rows with store_failures. 2. What is different between them? 3. Ask the owner if this is a new rule or an error.
+fix: Keep the newest version of each claim with ROW_NUMBER in staging. Run dbt retry.
+prev: Keep the test. Write the rule into the model description, and tell the source team that you depend on it.
+say: The test did its job. It stopped wrong data. I looked at the rows and saw corrections with the same id. After I talked to the billing team, I kept only the newest version in staging. I never delete a test only to make the build green.
+# python | The API says "too many requests"
+sym: The load stops with status 429 after 600 calls. Some days are incomplete.
+cause: The provider allows 100 calls a minute. A new version of the job uses eight threads.
+look: 1. Read the headers of the answer, often with Retry-After. 2. Count your calls for each minute. 3. Look if you load things twice.
+fix: Limit the calls, wait as long as the header says, and continue from the saved page.
+prev: One shared limiter for all threads, saving the last page, and asking for a bulk export if you need everything.
+say: A 429 is not an error in the data, it is a request to slow down. I respect the Retry-After header, wait longer after each try, and save the position after each page. So the job continues where it stopped, and no page is lost or double.
+# airflow | Everything is green, but the table is empty
+sym: All tasks are green. The report shows zero.
+cause: The task used today's date and not the date of the run. For today there is no data yet.
+look: 1. Read the log: which date and how many rows? 2. Compare it with the data interval. 3. Look for now() in the code.
+fix: Use the date that Airflow gives and run the days again.
+prev: A task that fails when zero rows were loaded, and a rule in code review: no now() in tasks.
+say: Green only means that no error was raised. The log showed zero rows and the wrong date. I changed the code to use the data interval, repeated the days and added a check on the row count.
+# cdc | The copy does not match the source
+sym: The warehouse shows 1.2% more customers than the source.
+cause: The load reads new and changed rows by a date column. Deleted customers are never noticed.
+look: 1. Compare counts. 2. Take some ids that are only in the copy. 3. Look if they were deleted in the source.
+fix: Compare all keys once and mark the missing ones as deleted.
+prev: Use log-based CDC, which sees deletes, or compare the keys every week.
+say: A date column cannot show deletes. I found ids that exist only in our copy, and all had been deleted in the source. I marked them as deleted and added a weekly comparison of keys. For the next version I suggested CDC from the log.
+# ai | The assistant gives an old answer
+sym: The assistant says that three days of home office are allowed. Since January it is two.
+cause: The new document was loaded, but the old one is still in the index. The search found the old one.
+look: 1. Print the parts that were found. 2. Look at their dates. 3. Check how old versions are removed.
+fix: Mark old versions as not valid and filter by the valid date.
+prev: Each document has an owner, a version and a valid date. A test question for each important rule runs after every update.
+say: I always look first at what the search found. The model was right about the text that it got, but the text was old. So the fix was in the data and not in the prompt. Now only the valid version is searched, and the date is shown with each answer.

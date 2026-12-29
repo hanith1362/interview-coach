@@ -1,0 +1,571 @@
+@ B|Strings|Reverse the words in a sentence
+p: Return the sentence with its words in reverse order and extra spaces removed.
+py:
+def solve(s):
+    return " ".join(reversed(s.split()))
+c:
+solve("data  engineers love SQL")
+solve("")
+x: split() with no argument drops repeated spaces, so no cleanup is needed.
+n: O(n) time and space. If you are asked to reverse letters, use s[::-1].
+@ B|Strings|Check for a palindrome
+p: Return True if the text is a palindrome, ignoring case and anything that is not a letter or digit.
+py:
+def solve(s):
+    t = [ch.lower() for ch in s if ch.isalnum()]
+    return t == t[::-1]
+c:
+solve("A man, a plan, a canal: Panama")
+solve("Snowflake")
+x: Normalize first, compare second.
+n: Two pointers from each end use O(1) extra space.
+@ B|Dictionaries|Count word frequency
+p: Return a dict of lower-cased words to their counts.
+py:
+from collections import Counter
+
+def solve(text):
+    return dict(Counter(text.lower().split()))
+c:
+solve("ok fail ok OK retry")
+x: Counter is a dict subclass built for this.
+n: Counter(...).most_common(n) gives the top n. Without imports use d[w] = d.get(w, 0) + 1.
+@ B|Lists|Remove duplicates and keep the order
+p: Return the list without duplicates, keeping first appearances in order.
+py:
+def solve(items):
+    return list(dict.fromkeys(items))
+c:
+solve([3, 1, 3, 2, 1])
+x: Dicts keep insertion order, so fromkeys is an ordered set.
+n: set() loses the order. For unhashable rows such as dicts, use a key and a "seen" set.
+@ B|Lists|Second-largest number
+p: Return the second-largest distinct number, or None if there is not one.
+py:
+def solve(nums):
+    first = second = None
+    for n in nums:
+        if first is None or n > first:
+            first, second = n, first
+        elif n != first and (second is None or n > second):
+            second = n
+    return second
+c:
+solve([5, 9, 9, 3])
+solve([7, 7])
+x: One pass, tracking the two best distinct values.
+n: sorted(set(nums))[-2] is fine to say first, then offer this O(n) version.
+@ B|Lists|Flatten a nested list
+p: Flatten a list nested to any depth.
+py:
+def solve(x):
+    out = []
+    for i in x:
+        if isinstance(i, list):
+            out.extend(solve(i))
+        else:
+            out.append(i)
+    return out
+c:
+solve([1, [2, [3, 4]], [], 5])
+x: Recurse when the item is a list, otherwise keep it.
+n: One level only: [y for x in lists for y in x]. Very deep nesting needs an explicit stack.
+@ B|Comprehensions|Filter and transform in one line
+p: Given trip dicts, return the ids of completed trips over 10 miles, sorted.
+py:
+def solve(trips):
+    return sorted(t["id"] for t in trips if t["status"] == "complete" and t["miles"] > 10)
+c:
+solve([{"id": 3, "status": "complete", "miles": 20}, {"id": 1, "status": "complete", "miles": 12}, {"id": 2, "status": "cancelled", "miles": 30}])
+x: A generator expression feeds sorted directly without building a temporary list.
+n: Use a normal loop once a comprehension needs more than one condition and one transform.
+@ B|Dictionaries|Invert a dictionary
+p: Turn {key: value} into {value: [keys]}, because values can repeat.
+py:
+from collections import defaultdict
+
+def solve(d):
+    out = defaultdict(list)
+    for k, v in d.items():
+        out[v].append(k)
+    return dict(out)
+c:
+solve({"a": 1, "b": 2, "c": 1})
+x: defaultdict(list) removes the "is the key there yet" check.
+n: {v: k for k, v in d.items()} silently loses keys when values repeat. Interviewers look for that.
+@ B|Dictionaries|Merge two dictionaries by adding values
+p: Merge two count dicts, adding values for shared keys.
+py:
+def solve(a, b):
+    return {k: a.get(k, 0) + b.get(k, 0) for k in {**a, **b}}
+c:
+solve({"x": 1, "y": 2}, {"y": 3, "z": 4})
+x: {**a, **b} gives the union of keys, and get supplies 0 for missing ones.
+n: Counter(a) + Counter(b) also works, but it drops zero and negative totals.
+@ B|Functions|Mutable default argument bug
+p: Fix this function so each call starts with a new list: def add(x, items=[]): items.append(x); return items. Name it solve.
+py:
+def solve(x, items=None):
+    if items is None:
+        items = []
+    items.append(x)
+    return items
+c:
+solve(1)
+solve(2)
+x: Default values are created once, when the function is defined. The shared list keeps growing between calls.
+n: One of the most common Python questions. Say "defaults are evaluated at definition time".
+@ B|Lambda|Sort records by two keys
+p: Sort employees by department ascending, then salary descending.
+py:
+def solve(rows):
+    return sorted(rows, key=lambda r: (r["dept"], -r["salary"]))
+c:
+solve([{"dept": "B", "salary": 5}, {"dept": "A", "salary": 3}, {"dept": "A", "salary": 9}])
+x: A tuple key sorts by the first item, then the next. Negating flips a number.
+n: For text in descending order, sort twice, relying on Python's stable sort.
+@ B|Sets|Compare two lists of ids
+p: Return a dict with ids missing from target and extra ids in target, both sorted.
+py:
+def solve(source, target):
+    s, t = set(source), set(target)
+    return {"missing": sorted(s - t), "extra": sorted(t - s)}
+c:
+solve([1, 2, 3, 5], [2, 3, 4])
+x: Set difference is the simplest reconciliation check.
+n: O(n), against O(n squared) for "x not in list" inside a loop.
+@ B|Exceptions|Safe type conversion
+p: Convert text to float, handling commas and currency signs. Return None when it cannot be converted.
+py:
+def solve(v):
+    try:
+        return float(str(v).replace(",", "").replace("$", "").strip())
+    except ValueError:
+        return None
+c:
+solve("$1,250.50")
+solve("N/A")
+solve(None)
+x: Catch the exact exception you expect. A bare except hides real bugs.
+n: Count the failures. If 40% of a column becomes None, the file is wrong, not the rows.
+@ B|Strings|Anagram check
+p: Return True if two words use exactly the same letters.
+py:
+from collections import Counter
+
+def solve(a, b):
+    return Counter(a.lower()) == Counter(b.lower())
+c:
+solve("Listen", "Silent")
+solve("aab", "abb")
+x: Compare letter counts rather than sets, because repeats matter.
+n: Counter is O(n); sorted(a) == sorted(b) is O(n log n) and also acceptable.
+@ B|Numbers|FizzBuzz without repetition
+p: Return a list for 1..n with Fizz for multiples of 3, Buzz for 5 and FizzBuzz for both.
+py:
+def solve(n):
+    return ["Fizz" * (i % 3 == 0) + "Buzz" * (i % 5 == 0) or i for i in range(1, n + 1)]
+c:
+solve(15)
+x: True counts as 1 when multiplying, and "or" falls back to the number when the text is empty.
+n: Write the plain if/elif version first in an interview. Clear beats clever.
+@ B|Lists|Split a list into batches
+p: Split a list into chunks of size n. The last one may be shorter.
+py:
+def solve(items, n):
+    return [items[i:i + n] for i in range(0, len(items), n)]
+c:
+solve([1, 2, 3, 4, 5], 2)
+x: Slicing past the end is safe in Python.
+n: Used for bulk inserts and API limits. For any iterable use itertools.batched (Python 3.12+) or islice.
+@ B|Lists|Two numbers that add to a target
+p: Return the indexes of two numbers that add up to the target, or None.
+py:
+def solve(nums, target):
+    seen = {}
+    for i, n in enumerate(nums):
+        if target - n in seen:
+            return [seen[target - n], i]
+        seen[n] = i
+    return None
+c:
+solve([2, 7, 11, 15], 26)
+solve([1, 2], 9)
+x: Remember what you have seen and look up the partner in O(1).
+n: Trading memory for speed with a hash map is the core idea behind hash joins too.
+@ B|Dates|Parse mixed date formats
+p: Convert dates given as 2025-03-01, 03/01/2025 or 01-Mar-2025 to ISO text. Return None if none fits.
+py:
+from datetime import datetime
+
+def solve(s):
+    for f in ("%Y-%m-%d", "%m/%d/%Y", "%d-%b-%Y"):
+        try:
+            return datetime.strptime(s, f).date().isoformat()
+        except ValueError:
+            pass
+    return None
+c:
+solve("03/01/2025")
+solve("01-Mar-2025")
+solve("soon")
+x: Try each known format in a set order.
+n: 03/04/2025 is ambiguous between US and other sources. Fix the format per source instead of guessing per row.
+@ B|Files|Read a CSV without pandas
+p: Given CSV text, return the total amount per customer as a dict.
+py:
+import csv, io
+from collections import defaultdict
+
+def solve(text):
+    totals = defaultdict(float)
+    for row in csv.DictReader(io.StringIO(text)):
+        totals[row["customer"]] += float(row["amount"])
+    return dict(totals)
+c:
+solve("customer,amount\nMaya,10\nNoah,5.5\nMaya,2\n")
+x: DictReader reads one row at a time and handles quoted commas. With a real file, use open(path, newline="").
+n: Memory stays flat however large the file is.
+@ B|JSON|Flatten nested JSON
+p: Flatten nested dicts into one level with dotted keys.
+py:
+def solve(d, prefix=""):
+    out = {}
+    for k, v in d.items():
+        key = f"{prefix}{k}"
+        if isinstance(v, dict):
+            out.update(solve(v, key + "."))
+        else:
+            out[key] = v
+    return out
+c:
+solve({"id": 1, "patient": {"age": 40, "address": {"city": "Peoria"}}})
+x: Recursion carries the path so far in the prefix.
+n: pandas.json_normalize does this. Lists need a decision: explode into rows, or keep as JSON.
+@ I|JSON|Explode nested records into rows
+p: Each report has an id and a list of drugs. Return one row per drug with the report id. Keep reports without drugs, with drug None.
+py:
+def solve(reports):
+    rows = []
+    for r in reports:
+        for drug in (r.get("drugs") or [None]):
+            rows.append({"id": r["id"], "drug": drug})
+    return rows
+c:
+solve([{"id": 1, "drugs": ["A", "B"]}, {"id": 2, "drugs": []}, {"id": 3}])
+x: "or [None]" keeps parents without children, like explode_outer in Spark.
+n: This is the shape of openFDA adverse-event data, where one report lists many drugs and reactions.
+@ I|Generators|Read a large file in constant memory
+p: Write a generator that yields only valid (non-empty, 3-field) split lines from any iterable of lines. Return them as a list from solve.
+py:
+def valid_rows(lines):
+    for line in lines:
+        parts = line.rstrip("\n").split(",")
+        if len(parts) == 3 and all(parts):
+            yield parts
+
+def solve(lines):
+    return list(valid_rows(lines))
+c:
+solve(["1,a,10\n", "2,,5\n", "bad\n", "3,c,7\n"])
+x: yield hands over one row at a time, so a 50 GB file needs memory for only one line.
+n: A generator can be used once. Chain them (read, clean, batch) to build a streaming pipeline.
+@ I|Generators|Batch a stream
+p: Yield lists of up to n items from any iterator, without loading it all. solve should return the list of batches.
+py:
+from itertools import islice
+
+def batches(it, n):
+    it = iter(it)
+    while chunk := list(islice(it, n)):
+        yield chunk
+
+def solve(it, n):
+    return list(batches(it, n))
+c:
+solve((i * i for i in range(5)), 2)
+x: islice takes the next n items, and an empty list ends the loop.
+n: Unlike slicing, it works on generators, database cursors and files.
+@ I|Iterators|Write a custom iterator class
+p: Build a Countdown class usable in a for loop. solve(n) returns the list.
+py:
+class Countdown:
+    def __init__(self, n):
+        self.n = n
+    def __iter__(self):
+        return self
+    def __next__(self):
+        if self.n <= 0:
+            raise StopIteration
+        self.n -= 1
+        return self.n + 1
+
+def solve(n):
+    return list(Countdown(n))
+c:
+solve(3)
+x: An iterator has __iter__ and __next__, and signals the end with StopIteration.
+n: A generator function writes all of this for you. Use the class only when you need extra state or methods.
+@ I|Decorators|Retry decorator
+p: Write @retry(times) that calls the function again on an exception and raises after the last attempt. solve(fail_count) should return the number of calls made, or 'gave up'.
+py:
+import functools
+
+def retry(times):
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            for attempt in range(1, times + 1):
+                try:
+                    return fn(*args, **kwargs)
+                except ConnectionError:
+                    if attempt == times:
+                        raise
+        return wrapper
+    return deco
+
+def solve(fail_count):
+    calls = 0
+    @retry(3)
+    def flaky():
+        nonlocal calls
+        calls += 1
+        if calls <= fail_count:
+            raise ConnectionError
+        return calls
+    try:
+        return flaky()
+    except ConnectionError:
+        return "gave up"
+c:
+solve(2)
+solve(5)
+x: Three layers: one takes the settings, one takes the function, one takes the call. functools.wraps keeps the original name.
+n: Add exponential backoff with jitter: time.sleep(2 ** attempt + random()). Retry only temporary errors, never a 400.
+@ I|Decorators|Timing decorator
+p: Write @timed that stores the name of each function it runs in a list called log and returns the result unchanged. solve returns [result, log].
+py:
+import functools, time
+
+log = []
+
+def timed(fn):
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        start = time.perf_counter()
+        try:
+            return fn(*a, **k)
+        finally:
+            elapsed = time.perf_counter() - start  # send to your logger
+            log.append(fn.__name__)
+    return wrapper
+
+@timed
+def load(n):
+    return n * 2
+
+def solve(n):
+    log.clear()
+    return [load(n), list(log)]
+c:
+solve(21)
+x: finally records the timing even when the function raises.
+n: perf_counter is meant for durations; time.time can jump when the clock changes.
+@ I|Context managers|Audit a pipeline step
+p: Write a context manager step(name, log) that logs 'start', then 'ok' or 'failed', and does not hide the exception. solve(bad) returns the log.
+py:
+from contextlib import contextmanager
+
+@contextmanager
+def step(name, log):
+    log.append(f"{name}: start")
+    try:
+        yield
+        log.append(f"{name}: ok")
+    except Exception:
+        log.append(f"{name}: failed")
+        raise
+
+def solve(bad):
+    log = []
+    try:
+        with step("load", log):
+            if bad:
+                raise ValueError("boom")
+    except ValueError:
+        pass
+    return log
+c:
+solve(False)
+solve(True)
+x: Code before yield is the setup and code after it is the cleanup. The bare raise passes the error on.
+n: Same pattern for database connections, temp files and audit rows.
+@ I|OOP|Pipeline base class
+p: Create an abstract Extractor with extract(), and a run() that extracts and drops None rows. Implement ListExtractor. solve(rows) runs it.
+py:
+from abc import ABC, abstractmethod
+
+class Extractor(ABC):
+    @abstractmethod
+    def extract(self): ...
+    def run(self):
+        return [r for r in self.extract() if r is not None]
+
+class ListExtractor(Extractor):
+    def __init__(self, rows):
+        self.rows = rows
+    def extract(self):
+        return self.rows
+
+def solve(rows):
+    return ListExtractor(rows).run()
+c:
+solve([1, None, 2])
+x: The base class fixes the workflow and each source supplies only its own part. This is the template method pattern.
+n: An abstract class cannot be created directly, so a missing extract() fails early.
+@ I|OOP|Dataclass with validation
+p: Create a Trip dataclass (id, miles) that rejects negative miles. solve(miles) returns the trip as a dict or the error text.
+py:
+from dataclasses import dataclass, asdict
+
+@dataclass(frozen=True)
+class Trip:
+    id: int
+    miles: float
+    def __post_init__(self):
+        if self.miles < 0:
+            raise ValueError("miles must be >= 0")
+
+def solve(miles):
+    try:
+        return asdict(Trip(1, miles))
+    except ValueError as e:
+        return str(e)
+c:
+solve(12.5)
+solve(-1)
+x: __post_init__ runs after the generated __init__. frozen makes the object read-only and hashable.
+n: Dataclasses do not check types. Pydantic does, which is why it is popular for API input.
+@ I|OOP|Method resolution with super
+p: A Base logs 'base', a child Child logs 'child' and then calls the parent. solve() returns the log in order.
+py:
+class Base:
+    def __init__(self):
+        self.log = ["base"]
+
+class Child(Base):
+    def __init__(self):
+        super().__init__()
+        self.log.insert(0, "child")
+
+def solve():
+    return Child().log
+c:
+solve()
+x: super() follows the method resolution order, which matters with multiple inheritance.
+n: Prefer composition over deep inheritance in pipeline code. It is easier to test.
+@ I|Validation|Validate records against rules
+p: Rules are {field: function}. Return (good_rows, bad_rows), where a bad row gets an 'errors' list of failed fields.
+py:
+def solve(rows, rules):
+    good, bad = [], []
+    for r in rows:
+        errors = [f for f, ok in rules.items() if not ok(r.get(f))]
+        if errors:
+            bad.append({**r, "errors": errors})
+        else:
+            good.append(r)
+    return good, bad
+c:
+solve([{"id": 1, "amt": 5}, {"id": None, "amt": -2}], {"id": lambda v: v is not None, "amt": lambda v: v is not None and v >= 0})
+x: Good rows continue and bad rows go to quarantine with the reason attached.
+n: Never drop bad rows silently. Compare the bad percentage with a threshold and stop the load if it is too high.
+@ I|Validation|Detect schema drift
+p: Compare expected {column: type} with actual. Return added, removed and changed columns, each sorted.
+py:
+def solve(expected, actual):
+    e, a = expected.keys(), actual.keys()
+    return {
+        "added": sorted(a - e),
+        "removed": sorted(e - a),
+        "changed": sorted(c for c in e & a if expected[c] != actual[c]),
+    }
+c:
+solve({"id": "int", "name": "str", "amt": "float"}, {"id": "str", "name": "str", "city": "str"})
+x: dict.keys() supports set operations directly.
+n: Typical policy: added columns warn, while removed or changed columns stop the load.
+@ I|Dedup|Keep the latest record per key
+p: From rows with id and updated_at, keep only the newest per id, sorted by id.
+py:
+def solve(rows):
+    latest = {}
+    for r in rows:
+        if r["id"] not in latest or r["updated_at"] > latest[r["id"]]["updated_at"]:
+            latest[r["id"]] = r
+    return [latest[k] for k in sorted(latest)]
+c:
+solve([{"id": 1, "updated_at": "2025-01-02", "v": "b"}, {"id": 1, "updated_at": "2025-01-01", "v": "a"}, {"id": 2, "updated_at": "2025-01-01", "v": "c"}])
+x: One pass with a dict. ISO dates compare correctly as text.
+n: This is ROW_NUMBER() = 1 in Python. Mention how ties are broken.
+@ I|ETL|Compute inserts, updates and deletes
+p: Compare source and target dicts {id: row}. Return sorted ids for insert, update and delete.
+py:
+def solve(src, tgt):
+    return {
+        "insert": sorted(src.keys() - tgt.keys()),
+        "update": sorted(k for k in src.keys() & tgt.keys() if src[k] != tgt[k]),
+        "delete": sorted(tgt.keys() - src.keys()),
+    }
+c:
+solve({1: "a", 2: "b2", 3: "c"}, {1: "a", 2: "b", 4: "d"})
+x: This is CDC by snapshot comparison.
+n: Deletes are only valid when the source extract is complete.
+@ I|ETL|Hash a row for change detection
+p: Return a stable short SHA-256 hash (first 12 characters) of a dict, unaffected by key order. solve returns whether two dicts match.
+py:
+import hashlib, json
+
+def row_hash(row):
+    text = json.dumps(row, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+def solve(a, b):
+    return row_hash(a) == row_hash(b)
+c:
+solve({"id": 1, "city": "Peoria"}, {"city": "Peoria", "id": 1})
+solve({"id": 1, "city": "Peoria"}, {"id": 1, "city": "Chicago"})
+x: sort_keys removes the ordering problem. Leave audit columns out of the hash.
+n: Python's built-in hash() changes between runs for text, so never store it.
+@ I|ETL|Apply SCD Type 2 in memory
+p: Current rows are {id, city, from, to}. Apply one change (id, city, date): close the open row if the city changed and add a new one.
+py:
+def solve(rows, change):
+    out, is_open = [], None
+    for r in rows:
+        if r["id"] == change["id"] and r["to"] is None:
+            is_open = r
+            if r["city"] != change["city"]:
+                r = {**r, "to": change["date"]}
+        out.append(r)
+    if is_open is None or is_open["city"] != change["city"]:
+        out.append({"id": change["id"], "city": change["city"], "from": change["date"], "to": None})
+    return out
+c:
+solve([{"id": 1, "city": "Peoria", "from": "2024", "to": None}], {"id": 1, "city": "Chicago", "date": "2025"})
+solve([{"id": 1, "city": "Peoria", "from": "2024", "to": None}], {"id": 1, "city": "Peoria", "date": "2025"})
+x: Running the same change twice adds nothing, so it is idempotent.
+n: A dbt snapshot does this with dbt_valid_from and dbt_valid_to.
+@ I|APIs|Collect all pages from an API
+p: fetch(page) returns {'items': [...], 'next': page or None}. Return all items.
+py:
+def solve(fetch):
+    items, page = [], 1
+    while page is not None:
+        data = fetch(page)
+        items.extend(data["items"])
+        page = data["next"]
+    return items
+c:
+solve(lambda p: {"items": [p, p * 10], "next": p + 1 if p < 3 else None})
+x: Follow the API's own "next" pointer rather than guessing the page count.
+n: Add a timeout, retries and a page limit. Save the last page so a failed run can resume.

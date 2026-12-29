@@ -1,0 +1,24 @@
+# eng|Data Engineer track
+1|Fix the foundation|Joins, windows and dedup|sql,projects
+2|Python and data quality|Files, APIs, validation, pandas, idempotent loads|python,etl
+3|Modeling and warehousing|Grain, star schema, SCD2, incremental loads, Snowflake|modeling,snowflake
+4|dbt and orchestration|Incremental models, snapshots, tests, CI, Airflow|dbt,airflow
+5|Cloud and Spark|AWS or Azure in depth, Spark internals, Databricks and Delta|aws,azure,spark,databricks
+6|Design and AI|System design, RAG and natural language to SQL|architecture,ai
+7|Final review|Top questions, project stories, saved questions|projects,sql
+# ana|Data Analyst track
+1|SQL that analysts need|Joins, CASE, windows, dates, cohorts and funnels|sql,analyst
+2|Power BI and Excel|Star schema, DAX, filter context, XLOOKUP, Power Query|powerbi,analyst
+3|Statistics and experiments|Median, percentiles, p-values, A/B tests|analyst,python
+4|Business cases|Metric drops, KPI definitions, dashboards, storytelling|analyst,powerbi
+5|Healthcare domain|HIPAA, claims lifecycle, payer metrics|healthcare,sql
+6|Tableau and pandas|One public Tableau dashboard, pandas analysis|analyst,python
+7|Final review|Top questions, spoken answers, saved questions|projects,analyst
+# ai|AI and ML track
+1|Machine learning basics|Splits, overfitting, metrics, leakage, trees and boosting|ml
+2|Statistics|Tests, intervals, experiments, regression, Bayes|stats
+3|LLMs and agents|Prompts, tool calling, structured output, evaluation, security|genai
+4|RAG and search|Chunks, embeddings, hybrid search, debugging wrong answers|ai
+5|Deep learning and NLP|Training loop, transformers, transfer learning|dl
+6|Deployment|APIs, Docker, CI/CD, monitoring, one cloud|mlops,python
+7|Final review|SQL, top questions, project stories, saved questions|sql,projects

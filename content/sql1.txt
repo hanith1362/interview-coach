@@ -1,0 +1,588 @@
+@ B|Basics|List employees earning more than 90,000
+p: Return name and salary for employees paid more than 90,000, highest first, ties by name.
+sql:
+SELECT name, salary
+FROM employees
+WHERE salary > 90000
+ORDER BY salary DESC, name;
+x: WHERE filters rows before anything is sorted. The second sort key makes tied rows come back in a stable order.
+n: On a big columnar table, filtering on a clustered or partitioned column prunes data. Sorting the whole result is the expensive part, so add LIMIT when you only need the top rows.
+@ B|Basics|Distinct customer cities
+p: List each city that has at least one customer, alphabetically.
+sql:
+SELECT DISTINCT city FROM customers ORDER BY city;
+x: DISTINCT removes duplicate rows across every selected column, not just the first one.
+alt:
+SELECT city FROM customers GROUP BY city ORDER BY city;
+n: DISTINCT and GROUP BY usually produce the same plan. DISTINCT added to hide duplicates from a bad join is a red flag; fix the join instead.
+@ B|Basics|Count employees per department
+p: Show dept_name and headcount for every department, including departments with nobody in them.
+sql:
+SELECT d.dept_name, COUNT(e.emp_id) AS headcount
+FROM departments d
+LEFT JOIN employees e ON e.dept_id = d.dept_id
+GROUP BY d.dept_name
+ORDER BY d.dept_name;
+x: The LEFT JOIN keeps Legal. COUNT(e.emp_id) ignores the NULL it produces; COUNT(*) would wrongly return 1 for Legal.
+n: Pre-aggregate the large table by dept_id before joining if it is far bigger than the lookup table.
+@ B|Basics|Departments with average salary above 85,000
+p: Return dept_id and rounded average salary where the average is above 85,000. Ignore employees with no department.
+sql:
+SELECT dept_id, ROUND(AVG(salary), 0) AS avg_salary
+FROM employees
+WHERE dept_id IS NOT NULL
+GROUP BY dept_id
+HAVING AVG(salary) > 85000
+ORDER BY dept_id;
+x: WHERE removes rows before grouping, HAVING removes groups after aggregation. Row filters belong in WHERE.
+n: Moving a filter from HAVING to WHERE reduces the rows that have to be aggregated.
+@ B|Basics|Salary bands with CASE
+p: Label every employee 'high' (120,000 or more), 'mid' (80,000 to 119,999) or 'low', and count people per band.
+sql:
+SELECT CASE WHEN salary >= 120000 THEN 'high'
+            WHEN salary >= 80000 THEN 'mid'
+            ELSE 'low' END AS band,
+       COUNT(*) AS employees
+FROM employees
+GROUP BY band
+ORDER BY band;
+x: CASE stops at the first true branch, so the second test does not need an upper limit.
+n: Most warehouses accept the alias in GROUP BY. SQL Server does not, so repeat the CASE or use a CTE there.
+@ B|NULLs|Employees with no department or no email
+p: Return name plus a text column called missing with 'department' or 'email' for anyone missing one of those values.
+sql:
+SELECT name,
+       CASE WHEN dept_id IS NULL THEN 'department' ELSE 'email' END AS missing
+FROM employees
+WHERE dept_id IS NULL OR email IS NULL
+ORDER BY name;
+x: NULL means unknown, so = NULL is never true. Only IS NULL finds it.
+n: Null checks prune well in columnar stores because null counts are kept in file or micro-partition metadata.
+@ B|NULLs|Replace NULL payments with zero
+p: For each claim return claim_id, billed, paid with NULL shown as 0, and the balance still owed.
+sql:
+SELECT claim_id, billed, COALESCE(paid, 0) AS paid,
+       billed - COALESCE(paid, 0) AS balance
+FROM claims
+ORDER BY claim_id;
+x: Any arithmetic with NULL returns NULL. COALESCE supplies the default before the subtraction.
+n: Agree with the business that "not paid yet" and "paid 0" really mean the same thing before you replace the NULL.
+@ B|NULLs|The NOT IN trap
+p: Return names of employees who do not manage anyone. The manager_id column contains a NULL.
+sql:
+SELECT e.name
+FROM employees e
+WHERE NOT EXISTS (SELECT 1 FROM employees m WHERE m.manager_id = e.emp_id)
+ORDER BY e.name;
+x: NOT IN against a list containing NULL returns no rows at all, because x <> NULL is unknown. NOT EXISTS handles it correctly.
+alt:
+SELECT name FROM employees
+WHERE emp_id NOT IN (SELECT manager_id FROM employees WHERE manager_id IS NOT NULL)
+ORDER BY name;
+n: NOT EXISTS becomes an anti join, which engines run efficiently as a hash join.
+@ B|Joins|Employee and manager names
+p: Show each employee with their manager's name. Keep the person at the top, with a NULL manager.
+sql:
+SELECT e.name AS employee, m.name AS manager
+FROM employees e
+LEFT JOIN employees m ON m.emp_id = e.manager_id
+ORDER BY e.emp_id;
+x: A self join reads the same table in two roles. LEFT JOIN keeps the top person.
+n: Both sides are the same small table here. At scale, select only the two columns you need from the manager side.
+@ B|Joins|Employees earning more than their manager
+p: Return the employee, their salary and their manager's salary.
+sql:
+SELECT e.name, e.salary, m.salary AS manager_salary
+FROM employees e
+JOIN employees m ON m.emp_id = e.manager_id
+WHERE e.salary > m.salary
+ORDER BY e.name;
+x: Join each employee to their manager's row, then compare the two salaries.
+n: An index on emp_id (OLTP) or a hash join (warehouse) keeps this linear.
+@ B|Joins|Customers with no orders
+p: Return the names of customers who have never placed an order.
+sql:
+SELECT c.name
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.customer_id
+WHERE o.order_id IS NULL
+ORDER BY c.name;
+x: This is the anti-join pattern. Unmatched customers get NULL on the order side, and that is what you filter for.
+alt:
+SELECT name FROM customers c
+WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.customer_id)
+ORDER BY name;
+n: Test a column that can never be NULL in the right table, such as its key.
+@ B|Joins|Trips with no claim, claims with no trip
+p: Reconcile dispatch and billing. Return a problem column ('unbilled trip' or 'orphan claim') and the id. Only completed trips should be billed.
+sql:
+SELECT 'unbilled trip' AS problem, t.trip_id AS id
+FROM trips t
+LEFT JOIN claims c ON c.trip_id = t.trip_id
+WHERE c.claim_id IS NULL AND t.status = 'complete'
+UNION ALL
+SELECT 'orphan claim', c.claim_id
+FROM claims c
+LEFT JOIN trips t ON t.trip_id = c.trip_id
+WHERE t.trip_id IS NULL
+ORDER BY problem, id;
+x: Two anti joins, one in each direction. This is the everyday CAD-to-billing check: unbilled trips are lost revenue and orphan claims are data errors.
+alt:
+SELECT CASE WHEN c.claim_id IS NULL THEN 'unbilled trip' ELSE 'orphan claim' END AS problem,
+       COALESCE(t.trip_id, c.claim_id) AS id
+FROM trips t FULL OUTER JOIN claims c ON c.trip_id = t.trip_id
+WHERE (c.claim_id IS NULL AND t.status = 'complete') OR t.trip_id IS NULL
+ORDER BY problem, id;
+n: A FULL OUTER JOIN scans each table once instead of twice.
+@ B|Joins|Filter in ON versus WHERE
+p: List every customer with the number of completed orders, including customers with zero.
+sql:
+SELECT c.name, COUNT(o.order_id) AS completed_orders
+FROM customers c
+LEFT JOIN orders o
+  ON o.customer_id = c.customer_id AND o.status = 'complete'
+GROUP BY c.customer_id, c.name
+ORDER BY c.name;
+x: The status filter belongs in ON. In WHERE it would discard the NULL rows and quietly turn the LEFT JOIN into an INNER JOIN.
+n: Grouping by the key as well as the name avoids merging two customers who share a name.
+@ B|Set operations|UNION versus UNION ALL
+p: Combine customer ids from customers and customer_updates into one list without duplicates, sorted.
+sql:
+SELECT customer_id FROM customers
+UNION
+SELECT customer_id FROM customer_updates
+ORDER BY customer_id;
+x: UNION removes duplicates across the combined set. UNION ALL keeps them all.
+n: UNION adds a sort or hash to remove duplicates. Use UNION ALL whenever the inputs cannot overlap.
+@ B|Set operations|Customers in both tables
+p: Return ids that appear in both customers and customer_updates.
+sql:
+SELECT customer_id FROM customers
+INTERSECT
+SELECT customer_id FROM customer_updates
+ORDER BY customer_id;
+x: INTERSECT returns distinct rows found in both inputs. EXCEPT (MINUS in Oracle and Snowflake) returns rows only in the first.
+n: INTERSECT treats two NULLs as equal, unlike a join. That makes it handy for comparing rows.
+@ B|Subqueries|Employees above the company average
+p: Return name and salary for people paid more than the overall average.
+sql:
+SELECT name, salary
+FROM employees
+WHERE salary > (SELECT AVG(salary) FROM employees)
+ORDER BY salary DESC, name;
+x: The scalar subquery runs once and returns one value for the comparison.
+n: An uncorrelated subquery is evaluated once. A correlated one is logically evaluated per row, so check that the optimizer turned it into a join.
+@ B|Subqueries|Orders above the customer's own average
+p: Return order_id, customer_id and amount for orders larger than that customer's average order.
+sql:
+SELECT o.order_id, o.customer_id, o.amount
+FROM orders o
+WHERE o.amount > (SELECT AVG(amount) FROM orders x WHERE x.customer_id = o.customer_id)
+ORDER BY o.order_id;
+x: The inner query depends on the outer row, so it is correlated.
+alt:
+SELECT order_id, customer_id, amount
+FROM (SELECT o.*, AVG(amount) OVER (PARTITION BY customer_id) AS avg_amt FROM orders o)
+WHERE amount > avg_amt
+ORDER BY order_id;
+n: The window version scans orders once, which usually wins on large tables.
+@ B|CTEs|Two-step aggregation with a CTE
+p: Find the average total spend per customer, counting completed orders only. Return one number called avg_spend, rounded to 2 decimals.
+sql:
+WITH per_customer AS (
+  SELECT customer_id, SUM(amount) AS spend
+  FROM orders
+  WHERE status = 'complete'
+  GROUP BY customer_id
+)
+SELECT ROUND(AVG(spend), 2) AS avg_spend FROM per_customer;
+x: You cannot nest AVG(SUM()) directly, so total first and then average.
+n: A CTE is mostly for readability. Some engines materialize one that is referenced several times and others inline it, so read the plan.
+@ B|Dates|Orders per month
+p: Return the month as YYYY-MM, the number of orders and total amount.
+sql:
+SELECT strftime('%Y-%m', order_date) AS month, COUNT(*) AS orders, SUM(amount) AS total
+FROM orders
+GROUP BY month
+ORDER BY month;
+sf:
+SELECT DATE_TRUNC('month', order_date) AS month, COUNT(*) AS orders, SUM(amount) AS total
+FROM orders GROUP BY 1 ORDER BY 1;
+x: Truncate the date to the grain you want, then group.
+n: Filter with a plain date range on the raw column. Wrapping the column in a function in WHERE can block index use or pruning.
+@ B|Dates|Orders in a half-open date range
+p: Return order ids placed in March 2025 using a range that would still be right if order_date had a time part.
+sql:
+SELECT order_id, order_date
+FROM orders
+WHERE order_date >= '2025-03-01' AND order_date < '2025-04-01'
+ORDER BY order_id;
+x: BETWEEN with '2025-03-31' misses everything after midnight on the last day. A half-open range never does.
+n: The bare column makes this sargable, so indexes and partition pruning both work.
+@ B|Strings|Case-insensitive duplicate emails
+p: Find emails used by more than one customer, ignoring case. Return the lower-cased email and the count.
+sql:
+SELECT LOWER(email) AS email, COUNT(*) AS uses
+FROM customers
+WHERE email IS NOT NULL
+GROUP BY LOWER(email)
+HAVING COUNT(*) > 1;
+x: Normalize the value first, then group. Forgetting to normalize is why many duplicates go unnoticed.
+n: Store a cleaned email in the staging layer so every downstream query does not repeat the function.
+@ B|Views|Create and query a view
+p: Create a view v_complete_orders holding completed orders only, then return its row count as n.
+sql:
+CREATE VIEW v_complete_orders AS
+SELECT order_id, customer_id, order_date, amount FROM orders WHERE status = 'complete';
+SELECT COUNT(*) AS n FROM v_complete_orders;
+x: A view stores the query, not the data. Every read runs the underlying SQL.
+n: Views stacked on views become slow and hard to debug. Materialize the heavy layer.
+@ B|Temp tables|Stage a result in a temporary table
+p: Put total completed spend per customer in a temp table called spend, then return customers who spent more than 500.
+sql:
+CREATE TEMP TABLE spend AS
+SELECT customer_id, SUM(amount) AS total FROM orders WHERE status = 'complete' GROUP BY customer_id;
+SELECT customer_id, total FROM spend WHERE total > 500 ORDER BY customer_id;
+x: A temp table is physically stored for the session and dropped at the end. A CTE lives for one statement only.
+n: Choose a temp table when an expensive result is reused by several statements.
+@ B|Aggregation|Conditional counts in one pass
+p: For each unit return total trips, completed trips and cancelled trips.
+sql:
+SELECT unit_id, COUNT(*) AS trips,
+       SUM(CASE WHEN status = 'complete' THEN 1 ELSE 0 END) AS completed,
+       SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled
+FROM trips
+GROUP BY unit_id
+ORDER BY unit_id;
+sf:
+SELECT unit_id, COUNT(*) AS trips, COUNT_IF(status = 'complete') AS completed,
+       COUNT_IF(status = 'cancelled') AS cancelled
+FROM trips GROUP BY unit_id;
+x: Conditional aggregation avoids one subquery per status.
+n: One scan of the table instead of three.
+@ B|Aggregation|Percent of orders completed
+p: Return the percentage of orders with status 'complete', rounded to 1 decimal, as pct_complete.
+sql:
+SELECT ROUND(100.0 * SUM(CASE WHEN status = 'complete' THEN 1 ELSE 0 END) / COUNT(*), 1) AS pct_complete
+FROM orders;
+x: Multiplying by 100.0 first forces decimal division. In SQL Server, Postgres and SQLite, integer / integer truncates.
+n: Protect the denominator with NULLIF(COUNT(*), 0) when the input could be empty.
+@ B|Aggregation|Best-selling category
+p: Return the category with the highest revenue (qty times unit_price) and its revenue.
+sql:
+SELECT p.category, SUM(i.qty * i.unit_price) AS revenue
+FROM order_items i
+JOIN products p ON p.product_id = i.product_id
+GROUP BY p.category
+ORDER BY revenue DESC
+LIMIT 1;
+x: Use the price stored on the order line, not today's catalog price.
+n: LIMIT 1 hides ties. Use RANK() = 1 when every winner matters.
+@ B|Aggregation|Join fan-out bug
+p: Return the correct total order amount per customer for customers 1 and 4, given that orders must be joined to order_items to count the lines. Return customer_id, total_amount, line_count.
+sql:
+WITH lines AS (
+  SELECT order_id, COUNT(*) AS line_count FROM order_items GROUP BY order_id
+)
+SELECT o.customer_id, SUM(o.amount) AS total_amount, SUM(l.line_count) AS line_count
+FROM orders o JOIN lines l ON l.order_id = o.order_id
+WHERE o.customer_id IN (1, 4)
+GROUP BY o.customer_id
+ORDER BY o.customer_id;
+x: Joining orders straight to order_items repeats amount once per line and inflates the sum. Aggregate the many side to order grain first.
+n: Always say the grain of each table out loud before joining. This is one of the most common real bugs in reporting SQL.
+@ I|Window functions|Second-highest salary
+p: Return the second-highest distinct salary as second_highest. It should return NULL if there is not one.
+sql:
+SELECT MAX(salary) AS second_highest
+FROM employees
+WHERE salary < (SELECT MAX(salary) FROM employees);
+x: MAX of an empty set is NULL, so the missing case is handled without extra code.
+alt:
+SELECT (SELECT DISTINCT salary FROM employees ORDER BY salary DESC LIMIT 1 OFFSET 1) AS second_highest;
+n: Ask whether ties count. DENSE_RANK gives the second distinct value, and ROW_NUMBER gives the second row.
+@ I|Window functions|Top two earners per department
+p: Return dept_id, name and salary for the two highest distinct salaries in each department, keeping ties. Skip NULL departments.
+sql:
+WITH ranked AS (
+  SELECT dept_id, name, salary,
+         DENSE_RANK() OVER (PARTITION BY dept_id ORDER BY salary DESC) AS rnk
+  FROM employees WHERE dept_id IS NOT NULL
+)
+SELECT dept_id, name, salary FROM ranked WHERE rnk <= 2 ORDER BY dept_id, salary DESC, name;
+sf:
+SELECT dept_id, name, salary FROM employees WHERE dept_id IS NOT NULL
+QUALIFY DENSE_RANK() OVER (PARTITION BY dept_id ORDER BY salary DESC) <= 2;
+x: Window functions run after WHERE, so you filter them in an outer query, or with QUALIFY in Snowflake and Databricks.
+n: Each PARTITION BY needs the data shuffled and sorted by that key. Reuse the same window where you can.
+@ I|Window functions|ROW_NUMBER, RANK and DENSE_RANK side by side
+p: For department 10, show name, salary and all three rankings by salary descending. Break ROW_NUMBER ties by emp_id.
+sql:
+SELECT name, salary,
+       ROW_NUMBER() OVER (ORDER BY salary DESC, emp_id) AS row_num,
+       RANK() OVER (ORDER BY salary DESC) AS rnk,
+       DENSE_RANK() OVER (ORDER BY salary DESC) AS dense_rnk
+FROM employees WHERE dept_id = 10
+ORDER BY row_num;
+x: ROW_NUMBER never repeats. RANK repeats and then skips. DENSE_RANK repeats and does not skip.
+n: Without a unique tie-breaker, ROW_NUMBER can choose different rows on different runs.
+@ I|Window functions|Latest record per customer
+p: From customer_updates keep only the newest row per customer. Return customer_id, city, updated_at.
+sql:
+WITH r AS (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY updated_at DESC) AS rn
+  FROM customer_updates
+)
+SELECT customer_id, city, updated_at FROM r WHERE rn = 1 ORDER BY customer_id;
+sf:
+SELECT customer_id, city, updated_at FROM customer_updates
+QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY updated_at DESC) = 1;
+x: This is the most-used pattern in data engineering SQL: the staging dedup.
+n: Limit the scan to recent partitions first. Ranking all of history every run is what makes it slow.
+@ I|Window functions|Running total
+p: For completed orders show order_date, amount and a running total by date.
+sql:
+SELECT order_date, amount,
+       SUM(amount) OVER (ORDER BY order_date, order_id ROWS UNBOUNDED PRECEDING) AS running_total
+FROM orders WHERE status = 'complete'
+ORDER BY order_date, order_id;
+x: ROWS counts physical rows. The default frame is RANGE, which lumps tied dates together and gives them all the same total.
+n: A window with no PARTITION BY moves all data to one worker in Spark. Partition when you can.
+@ I|Window functions|Account balance over time
+p: Show txn_id, account_id and the running balance per account, where debits subtract. Order by account, date, txn_id.
+sql:
+SELECT txn_id, account_id,
+       SUM(CASE WHEN type = 'credit' THEN amount ELSE -amount END)
+         OVER (PARTITION BY account_id ORDER BY txn_date, txn_id ROWS UNBOUNDED PRECEDING) AS balance
+FROM transactions
+ORDER BY account_id, txn_date, txn_id;
+x: Turn the type into a sign, then accumulate within each account.
+n: For long histories store a daily snapshot balance and add only the recent transactions.
+@ I|Window functions|Three-order moving average
+p: For completed orders by date show order_id and the average amount over the current and two previous orders, rounded to 1 decimal.
+sql:
+SELECT order_id,
+       ROUND(AVG(amount) OVER (ORDER BY order_date, order_id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 1) AS moving_avg
+FROM orders WHERE status = 'complete'
+ORDER BY order_date, order_id;
+x: The frame clause defines the window size. The first rows average whatever exists.
+n: ROWS means three orders, not three days. For days, densify the calendar first or use a RANGE INTERVAL frame if supported.
+@ I|Window functions|Days between orders
+p: For each customer show order_id and days since their previous order (NULL for the first).
+sql:
+SELECT customer_id, order_id,
+       CAST(julianday(order_date) - julianday(LAG(order_date) OVER (PARTITION BY customer_id ORDER BY order_date)) AS INTEGER) AS days_since
+FROM orders
+ORDER BY customer_id, order_date;
+sf:
+SELECT customer_id, order_id,
+  DATEDIFF('day', LAG(order_date) OVER (PARTITION BY customer_id ORDER BY order_date), order_date) AS days_since
+FROM orders;
+x: LAG looks at the previous row in the partition, LEAD at the next one.
+n: LAG replaces a self join on "the max date before this one", which is far slower.
+@ I|Window functions|Month-over-month growth
+p: Show month, total completed amount and percent change from the previous month, rounded to 1 decimal.
+sql:
+WITH m AS (
+  SELECT strftime('%Y-%m', order_date) AS month, SUM(amount) AS total
+  FROM orders WHERE status = 'complete' GROUP BY 1
+)
+SELECT month, total,
+       ROUND(100.0 * (total - LAG(total) OVER (ORDER BY month)) / LAG(total) OVER (ORDER BY month), 1) AS pct_change
+FROM m ORDER BY month;
+x: Aggregate to one row per month before using LAG.
+n: LAG reads the previous row, not the previous month. If months can be missing, join to a calendar first.
+@ I|Window functions|First and last value per account
+p: For each account return the first and last transaction amount by date (tie-break txn_id).
+sql:
+SELECT DISTINCT account_id,
+       FIRST_VALUE(amount) OVER w AS first_amt,
+       LAST_VALUE(amount) OVER w AS last_amt
+FROM transactions
+WINDOW w AS (PARTITION BY account_id ORDER BY txn_date, txn_id
+             ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+ORDER BY account_id;
+x: The default frame ends at the current row, so LAST_VALUE without a full frame just returns the current row. That is the classic trap.
+n: Alternatively use FIRST_VALUE with a descending order.
+@ I|Window functions|Share of department payroll
+p: Show name, dept_id and the percent of the department's payroll each person makes up, rounded to 1 decimal. Skip NULL departments.
+sql:
+SELECT name, dept_id,
+       ROUND(100.0 * salary / SUM(salary) OVER (PARTITION BY dept_id), 1) AS pct
+FROM employees WHERE dept_id IS NOT NULL
+ORDER BY dept_id, pct DESC, name;
+x: An aggregate with OVER keeps every row, unlike GROUP BY.
+n: This saves the aggregate-then-join-back pattern and reads the table once.
+@ I|Window functions|Split customers into spend halves
+p: Using completed orders, put customers into 2 groups by total spend with NTILE (group 1 is the highest). Return customer_id, spend, bucket.
+sql:
+SELECT customer_id, spend, NTILE(2) OVER (ORDER BY spend DESC) AS bucket
+FROM (SELECT customer_id, SUM(amount) AS spend FROM orders WHERE status = 'complete' GROUP BY customer_id)
+ORDER BY spend DESC;
+x: NTILE(n) makes n groups of nearly equal row counts, not equal value ranges.
+n: Tied values can land in different buckets. Use PERCENT_RANK when that matters.
+@ I|Dedup|Find fully duplicated rows
+p: Return customer_id, updated_at and the count of rows that are exact duplicates in customer_updates.
+sql:
+SELECT customer_id, updated_at, COUNT(*) AS copies
+FROM customer_updates
+GROUP BY customer_id, name, city, updated_at
+HAVING COUNT(*) > 1;
+x: Group by every column for exact duplicates, or by the business key for logical duplicates. Say which one you mean.
+n: On wide tables, compare a hash of the columns instead of grouping by 80 of them.
+@ I|Dedup|Delete duplicates, keep one row
+p: In transactions, rows with the same account, date, type and amount are duplicates. Keep the lowest txn_id, delete the rest, then return the remaining txn_ids.
+sql:
+DELETE FROM transactions
+WHERE txn_id NOT IN (
+  SELECT MIN(txn_id) FROM transactions GROUP BY account_id, txn_date, type, amount
+);
+SELECT txn_id FROM transactions ORDER BY txn_id;
+sf:
+CREATE OR REPLACE TABLE transactions AS
+SELECT * FROM transactions
+QUALIFY ROW_NUMBER() OVER (PARTITION BY account_id, txn_date, type, amount ORDER BY txn_id) = 1;
+x: Group on what makes a duplicate and keep one id per group.
+n: Large deletes rewrite many files in a warehouse. Rebuilding the table with CTAS is often cheaper. Always confirm that two equal payments on one day are really a duplicate.
+@ I|Gaps and islands|Consecutive login days
+p: Find users with 3 or more consecutive login days. Return user_id, streak start, streak end and length. Users can log in twice in a day.
+sql:
+WITH d AS (SELECT DISTINCT user_id, login_date FROM logins),
+g AS (
+  SELECT user_id, login_date,
+         julianday(login_date) - ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY login_date) AS grp
+  FROM d
+)
+SELECT user_id, MIN(login_date) AS streak_start, MAX(login_date) AS streak_end, COUNT(*) AS days
+FROM g GROUP BY user_id, grp
+HAVING COUNT(*) >= 3
+ORDER BY user_id;
+sf:
+-- group key in Snowflake
+DATEADD('day', -ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY login_date), login_date) AS grp
+x: Date minus row number stays constant inside a run of consecutive days, so it identifies each island.
+n: Remove duplicate days first, or the row number drifts and breaks the streak.
+@ I|Gaps and islands|Missing login dates
+p: For user 1, list the dates between their first and last login on which they did not log in.
+sql:
+WITH RECURSIVE cal(d, last) AS (
+  SELECT MIN(login_date), MAX(login_date) FROM logins WHERE user_id = 1
+  UNION ALL
+  SELECT date(d, '+1 day'), last FROM cal WHERE d < last
+)
+SELECT d AS missing_date FROM cal
+WHERE d NOT IN (SELECT login_date FROM logins WHERE user_id = 1);
+sf:
+SELECT DATEADD('day', SEQ4(), '2025-03-01'::DATE) AS d
+FROM TABLE(GENERATOR(ROWCOUNT => 5));
+x: You cannot select rows that do not exist, so generate the full calendar and subtract what you have.
+n: In production, join to a permanent date dimension instead of generating dates every time.
+@ I|Gaps and islands|Gaps in an id sequence
+p: Trip ids should be continuous. In claims, find gaps between consecutive claim trip_ids. Return the id before the gap and the id after it.
+sql:
+WITH x AS (
+  SELECT trip_id, LEAD(trip_id) OVER (ORDER BY trip_id) AS next_id
+  FROM (SELECT DISTINCT trip_id FROM claims)
+)
+SELECT trip_id AS gap_after, next_id AS gap_before
+FROM x WHERE next_id - trip_id > 1;
+x: Compare each value with the next one. A jump bigger than 1 is a gap.
+n: One sort, no self join. Remember that rolled-back inserts leave harmless gaps in identity columns.
+@ I|Pivot|Pivot months into columns
+p: Turn monthly_sales into one row per region with columns jan, feb and mar. Missing months should be 0.
+sql:
+SELECT region,
+       SUM(CASE WHEN month = 'Jan' THEN amount ELSE 0 END) AS jan,
+       SUM(CASE WHEN month = 'Feb' THEN amount ELSE 0 END) AS feb,
+       SUM(CASE WHEN month = 'Mar' THEN amount ELSE 0 END) AS mar
+FROM monthly_sales GROUP BY region ORDER BY region;
+sf:
+SELECT * FROM monthly_sales
+PIVOT(SUM(amount) FOR month IN ('Jan','Feb','Mar') DEFAULT ON NULL (0));
+x: Conditional aggregation is the portable pivot and works everywhere.
+n: Pivot in the reporting layer. Storing wide month columns means a schema change every month.
+@ I|Pivot|Unpivot columns into rows
+p: From claims, produce one row per claim and measure (billed, paid) with its value. Skip NULL values. Limit to claims 9001 and 9005.
+sql:
+SELECT claim_id, 'billed' AS measure, billed AS value FROM claims WHERE claim_id IN (9001, 9005) AND billed IS NOT NULL
+UNION ALL
+SELECT claim_id, 'paid', paid FROM claims WHERE claim_id IN (9001, 9005) AND paid IS NOT NULL
+ORDER BY claim_id, measure;
+sf:
+SELECT claim_id, measure, value FROM claims UNPIVOT(value FOR measure IN (billed, paid));
+x: UNION ALL works in any engine. UNPIVOT drops NULLs by default.
+n: Each UNION branch scans the table again; native UNPIVOT scans once.
+@ I|Joins|Products never sold
+p: Return product names that have no order lines.
+sql:
+SELECT p.name FROM products p
+WHERE NOT EXISTS (SELECT 1 FROM order_items i WHERE i.product_id = p.product_id);
+x: EXISTS stops at the first match and cannot create duplicate rows.
+n: A LEFT JOIN with IS NULL is equivalent; most optimizers plan both as an anti join.
+@ I|Joins|Customers who bought both Laptop and Mouse
+p: Return the names of customers with completed orders containing both products.
+sql:
+SELECT c.name
+FROM customers c
+JOIN orders o ON o.customer_id = c.customer_id AND o.status = 'complete'
+JOIN order_items i ON i.order_id = o.order_id
+JOIN products p ON p.product_id = i.product_id
+WHERE p.name IN ('Laptop', 'Mouse')
+GROUP BY c.customer_id, c.name
+HAVING COUNT(DISTINCT p.name) = 2
+ORDER BY c.name;
+x: This is relational division. Filter to the wanted set, then require the distinct count to equal the set size.
+n: DISTINCT matters because someone may have bought two mice.
+@ I|Joins|Products bought together
+p: List pairs of product names that appear in the same order, with the number of orders. Show each pair once.
+sql:
+SELECT a.name AS product_a, b.name AS product_b, COUNT(*) AS orders
+FROM order_items x
+JOIN order_items y ON y.order_id = x.order_id AND x.product_id < y.product_id
+JOIN products a ON a.product_id = x.product_id
+JOIN products b ON b.product_id = y.product_id
+GROUP BY a.name, b.name ORDER BY a.name;
+x: The < comparison removes self-pairs and mirrored pairs in one step.
+n: Self joins grow with the square of lines per order, so cap very large baskets.
+@ I|Healthcare|Average response time per unit
+p: Return unit_id and average minutes from dispatch to arrival, rounded to 1 decimal, for trips that arrived.
+sql:
+SELECT unit_id,
+       ROUND(AVG((julianday(arrived_at) - julianday(dispatched_at)) * 1440), 1) AS avg_minutes
+FROM trips WHERE arrived_at IS NOT NULL
+GROUP BY unit_id ORDER BY unit_id;
+sf:
+SELECT unit_id, ROUND(AVG(DATEDIFF('second', dispatched_at, arrived_at)) / 60, 1) AS avg_minutes
+FROM trips WHERE arrived_at IS NOT NULL GROUP BY unit_id;
+x: Use seconds and divide. DATEDIFF in minutes counts minute boundaries crossed, not elapsed time.
+n: EMS reporting usually wants the 90th percentile too, because averages hide the slow responses that matter.
+@ I|Healthcare|Collection rate by payer
+p: For each payer return total billed, total paid (NULL as 0) and the collection percentage to 1 decimal. Count each trip's latest claim only.
+sql:
+WITH latest AS (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY trip_id ORDER BY submitted DESC) AS rn FROM claims
+)
+SELECT payer, SUM(billed) AS billed, SUM(COALESCE(paid, 0)) AS paid,
+       ROUND(100.0 * SUM(COALESCE(paid, 0)) / NULLIF(SUM(billed), 0), 1) AS pct
+FROM latest WHERE rn = 1
+GROUP BY payer ORDER BY payer;
+x: Trip 3 was resubmitted. Without the dedup its bill is counted twice and the collection rate looks worse than it is.
+n: Divide the sums; do not average the per-claim percentages.
+@ I|Data quality|Null, duplicate and range checks in one query
+p: Return one row for claims with total_rows, null_paid, duplicate_trip_rows (rows beyond the first per trip) and negative_billed.
+sql:
+SELECT COUNT(*) AS total_rows,
+       SUM(CASE WHEN paid IS NULL THEN 1 ELSE 0 END) AS null_paid,
+       COUNT(*) - COUNT(DISTINCT trip_id) AS duplicate_trip_rows,
+       SUM(CASE WHEN billed < 0 THEN 1 ELSE 0 END) AS negative_billed
+FROM claims;
+x: One scan gives a quality profile you can store per run and alert on.
+n: Record the results in a table so you can see trends, not just today's pass or fail.
+@ I|Data quality|Referential integrity check
+p: Return claim_id for every claim whose trip_id is missing from trips.
+sql:
+SELECT c.claim_id FROM claims c
+LEFT JOIN trips t ON t.trip_id = c.trip_id
+WHERE t.trip_id IS NULL;
+x: This is what a dbt relationships test compiles to.
+n: Warehouses such as Snowflake accept foreign keys but do not enforce them on standard tables, so you have to test for this yourself.

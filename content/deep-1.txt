@@ -1,0 +1,415 @@
+# sql-q-what-is-the-difference-between-where-and-having
+w: WHERE and HAVING are both filters. WHERE is a condition on single rows. HAVING is a condition on groups, and it can use aggregate functions such as COUNT, SUM and AVG.
+y: You often need two kinds of filters in one question. "Only completed trips" is about one row. "Only units with more than 100 trips" is about a group, and that number does not exist until the rows are counted. SQL needs a separate place for the second kind.
+h: FROM reads the table | WHERE removes rows that do not fit | GROUP BY puts the remaining rows into groups | COUNT, SUM and AVG are calculated for each group | HAVING removes groups that do not fit | SELECT and ORDER BY build the final result
+x: A table has 1,000 trips. WHERE status = 'complete' leaves 900. GROUP BY unit_id makes 12 groups. HAVING COUNT(*) > 100 leaves 4 groups. The result has 4 rows, one for each busy unit.
+u: The condition is about one row (date, status, city) -> WHERE | The condition uses COUNT, SUM, AVG, MIN or MAX -> HAVING | You filter on a window function such as ROW_NUMBER -> QUALIFY, or a subquery with WHERE outside
+# sql-q-explain-the-types-of-joins
+w: A join puts the columns of two tables next to each other. The rows are connected by a condition, usually an equal key. The type of join decides what happens to rows that have no partner.
+y: A database keeps each fact in one place: trips in one table, claims in another. To answer "which trips were paid?" you must bring them together. Choosing the wrong type silently removes rows or adds too many.
+h: SQL takes a row from the left table | It looks for rows on the right with the same key | One match gives one row, three matches give three rows | Without a match, INNER drops the row, and LEFT keeps it with NULL on the right | FULL also keeps right rows without a match | CROSS ignores keys and makes every combination
+x: 5 trips, 3 of them have one claim each. INNER JOIN gives 3 rows. LEFT JOIN gives 5 rows, and 2 of them show NULL for the claim. If one trip has two claims, LEFT JOIN gives 6 rows. That is why totals can grow.
+u: Only complete pairs are useful -> INNER JOIN | Every row of the main table must stay -> LEFT JOIN | You search for missing partners -> LEFT JOIN with IS NULL, or NOT EXISTS (called an anti join) | You compare two systems in both directions -> FULL OUTER JOIN | You need a grid, such as every store for every day -> CROSS JOIN
+o: A join combines rows from two tables using a related column.
+# sql-q-what-is-the-difference-between-delete-truncate-and-drop
+w: These three commands all remove something. DELETE removes rows that match a condition. TRUNCATE removes all rows but keeps the empty table. DROP removes the table itself, with its structure.
+y: They differ in speed, in what you can undo, and in what is left. A wrong choice in production can remove a table that other jobs need.
+h: DELETE finds the matching rows and removes them, and the database logs this work | TRUNCATE gives up the storage of the whole table at once, so it is fast even with a billion rows | DROP removes the storage, the columns and the permissions
+x: A staging table has 50 million rows. TRUNCATE empties it in about a second. DELETE without WHERE gives the same empty table, but it can take minutes. After DROP, the next load fails because the table does not exist.
+u: Remove some rows, such as one day -> DELETE with WHERE | Empty a staging table before each load -> TRUNCATE | The table is not needed any more -> DROP | You are not sure about undo -> check your database first. TRUNCATE can be rolled back in SQL Server and PostgreSQL inside a transaction, but not in Oracle or MySQL
+# sql-q-how-do-you-remove-duplicates-from-a-table
+w: A duplicate is a row that represents the same real thing as another row. It can be an exact copy, or the same business key with different values, such as two versions of one customer.
+y: Duplicates make sums too high and break joins, because one row on the other side now matches twice. They come from retries, repeated files and sources that send updates as new rows.
+h: Decide which columns identify one real thing | Group by them and count, to see how many duplicates exist | Number the rows inside each key with ROW_NUMBER, newest first | Keep number 1 | Write the result or delete the others | Add a uniqueness test, so the problem cannot return quietly
+x: Customer 7 appears three times, with updates at 09:00, 10:30 and 12:15. ROW_NUMBER with PARTITION BY customer_id ORDER BY updated_at DESC gives 1 to the row of 12:15. You keep that one. Add a second sort column, so that two rows with the same time always give the same winner.
+u: All columns are equal -> SELECT DISTINCT | Same key, different values -> ROW_NUMBER and keep the best row | You only need the newest value of one column -> MAX_BY, where the database has it | Duplicates come again every day -> fix the load, for example with MERGE instead of INSERT
+# sql-q-how-would-you-implement-scd-type-2
+w: SCD means Slowly Changing Dimension: a table of things like customers, whose values change now and then. Type 2 keeps history. Every change creates a new row with its own validity dates.
+y: If you overwrite the old address, last year's report suddenly shows sales in the new city. Type 2 lets each fact point to the version that was true on that day.
+h: Compare the new data with the current rows | For a changed row, set valid_to on the old version and is_current to false | Insert a new version with valid_from = the change time and is_current = true | Insert completely new customers | Do both steps in one transaction | Load facts by joining on the key and the date range
+x: Ana lives in Rome from January 1. On June 10 she moves to Oslo. The table now has two rows: Rome, January 1 to June 10, and Oslo, June 10 to open. A sale of March 5 joins to Rome. A sale of July 1 joins to Oslo.
+u: The old value was a mistake -> Type 1, overwrite it | Reports need the value of that time -> Type 2 | You need only the previous value -> Type 3, one extra column | The value changes every day -> a separate table, not Type 2
+o: SCD Type 2 is a way to keep the full history of a dimension, such as a customer.
+# sql-q-a-query-that-used-to-take-2-minutes-now-takes-40-what-do-you-do
+w: This is a troubleshooting question. They want to see a method: find what changed, find the slow part, fix that part, and prove it.
+y: If you guess and add an index or a bigger server, you may pay more and the cause remains. A query that became 20 times slower almost always has one clear reason.
+h: Ask what changed: data size, code, statistics, or other load on the system | Check if the query is running or only waiting | Open the plan and find the step with the most time | Compare the rows the database expected with the rows it got | Fix that one step | Run it again and compare time and data read
+x: The plan shows 4 billion rows after a join, but the tables have 80 million and 2 million. So the join multiplies rows. The key in the smaller table is no longer unique. After removing the duplicates, the join gives 80 million rows and the query needs 2 minutes again.
+u: It reads the whole table -> filter on the plain column, not on a function of it | A join gives too many rows -> check for duplicate keys | It spills to disk -> read fewer columns and rows first, then think about more memory | It waits in a queue -> the problem is the load, not the SQL | The plan is wrong about row counts -> refresh the statistics
+# sql-q-how-do-you-design-an-incremental-load-that-handles-late-data-and-delet
+w: An incremental load moves only new and changed rows, not the full table. A watermark is the saved time up to which you have already loaded. Idempotent means that running it twice gives the same result as once.
+y: Loading 500 million rows every night is slow and expensive when only 200,000 changed. But a simple "newer than last time" misses rows that arrive late, and it never sees deleted rows.
+h: Read the saved watermark | Select rows changed after the watermark minus an overlap, for example 3 days | Put them into a staging table | Keep the newest row for each key | MERGE into the target: update existing keys, insert new ones | Save the new watermark only after the commit | Compare keys with the source to find deleted rows
+x: The watermark is June 10. The job reads from June 7. It finds 210,000 rows, and 150,000 of them were loaded before. MERGE updates those to the same values, so nothing is doubled. One claim dated June 8 arrived late, and now it is there too.
+u: The source has a reliable changed date -> watermark with overlap | You must catch deletes quickly -> CDC from the database log | Deletes may wait -> compare all keys once a week | The table is small -> a full reload is simpler and safer
+o: An incremental load processes only the rows that are new or changed since the last run.
+# sql-q-two-reports-show-different-revenue-how-do-you-find-out-why
+w: This is a reconciliation question. Two numbers have the same name but come from different rules, different rows or different times. Your task is to find the first place where they separate.
+y: When two reports disagree, people stop trusting both. Often neither is broken. They answer slightly different questions.
+h: Write down the definition behind each number | Check the refresh time of both | Use the same filters and the same period | Compare totals by month, then by day | Take one day that differs and compare it row by row with a FULL OUTER JOIN on the key | Name the reason and its size | Put the agreed definition in one shared place
+x: Report A says $1,000,000 and report B says $1,060,000. By day, only June 30 differs. The row comparison shows 40 claims for trips of June 30 that were submitted on July 1. A uses the submission date, B uses the trip date. Both are correct, but the names must be different.
+u: The difference is the same in every period -> look at the definition or a filter | The difference is only in recent days -> look at the refresh time | One number is exactly double for some rows -> look for a join that multiplies rows
+# sql-q-when-would-you-not-use-a-window-function
+w: A window function calculates across related rows but keeps every row, for example a rank or a running total. To do that, the database must sort the rows inside each group, called a partition.
+y: Sorting is expensive. With billions of rows, or with one group that has most of the rows, the window can be the slowest step. Sometimes a simpler function gives the same answer.
+h: The database moves all rows with the same partition key together | It sorts them by the ORDER BY column | It goes through them and writes a value for each row | Without PARTITION BY, all rows are one group, and one machine must sort everything
+x: You need the latest status of each device from 2 billion events. ROW_NUMBER sorts all 2 billion and then throws away most of them. MAX_BY(status, event_ts) with GROUP BY device_id only remembers the best row for each device while it reads. No sort is needed.
+u: You need one value for each group -> GROUP BY with MAX, SUM or MAX_BY | You need the whole best row or the top 3 -> ROW_NUMBER | You compare with the previous row -> LAG, a window is right | The table is very big -> filter to the needed dates before the window
+# python-q-what-is-the-difference-between-a-list-and-a-tuple
+w: A list and a tuple are both ordered collections. A list is mutable, which means you can change it after you create it. A tuple is immutable, which means it stays as it is.
+y: Sometimes change is what you want, for example collecting results. Sometimes change is dangerous, for example when a value is used as a key. The type you choose tells the reader what you intend.
+h: my_list = [1, 2] makes a list, and append adds to the same object | my_tuple = (1, 2) makes a tuple, and it has no append | A dictionary finds its keys with a hash, a number calculated from the value | A list can change, so it has no hash and cannot be a key | A tuple of fixed values has a hash, so it can
+x: totals = {} and then totals[("A12", "2026-06-01")] = 14 works, because the key is a tuple. totals[["A12", "2026-06-01"]] = 14 stops with "TypeError: unhashable type: 'list'".
+u: The number of items grows or changes -> list | A fixed record, such as latitude and longitude -> tuple | A combined dictionary key -> tuple | A record with many fields -> dataclass, because names are clearer than positions
+# python-q-how-does-exception-handling-work-and-how-do-you-use-it-in-a-pipeline
+w: An exception is an object that Python creates when something goes wrong. If nobody handles it, the program stops. The words try, except, else and finally let you decide what happens.
+y: Pipelines depend on networks, files and other systems, so errors will happen. The question is which ones the program can solve and which ones a person must see.
+h: Python runs the code under try | If an error happens, it jumps to the first except that fits its type | else runs only if there was no error | finally runs in both cases, for example to close a connection | Without a fitting except, the error goes up to the caller and in the end stops the job
+x: A job calls an API for 100 pages. Page 40 gives a timeout. The code catches TimeoutError, waits 2 seconds, then 4, and the third call works. On page 71 one record has no id. The code writes it to a reject file and continues. Then the target table is missing. This error is not caught, so the job stops and sends an alert.
+u: The error goes away by itself (timeout, status 429 or 503) -> retry with a growing wait and a limit | One record is bad -> put it aside with the reason | The job cannot give a correct result -> let it fail | You must clean up -> finally, or a with block
+o: Exception handling means catching errors with try and except, so the program can react to them in a controlled way.
+# python-q-how-do-you-process-a-file-that-is-bigger-than-memory
+w: Memory (RAM) is much smaller than a disk. If you load a 40 GB file into a computer with 16 GB of RAM, the program slows down or crashes. The solution is to work on small pieces, or to let another engine do the work.
+y: pandas usually needs more memory than the file size, because text and object columns take extra space. So even a 6 GB CSV can be a problem.
+h: Read only the columns you need | Give each column a small, correct type | Read a chunk, for example 500,000 rows | Filter and aggregate this chunk | Keep only the small partial result | At the end, combine the partial results
+x: Total spend for each customer from 40 GB: each chunk of 500,000 rows gives a small table of customer and sum. After 80 chunks you add these tables together. A sum can be combined like this. An average cannot, so you keep the sum and the count and divide at the end.
+u: A one-time job on one computer -> chunks in pandas | You want SQL on the file -> DuckDB or Polars, which read in pieces by themselves | It runs every day -> put the file in cloud storage and load it into the warehouse | Hundreds of GB with heavy joins -> Spark
+o: When a file is bigger than memory, I process it in small pieces and never load the whole file at once.
+# python-q-how-do-you-ingest-data-from-an-api-reliably
+w: Ingesting means bringing data from outside into your system. An API gives data in pages, limits how many calls you may make, and sometimes fails. Reliable means: no missing records, no doubled records, and an easy restart.
+y: A simple loop works in a test. In production, page 212 fails at night. Without a plan you must start again, or you have a gap that nobody sees.
+h: Ask for a page with a timeout on the call | Save the raw answer before you change it | Read the cursor or number of the next page | If the status is 429 or 5xx, wait and try again, each time longer | Remember the last finished page, so a restart continues there | Load with an upsert on the record id | Compare the number of records with what the API reports
+x: An API has 5,000 records with 100 on each page, so 50 calls. The limit is 60 calls a minute. Call 31 returns 429 with "Retry-After: 20". The code waits 20 seconds and continues. At the end, 5,000 ids are in the table. A second run also ends with 5,000.
+u: Status 400, 401 or 404 -> do not retry, the request itself is wrong | Status 429 or 503, or a timeout -> retry with a growing wait | Many independent calls -> threads or async, with a limit | Data changes while you read pages -> use a cursor or a changed date, not page numbers
+o: A reliable API ingestion handles pages, limits, errors and restarts without losing or doubling records.
+# python-q-explain-generators-and-when-you-use-them
+w: A generator is a function that uses yield instead of return. It gives one value, pauses, and continues at the same place when you ask for the next value.
+y: A normal function that returns a list must build the whole list first. For a file with 50 million lines, that fills the memory. A generator keeps only the current line.
+h: Calling the function does not run the code, it only creates a generator object | A for loop asks for the next value | The code runs until yield and gives the value | The function pauses and remembers its variables | The next request continues after yield | When the function ends, the loop stops
+x: read_lines gives a line, clean gives a clean row, batch collects 1,000 rows, and load writes them. The four functions are connected like pipes. At any moment only about 1,000 rows are in memory, also for a file with 50 million lines.
+u: Big files, pages of an API, streams -> generator | You need the data twice, or its length -> list | A short transformation in one line -> generator expression with round brackets, such as sum(x * 2 for x in rows)
+# python-q-what-is-the-gil-and-how-does-it-affect-data-pipelines
+w: GIL stands for Global Interpreter Lock. It is a lock inside CPython, the standard Python that almost everyone uses. Only the thread that holds the lock may run Python bytecode (the small steps that your code is translated into). So in one process, only one thread runs Python code at any moment, even on a computer with 16 cores.
+y: CPython counts how many places use each object. When the count is zero, the memory is freed. If two threads changed a count at the same time, the count would be wrong and the program could crash. One big lock makes this safe and keeps normal single-thread code fast.
+h: Thread A takes the GIL and runs Python code | Thread B wants to run, but it must wait | After a short time (5 milliseconds by default) Python asks A to give the lock to B | If A starts to wait for a network, a disk or a database, it releases the GIL at once | While A is waiting, B runs | When the answer for A arrives, A takes the GIL again and continues
+x: Ten API calls take 1 second each. One after the other, that is 10 seconds. With 10 threads, it is about 1 second, because all of them are only waiting. Now take 4 calculations of 10 seconds each. With 4 threads it is still about 40 seconds, because only one can calculate at a time. With 4 processes on 4 free cores it is a little more than 10 seconds, because each process has its own Python and its own GIL.
+u: I/O-bound work: the program mostly waits (API calls, database queries, files) -> threads, or asyncio for thousands of connections | CPU-bound work: the program mostly calculates in Python (parsing, loops) -> multiprocessing | Calculation on tables of numbers -> NumPy, pandas or Polars, because much of their work runs outside the GIL | Data too big for one computer -> Spark or the warehouse | You read about Python without the GIL -> it exists as an optional build. It was experimental in 3.13 and is officially supported since 3.14, but the normal Python still has the GIL
+v: GIL stands for Global Interpreter Lock. It's a lock in CPython, the standard Python, that lets only one thread run Python bytecode at a time in a process. So threads don't give real parallel speed for CPU-bound work, such as heavy calculations. For that I'd use multiprocessing, because each process has its own interpreter and its own GIL, so several cores can work at once. For I/O-bound work, such as API calls or database queries, threads work well, because a thread releases the GIL while it waits. Pipelines mostly wait, so threads are often enough. For heavy transformations, I'd push the work into SQL, Spark or Polars instead of Python loops.
+# python-q-how-would-you-structure-and-test-a-production-etl-script
+w: ETL means extract, transform, load. A production script is one that runs without you: it can be tested, configured, restarted and understood by another person.
+y: Many scripts mix reading, logic and writing in one long file. Then you can only test it with the real database, and one change breaks something else.
+h: Put settings and secrets outside the code, in environment variables or a secret store | extract() reads and returns raw data | transform(df) gets data and returns data, and touches no database | load(df) writes in a way that is safe to repeat | main() connects the three and writes logs with row counts | Unit tests check transform with tiny inputs | CI runs the tests before each merge
+x: Test for transform: the input has 5 rows: a normal one, a duplicate, one with a missing amount, one with a negative amount and one with spaces in the name. The expected output has 3 clean rows and 1 rejected row with a reason. The test runs in milliseconds and needs no connection.
+u: You test rules and calculations -> unit tests with small inputs | You test the connection and the SQL -> an integration test against a small test database | You check real data each night -> data quality tests in the pipeline
+o: I structure an ETL script in three separate parts: extract, transform and load.
+# pyspark-q-what-is-the-difference-between-a-transformation-and-an-action
+w: In Spark, a transformation describes a new DataFrame (filter, select, join, groupBy). An action asks for a result (count, show, collect, write). Transformations are lazy, which means Spark only remembers them.
+y: If Spark ran each step at once, it could not see what comes later. By waiting, it can read only the needed columns, move filters to the start and join steps together.
+h: You write transformations, and Spark adds them to a plan | You call an action | The optimizer (Catalyst) improves the whole plan | Spark splits the plan into stages and tasks | The executors run the tasks | The result goes to you or to a table
+x: df = read a table of 1 TB, then filter one day, then select 3 columns. Nothing has happened yet. df.count() starts the job, and Spark reads only that day and what it needs, maybe 2 GB. If you call df.count() and then df.show() and then write, Spark does the reading three times.
+u: You need the result several times -> cache() or write it to a table once | You want to see some rows -> show() or limit(), not collect() | You check your code -> explain() shows the plan without running the job
+# pyspark-q-how-is-a-spark-dataframe-different-from-a-pandas-dataframe
+w: Both are tables with rows and named columns. A pandas DataFrame lives in the memory of one computer. A Spark DataFrame is split into partitions on many computers, and you hold only a description of it.
+y: They look alike, but they behave differently. Using Spark for small data is slow, because it must start tasks and coordinate them. Using pandas for very big data crashes.
+h: pandas runs each line immediately on all the data in memory | Spark collects your steps in a plan | An action starts the plan on all partitions at the same time | Rows in Spark have no fixed order and no index | toPandas() brings all rows to one machine, so use it only for small results
+x: A 100 MB file: pandas groups it in under a second, and Spark needs several seconds only to plan and start tasks. A 500 GB table: pandas cannot open it. Spark reads it as thousands of partitions, and 20 machines share the work.
+u: Fits well into memory -> pandas or Polars | Much bigger than memory, or already in a lakehouse -> Spark | You know pandas and the data is big -> the pandas API on Spark, but check the plan
+# pyspark-q-why-are-python-udfs-slow-and-what-do-you-use-instead
+w: UDF means User-Defined Function: your own Python function that Spark calls for each value. Spark itself runs in the JVM (Java Virtual Machine), so Python and Spark are two different programs that must exchange data.
+y: One small UDF can make a job many times slower. It can also stop Spark from filtering early, because Spark does not know what your function does.
+h: Spark takes the rows in the JVM | It converts them and sends them to a Python process | Python calls your function for each row | The results are converted and sent back | The optimizer sees only a black box, so it cannot improve or move this step
+x: You want to turn "2026-06-01" into a date for 1 billion rows. A Python UDF means 1 billion function calls and two transfers for each row. to_date(col) does the same inside the engine, in compiled code, without leaving the JVM.
+u: A built-in function exists -> use it, there are hundreds | Several built-ins together solve it -> when(), regexp_extract(), transform() | You need a Python library -> pandas UDF, which sends batches through Apache Arrow | Only a normal Python UDF is possible -> filter and reduce the rows before it
+o: A UDF is a user-defined function, so my own Python code that Spark runs on each row.
+# pyspark-q-how-do-you-deduplicate-in-pyspark-while-keeping-the-latest-row
+w: Deduplicate means that each business key appears only once. "Keeping the latest" means that you choose the winner by time and do not leave it to chance.
+y: Sources often send the same key several times: a new order, then paid, then shipped. If all three rows stay, sums are wrong, and a Delta MERGE can fail because several source rows match one target row.
+h: Define a window: partitionBy the key, orderBy the time descending | Add a second sort column, such as a sequence number, for equal times | Create rn = row_number() over this window | Keep the rows with rn = 1 | Remove the helper column
+x: Order 55 comes three times: 10:00 new, 10:05 paid, 10:05 shipped. Two rows have the same time. With only the time, the winner can change from run to run. With the sequence number as the second sort column, "shipped" always wins.
+u: Rows are exact copies -> dropDuplicates() | You need the latest version -> row_number and keep 1 | You need only one value for each key -> groupBy with max_by | A stream -> dropDuplicatesWithinWatermark, then MERGE
+# pyspark-q-your-pyspark-job-fails-with-an-out-of-memory-error-how-do-you-troubles
+w: Out of memory (OOM) means that a Spark process needed more RAM than it has. There are two places: the driver, which plans the job and collects results, and the executors, which do the work.
+y: The fix depends on the place. More executor memory does nothing if the driver fails. And if one key has half of the data, more memory only moves the problem.
+h: Read the error and see if the driver or an executor died | Open the Spark UI and the failed stage | Compare the median and the maximum of the task input | Look for spill to disk | Name the cause | Fix it, and change memory only at the end
+x: The stage has 200 tasks. The median reads 200 MB, and the maximum reads 40 GB. So one key is too big. A count by key shows that 30% of the rows have customer_id = NULL. After filtering these rows out before the join, the largest task reads 260 MB.
+u: Driver: collect() or toPandas() on big data -> write a table, or limit the rows | Driver: the broadcast table is too big -> turn it into a normal join | Executor: one huge task -> skew, see the hot key | Executor: all tasks are big -> more partitions | Executor: Python UDF -> smaller batches or built-in functions
+# pyspark-q-how-do-you-make-a-pyspark-job-safe-to-rerun
+w: Safe to rerun is called idempotent: after one run or five runs for the same day, the table has the same content.
+y: Jobs fail and are started again, by the scheduler or by a person. If a job fails after writing half of the rows and then runs again with append, that half exists twice.
+h: The job gets the date as a parameter and does not use "today" | It reads only the input of this date | It calculates the result | It replaces the data of this date, or merges on a key | The table format (Delta or Iceberg) makes the write appear all at once
+x: June 1 has 10,000 rows. With append, a second run gives 20,000. With overwrite of the partition event_date = 2026-06-01, the second run gives 10,000 again, and the other days are untouched.
+u: Daily facts -> overwrite only this partition (replaceWhere) | Rows that are updated later -> MERGE on the business key | A small table -> overwrite all of it | Append is required -> save a batch id and skip a batch that was already loaded
+# spark-q-explain-spark-s-architecture
+w: Apache Spark is an engine that processes data on many computers at the same time. Its main parts are the driver, the cluster manager and the executors.
+y: One computer has limited memory and a limited number of cores. Spark splits the data and the work, so 20 machines can finish in minutes what would take one machine hours.
+h: Your program starts the driver, and the driver holds the SparkSession | The driver asks the cluster manager (YARN, Kubernetes or Databricks) for resources | The cluster manager starts executors on the worker machines | An action creates a job | The driver splits the job into stages, at each shuffle | Each stage has one task for each partition | Executors run the tasks and report back
+x: You read 100 files of 128 MB. Spark makes about 100 partitions, so 100 tasks. With 5 executors of 4 cores, 20 tasks run at the same time. The stage needs 5 rounds. If one executor dies, only its lost partitions are calculated again.
+u: The job is slow and all cores are busy -> more executors can help | Few tasks are running and many cores are idle -> too few partitions, or skew | The driver is the problem -> do not collect big results
+o: Spark is a distributed engine: it splits data into partitions and processes them in parallel on many machines.
+# spark-q-what-are-narrow-and-wide-transformations
+w: A narrow transformation needs only the rows of its own partition (filter, select, withColumn). A wide transformation needs rows from other partitions, so Spark must move data between machines. This movement is called a shuffle.
+y: The shuffle is usually the most expensive part of a job: data is written to disk, sent over the network and read again. If you know which steps cause it, you know where the time goes.
+h: Narrow steps run one after the other inside the same task, without waiting | At a wide step, each task sorts its rows by key and writes them to disk | The tasks of the next stage fetch the rows for their keys from all machines | So each wide step starts a new stage
+x: Data: 1 TB. If you group first and filter later, up to 1 TB can travel over the network. If you first filter one month and select 4 columns, maybe 8 GB travel. The result is the same, but the job is much faster.
+u: filter, select, map, union -> narrow, cheap | groupBy, distinct, orderBy, join, repartition -> wide, needs a shuffle | join with a small table -> broadcast it, so the big table does not move | fewer output files -> coalesce, which avoids a full shuffle
+# spark-q-when-would-you-use-a-broadcast-join
+w: In a broadcast join, Spark sends a full copy of the small table to every executor. Each executor then joins its part of the big table with this copy. The big table does not move.
+y: In a normal join (sort-merge join), both tables are shuffled by the key. For a fact with 2 billion rows, that is a lot of network traffic, only to look up a name in a table with 500 rows.
+h: The driver collects the small table | It sends a copy to each executor | The executor builds a lookup table (hash table) in memory | For each row of the big table, it looks up the key | No shuffle of the big table is needed
+x: Claims have 2 billion rows, payers have 500. As a sort-merge join, hundreds of GB can move. As a broadcast join, only the payer table (under 1 MB) goes to each executor. A payer with half of the claims is also no problem, because rows are not grouped by payer.
+u: One side is small (Spark does it alone under 10 MB by default) -> broadcast | The table is a bit bigger, but fits easily in memory -> use the broadcast() hint | Both sides are big -> sort-merge join | FULL OUTER JOIN -> broadcast hash join is not possible
+o: A broadcast join is a join where Spark copies the small table to every executor.
+# spark-q-how-do-you-choose-the-number-of-partitions
+w: A partition is one piece of the data, and one task works on one partition. The number of partitions decides how many tasks there are and how big each one is.
+y: With too few partitions, tasks are huge, spill to disk, and cores have nothing to do. With too many, Spark spends its time starting tiny tasks, and you get thousands of small files.
+h: Find the size of the data at the shuffle in the Spark UI | Divide it by a target of 100 to 200 MB | Compare the result with the number of cores, because you want at least 2 to 3 tasks for each core | Set spark.sql.shuffle.partitions, or let adaptive execution merge small ones | Check spill and task times
+x: Shuffle size 200 GB, target 150 MB: 200,000 / 150 is about 1,300 partitions. With the default of 200, each task would have 1 GB and would probably spill to disk.
+u: Data comes from files -> Spark decides by file size | After a shuffle -> shuffle partitions, best with adaptive query execution (AQE) | One key is too big -> more partitions do not help, solve the skew | Before writing -> fewer partitions, so the files are larger
+# spark-q-cache-or-checkpoint-what-is-the-difference
+w: cache() keeps a result in the memory of the executors, so Spark does not calculate it again. A checkpoint writes something to reliable storage. In batch jobs, it saves the data and forgets the long history of steps. In streaming, it saves the position and the state.
+y: Both words mean "save", but for different reasons. The cache is lost when the executors stop. A checkpoint survives a crash.
+h: cache: the first action calculates the data and stores it | cache: later actions read it from memory | streaming checkpoint: before each batch, Spark writes which offsets it will read | streaming checkpoint: after the batch, it writes that the batch is finished | After a restart, it continues with the first unfinished batch
+x: A cleaned DataFrame is used for 3 reports. Without cache, Spark cleans the data 3 times. With cache, once. A Kafka stream stops after offset 8,500. Because this is saved in the checkpoint, the new run starts at 8,501.
+u: Used two or more times in one job -> cache, and unpersist() at the end | Used once -> no cache, it only costs memory | A streaming query -> always its own checkpoint folder | A loop with hundreds of steps -> batch checkpoint, to cut the long plan
+# spark-q-a-stage-has-200-tasks-199-finish-in-1-minute-and-one-takes-50-minutes
+w: This is data skew: the rows are not spread evenly, because one key has far more rows than the others. All rows of one key go to the same task, so this task takes much longer.
+y: A stage is finished only when its last task is finished. So 199 fast tasks do not help. The cluster waits, and you pay for the idle machines.
+h: Open the stage in the Spark UI | Compare the median and the maximum of duration and shuffle read | If the maximum is many times higher, it is skew | Count the rows by the join key | Look at the top keys and ask what they mean | Choose the fix for this kind of key
+x: The median task reads 150 MB, and the slow one reads 60 GB. GROUP BY customer_id shows that id 0 has 400 million rows, because walk-in customers have no id. These rows can never match a real customer. Handle them separately, and the stage takes about 1 minute.
+u: The hot key is NULL or a default value -> take it out before the join | The other table is small -> broadcast join, so no shuffle by key | A real hot key in a join -> adaptive execution (AQE) splits large partitions | AQE is not enough -> salting: add a random number to the key, and repeat the other side for each number
+# spark-q-how-do-you-get-exactly-once-results-with-kafka-and-spark
+w: Exactly once means that each event changes the result one time, even after a crash. The parts together give this effect: Kafka can send events again, Spark remembers its position, and the target ignores repeats.
+y: Networks and machines fail in the middle of work. Then a system must either risk losing an event or risk processing it twice. The usual choice is to repeat, and to make repeats harmless.
+h: Spark writes the offsets of the batch to the checkpoint | It reads these events from Kafka | It processes them | It writes them to Delta in one transaction, with the batch number | If it crashes before the end, the same batch runs again with the same offsets | Delta sees a batch number that is already there, or MERGE finds the same key, and nothing is doubled
+x: Batch 42 contains offsets 1,000 to 1,999. Spark writes the data and crashes before it notes that the batch is finished. After the restart, it reads 1,000 to 1,999 again. With MERGE on event_id, the 1,000 rows are updated with the same values. The table still has 1,000 rows, not 2,000.
+u: The target is Delta and you only append -> the built-in sink is enough | You use foreachBatch -> MERGE on a key, because the batch can run twice | The producer sends an event twice -> deduplicate on the event id, because Spark cannot know it | A small number of duplicates is acceptable -> at-least-once is simpler
+# spark-q-how-would-you-tune-a-slow-spark-job-step-by-step
+w: Tuning means: find where the time goes, and change that. The Spark UI shows for each stage how much data was read, shuffled and spilled, and how long the tasks took.
+y: Many people start with memory settings. But the biggest wins come from reading less data and moving less data.
+h: Open the SQL tab and find the slowest stage | Scan: does it read only the needed dates and columns? | Shuffle: can a join be a broadcast join? | Skew: is one task much longer than the others? | Code: is there a Python UDF where a built-in function works? | Files: are there thousands of small files? | Change one thing, run again and compare
+x: A job takes 90 minutes. The scan reads 3 TB, because the filter on date came after a join. With the filter before the join, it reads 60 GB, and the job takes 12 minutes. The settings were never touched.
+u: High input size -> partition filter, fewer columns | High shuffle size -> broadcast, or aggregate before the join | High spill -> more partitions | Long task times with little data -> UDF, or many small files | Everything looks good and it is still slow -> then a bigger cluster
+# databricks-q-what-is-a-lakehouse-and-why-use-one
+w: A data lake is cheap storage for files of any kind. A data warehouse is a database for analysis with strict tables. A lakehouse combines them: files in the lake, with a table format on top that gives transactions, rules and access control.
+y: Before, companies kept the same data twice: in the lake for data science and in the warehouse for reports. The copies cost money and showed different numbers.
+h: Data is stored as open Parquet files in cloud storage | A table format (Delta Lake or Apache Iceberg) keeps a log of which files belong to the table | The log gives ACID transactions, updates and time travel | A catalog (Unity Catalog) controls names and access | SQL, Spark, BI tools and machine learning read the same tables
+x: Without a lakehouse: 10 TB in the lake, and 4 TB copied each night into a warehouse. Reports are one day old. With a lakehouse: Power BI and the machine learning job read the same Gold table, and there is no nightly copy.
+u: Spark, streaming, machine learning and BI on the same data -> lakehouse | Only SQL and reports, a small team -> a warehouse such as Snowflake is simpler | Only raw files to keep -> a plain data lake is enough
+# databricks-q-explain-the-medallion-architecture
+w: Medallion is a way to organize a lakehouse in three layers. Bronze is the raw data as it arrived. Silver is clean, typed and without duplicates. Gold is ready for reports.
+y: If you clean data while loading it, and the cleaning has a bug, the original is lost. With layers, each step can be repeated from the one before, and each user knows which table to trust.
+h: Bronze: append the source data unchanged, with load time and file name | Silver: set types, remove duplicates, apply rules, merge changes, put bad rows aside | Gold: join and aggregate for one business question | Give access by layer: few people see Bronze, many see Gold
+x: Bronze has 1,050 messages. Silver finds 40 duplicates and 10 rows without an id, so 1,000 clean rows remain. Gold shows 12 rows: reports by month. A bug in the date logic is found later. You fix the code and build Silver and Gold again from the 1,050 messages.
+u: You need to replay or audit -> Bronze | You analyze single records -> Silver | A dashboard -> Gold | A very small project -> two layers may be enough
+o: The medallion architecture organizes data in three layers: Bronze is raw, Silver is clean, and Gold is ready for the business.
+# databricks-q-what-are-delta-live-tables-and-what-did-they-become
+w: Declarative means that you say what the table should contain, not how to run each step. You write a query for each table and rules for its quality. The platform does the order, the retries and the incremental processing.
+y: With normal Spark code you must handle checkpoints, dependencies, restarts and quality checks yourself, for each table. That is a lot of repeated code.
+h: You define a table with a query, in SQL or Python | You use a streaming table for data that only grows, and a materialized view for calculated results | You add expectations, which are quality rules | The pipeline finds out which table needs which | It runs them in the right order and only processes new data where possible | The event log shows how many rows failed each rule
+x: Rule: valid_id EXPECT (id IS NOT NULL) ON VIOLATION DROP ROW. In a run with 10,000 rows, 120 have no id. They are dropped, and the log shows 120 for this rule. Without ON VIOLATION, the rows stay and are only counted. With FAIL UPDATE, the pipeline stops.
+u: Bronze, Silver and Gold with quality rules -> declarative pipelines | Special logic or full control over each step -> normal Structured Streaming | You work with SQL and several warehouses -> dbt
+o: Declarative pipelines in Databricks are pipelines where I describe the tables, and the platform runs them.
+# databricks-q-how-does-auto-loader-compare-with-copy-into
+w: Both load new files from cloud storage into a Delta table and skip files that were already loaded. COPY INTO is a SQL command. Auto Loader is a streaming source in Spark, called cloudFiles.
+y: Files keep arriving. If you load the folder again, you get duplicates. If you build your own list of loaded files, you must maintain it. Both tools remember this for you.
+h: COPY INTO lists the folder at each run and skips the files that the table already knows | Auto Loader keeps its list in the checkpoint | It can find new files by listing, or by notifications from the cloud | It learns the schema, and it can add new columns | Values that do not fit go to the column _rescued_data and are not lost
+x: A folder gets 200,000 small JSON files each day. COPY INTO must list a growing folder again and again. Auto Loader with notifications hears about each new file. A monthly folder with 3 CSV files: COPY INTO is one short command.
+u: Thousands of files, all day -> Auto Loader | The schema can change -> Auto Loader | Few files, a simple scheduled load, SQL only -> COPY INTO | You want the simplest incremental batch -> Auto Loader with trigger availableNow
+# databricks-q-how-would-you-design-access-control-for-phi-in-databricks
+w: PHI means Protected Health Information: health data that can be connected to a person. HIPAA is the US law that protects it. Least privilege means that everyone gets only the access they need.
+y: A leak hurts patients and brings legal trouble for the company. Most problems do not come from hackers but from too much access, copies and exports.
+h: Mark which columns are PHI | Keep them in a separate catalog or schema | Give rights to groups, not to single people | Add a column mask, so most users see a hidden value | Add a row filter where people may only see their own region | Run jobs as service principals, not as persons | Check the audit log regularly
+x: The table patients has member_id. The mask says: members of the group billing see 123456789, and all others see ****6789. An analyst runs the same query as a billing user but gets the masked value. No second table is needed.
+u: A whole table is sensitive -> grant on the schema only to a small group | One column is sensitive -> column mask | People may see only some rows -> row filter | Analysts need trends -> a Gold table without identifiers
+# databricks-q-your-databricks-bill-doubled-this-month-what-do-you-check
+w: A Databricks bill has two parts: DBUs (the unit for Databricks compute) and, for classic compute, the virtual machines of the cloud. If it doubles, some job, cluster or user is using more.
+y: Without numbers, people switch off random things. With the system tables you can see the exact reason in a few minutes.
+h: Compare this month with the last one by product type | Break the difference down by job, cluster and user | Sort by growth, not by size | Look at the top three and ask what changed | Fix it | Add tags, budgets and policies, so it cannot return quietly
+x: The bill goes from $20,000 to $40,000. The jobs are the same, but all-purpose compute grew by $18,000. One development cluster has run a stream day and night since the 3rd. With auto-termination after 30 minutes and a job cluster for the stream, most of the difference disappears.
+u: Scheduled work on all-purpose clusters -> move it to job compute, which costs less for each DBU | Clusters idle -> auto-termination | A stream for data that is read once a day -> availableNow trigger once a day | One slow query -> tune it | Nobody knows the owner -> enforce tags with policies
+# delta-q-how-does-delta-lake-provide-acid-transactions
+w: ACID stands for Atomicity, Consistency, Isolation and Durability. In short: a change happens completely or not at all, rules are kept, users do not disturb each other, and saved data stays saved.
+y: A plain folder with files has none of this. If a job crashes after writing 60 of 100 files, readers see half of the data. Two jobs that write at the same time can destroy each other's work.
+h: A write first creates new Parquet files | Readers do not see them yet | Then Delta adds one new entry to the folder _delta_log, such as 000042.json | The entry says which files are added and which are removed | From this moment, version 42 is the table | If two writers want number 42, only one succeeds. The other checks for a conflict and tries again
+x: A job rewrites 100 files and crashes after 60. No entry was written to the log, so the table is still version 41 and complete. The 60 files are garbage and VACUUM removes them later. A dashboard that started with version 41 finishes with version 41, even if 42 appears in the meantime.
+u: Several tables must change together -> plan it, because a classic Delta transaction covers one table | Two jobs update the same table -> let them touch different partitions, or use row-level concurrency | You need the old state -> time travel with VERSION AS OF
+o: Delta Lake gives ACID transactions on files, so each change happens completely or not at all.
+# delta-q-what-is-the-difference-between-delta-and-parquet
+w: Parquet is a file format that stores data by columns, compressed. Delta Lake is a table format: a set of Parquet files plus a transaction log that says which files belong to the table now.
+y: A Parquet file cannot be changed in place. To correct one row, you must write files again, and in this moment readers can see a mix of old and new. Delta solves this with the log.
+h: The table folder contains Parquet files and a folder _delta_log | A reader first reads the log to learn the current files | An UPDATE writes new files for the changed parts and notes "remove old, add new" | Old files stay for a while, so old versions can be read | The log also keeps minimum and maximum values, so files can be skipped
+x: A billing amount is wrong in 1 of 1,000 files. With Parquet you find the file, rewrite it and hope that nobody reads now. With Delta you write UPDATE claims SET amount = 120 WHERE claim_id = 9. One file is replaced in one transaction, and yesterday's version still exists.
+u: Export for another team or program -> Parquet | Data is written once and never changed -> Parquet is enough | Updates, deletes, MERGE, streaming, several writers -> Delta | Several engines must write to the same tables -> compare with Apache Iceberg
+# delta-q-optimize-or-vacuum-what-does-each-one-do
+w: OPTIMIZE joins many small files into fewer big ones, so queries are faster. VACUUM deletes files that no current version of the table needs, so storage costs less.
+y: Streams and frequent updates create thousands of small files, and each file costs time to open. Every change also leaves old files behind. If nobody cleans up, the table becomes slow and expensive.
+h: OPTIMIZE reads small files and writes larger ones | It marks the small files as removed in the log, but they are still on the disk | VACUUM looks for removed files that are older than the retention time (7 days by default) | It deletes them for good | After that, versions that need these files cannot be read
+x: A table has 10,000 files of 5 MB, together 50 GB. After OPTIMIZE there are about 50 files of 1 GB. Storage is now 100 GB, because the old files are still there. After 7 days, VACUUM removes them, and storage is 50 GB again.
+u: Queries are slow and there are many small files -> OPTIMIZE | Storage grows although the table does not -> VACUUM | You must be able to go back 30 days -> set a longer retention first | Managed tables in Unity Catalog -> predictive optimization can do both for you
+# delta-q-z-ordering-or-liquid-clustering
+w: Both sort data inside the table, so that rows with similar values are in the same files. Then a query with a filter can skip most files. This is called data skipping.
+y: If the rows of customer 7 are spread over all 1,000 files, a query for this customer must open all 1,000. If they are together, it opens only a few.
+h: Delta stores the smallest and largest value of a column for each file | A filter is compared with these values, and files that cannot match are skipped | Z-order mixes the sort of several columns when you run OPTIMIZE ZORDER BY | Liquid clustering is defined on the table with CLUSTER BY, and it organizes new data step by step
+x: Filter customer_id = 7 on 1,000 files. Without clustering, each file has customers from 1 to 1,000,000, so all are read. With clustering, a file has for example customers 1 to 1,200, and only 1 or 2 files are read.
+u: A new table -> liquid clustering | An old table with partitions and working Z-order -> keep it until there is a reason | The filter columns may change -> liquid, because ALTER TABLE CLUSTER BY is enough | A small table -> neither, it does not matter
+# delta-q-a-merge-into-a-large-delta-table-takes-hours-how-do-you-speed-it-up
+w: MERGE compares a source (the changes) with a target (the big table) and then updates, inserts or deletes. The slow part is finding the rows and rewriting the files that contain them.
+y: Parquet files cannot be changed inside. If one row changes, the whole file is written again. So 1,000 changed rows in 1,000 files can mean a rewrite of 1,000 files.
+h: Delta searches for files that can contain matching keys | It joins these files with the source | It writes new files for each file with a change | It adds the new files in the log and removes the old ones | You speed it up by finding fewer files and rewriting less
+x: The target has 40,000 files. The changes are only from the last 5 days. With the condition t.event_date >= '2026-06-05', Delta opens 900 files, not 40,000. Also skip rows where nothing changed, so that they do not cause a rewrite.
+u: Too many files are scanned -> add a date condition and cluster by the key | Too many files are rewritten -> turn on deletion vectors and skip unchanged rows | The source has duplicates -> deduplicate first, or the MERGE fails | One key has most of the rows -> look for skew | Most of the table changes -> overwriting it can be cheaper
+o: A MERGE updates existing rows and inserts new ones in a single command.
+# delta-q-how-do-you-handle-a-source-that-adds-renames-or-changes-columns
+w: This is called schema drift: the structure of the source changes without a plan. A column is added, renamed, removed, or gets another type.
+y: An added column is usually harmless. A renamed column is dangerous: the job stays green, the old column is full of NULL, and the report is slowly wrong.
+h: Bronze accepts all fields, so nothing is lost | The job compares the incoming columns with the expected list | A new column creates a message | A missing required column stops Silver | A type that does not fit goes to a rescue column or quarantine | A person decides, and the change goes into the code with a new version
+x: Monday: patient.age is 54. Tuesday: it is "54 years". Bronze stores both. Silver tries to convert to a number, and "54 years" gives NULL. The test "age not null for 95% of rows" fails at once, not after three weeks.
+u: A new optional column -> let it in, tell the owner | A renamed column -> stop, and map old to new | A type change -> quarantine, then cast on purpose | Changes happen often -> agree on a data contract with the team that owns the source
+o: When a source changes its columns, we call it schema drift.
+# kafka-q-what-is-kafka-and-when-would-you-use-it
+w: Apache Kafka is a distributed event log. Distributed means that it runs on several servers. Log means that new events are always added at the end and stay there for a set time, also after they are read.
+y: If system A sends data directly to B, C and D, it must know all of them, and if C is down, data is lost. With Kafka, A writes once. Each reader takes the data when it is ready.
+h: A producer sends an event to a topic | The topic is split into partitions, and the event is added to one of them | Copies go to other servers (brokers) for safety | Each consumer reads from its own position, the offset | The event stays until the retention time is over, for example 7 days
+x: A trip system sends 1,000 events a minute. The alert service reads them within a second. The lakehouse reads every 5 minutes. On Tuesday the lakehouse is down for 3 hours. Afterwards it continues at its old offset and catches up. Nothing is lost.
+u: Many readers, high volume, replay needed -> Kafka | A list of jobs where each job is done once by one worker -> a queue such as SQS or RabbitMQ | Data once a day -> batch files, Kafka is too much | You do not want to run servers -> a managed service such as Confluent Cloud or Amazon MSK
+# kafka-q-how-do-partitions-and-consumer-groups-work-together
+w: A partition is one ordered part of a topic. A consumer group is a team of consumers with the same group id that shares the work.
+y: One reader may be too slow for a busy topic. With partitions, several readers can work at the same time, and still no event is processed twice by the same group in normal operation.
+h: A topic has, for example, 6 partitions | Kafka gives each partition to exactly one consumer of the group | One consumer can have several partitions | If a consumer stops, its partitions go to the others (a rebalance) | Another group has its own offsets and reads everything independently
+x: 6 partitions and 3 consumers: each one gets 2. With 6 consumers, each gets 1. With 8 consumers, 2 have nothing to do. So 6 partitions mean at most 6 active consumers in one group.
+u: The group is too slow and has fewer consumers than partitions -> add consumers | It already has one consumer for each partition -> make processing faster, or add partitions | You add partitions -> remember that the same key can now go to another partition, so the order can break
+# kafka-q-how-do-you-handle-duplicate-messages
+w: A duplicate message is the same event delivered or sent more than once. Idempotent means that processing it a second time changes nothing.
+y: Kafka usually works at least once: if a consumer crashes after the work but before it saves its offset, it reads the same events again. That is better than losing them, but your code must be ready for it.
+h: Each event gets a stable id, made by the source | The consumer reads a batch | It removes repeated ids inside the batch | It writes with MERGE or upsert on the id | Only then it saves the offset | After a crash, the same events arrive again and find their id in the table
+x: Event e-17 says "payment 50". The consumer writes it and crashes before saving the offset. It reads e-17 again. With INSERT there are two payments, together 100. With an upsert on event_id there is one payment of 50.
+u: The producer retries because of the network -> enable.idempotence, on by default in current clients | The source sends the same event again -> deduplicate by business id | Kafka to Kafka -> transactions | Kafka to a database -> upsert, or a table of processed ids
+# kafka-q-how-do-you-preserve-ordering
+w: Ordering means that events are processed in the order in which they happened. Kafka guarantees the order only inside one partition, not in the whole topic.
+y: If "trip closed" is processed before "trip started", the status is wrong at the end. But a total order of all events would need a single partition, and that is slow.
+h: The producer gives each event a key, such as trip_id | Kafka calculates a hash of the key and chooses the partition | The same key always goes to the same partition, as long as the number of partitions stays the same | One consumer reads this partition in order | A sequence number in the event lets you check it later
+x: Trip 88 has three events: started, arrived, closed. All have the key 88, so all go to partition 3 and stay in order. Trip 89 may be in partition 5. The order between 88 and 89 is not known, and nobody needs it.
+u: Order matters for one object -> use its id as the key | Order does not matter -> no key, the load is spread evenly | One key has very many events -> hot partition, think about a finer key | Events can arrive late -> compare sequence numbers in the target table
+o: In Kafka, order is guaranteed only within a single partition.
+# kafka-q-consumer-lag-keeps-growing-what-do-you-do
+w: Consumer lag is the number of events that are in Kafka but not yet processed: the newest offset minus the offset of the consumer.
+y: A short peak is normal. A lag that keeps growing means that you will never catch up, dashboards get older each minute, and in the end events are deleted before you read them.
+h: Look at the lag for each partition | Compare input rate and processing rate | If all partitions grow, the consumers are too slow or the input rose | If one grows, look for a hot key or a stuck consumer | Find the slow step inside the processing | Fix it, then check how long catching up will take
+x: Input is 5,000 events a second, processing is 4,000. The lag grows by 1,000 a second, so 3.6 million an hour. The consumer writes row by row. With batches of 1,000 rows, it processes 12,000 a second, and it catches up 7,000 a second.
+u: Fewer consumers than partitions -> add consumers | The write is slow -> batch it | One partition only -> look at the key | Rebalances all the time -> processing takes too long between polls, use smaller batches | The lag is near the retention time -> raise the retention first, so you lose nothing
+o: Consumer lag is how far a consumer is behind the newest message in the topic.
+# kafka-q-how-would-you-replay-a-week-of-events-after-finding-a-bug
+w: Replay means to process old events again, with corrected code. It works because Kafka does not delete an event after it is read, and because a Bronze table keeps the raw data even longer.
+y: A bug was in the code for a week, so a week of results is wrong. You want to repair these days without stopping the live stream and without doubling good data.
+h: Fix the bug and test it on a few events | Check if the raw events still exist: in Bronze, or in Kafka within the retention | Start a separate job with its own group or checkpoint, from the time before the bug | Write to a new table | Compare counts and totals with the old table | Swap the tables, or merge the repaired days
+x: The bug started on June 1, and today is June 8. Kafka keeps 3 days, so it has only June 5 to 8. Bronze has everything. You rebuild Silver for June 1 to 8 from Bronze, compare 7 daily totals, and switch.
+u: Bronze exists -> replay from Bronze | No Bronze, still in retention -> start from a timestamp in Kafka | Neither -> ask the source for a new export | The target uses MERGE on a key -> replay into it is safe | The target only appends -> always use a new table
+# snowflake-q-explain-snowflake-s-architecture
+w: Snowflake is a cloud data platform. Its main idea is that storage and compute are separate. It has three layers: storage, virtual warehouses for compute, and cloud services for management.
+y: In an old warehouse, storage and compute are in the same servers. If reports are slow, you buy more servers, and nightly loads disturb the users. In Snowflake, each team gets its own compute on the same data.
+h: You send a query to the cloud services layer | It checks your rights and makes a plan | It uses metadata to choose the needed micro-partitions, which are small compressed files with about 50 to 500 MB of uncompressed data | A virtual warehouse reads them and calculates | If the same query ran before and the data did not change, the result comes from the result cache
+x: At 8:00, dbt builds tables with DBT_WH in size L, and 50 people open Power BI with BI_WH in size S. They read the same data but do not slow each other. At 8:20, dbt is done, and DBT_WH suspends after 60 seconds. From then on, it costs nothing.
+u: Loads disturb reports -> separate warehouses | One query is too heavy -> bigger warehouse | Too many users wait -> multi-cluster warehouse | You worry about idle cost -> auto-suspend
+o: Snowflake is a cloud data platform that separates storage from compute.
+# snowflake-q-what-is-time-travel-and-how-is-it-different-from-fail-safe
+w: Time Travel lets you read or restore data as it was at an earlier time. Fail-safe is a later period of 7 days in which only Snowflake support can try to recover data.
+y: People make mistakes: an UPDATE without WHERE, a dropped table. With a normal backup, you need hours. With Time Travel, you need one command.
+h: Snowflake never changes a micro-partition, it writes new ones | The old ones stay for the retention time (1 day by default, up to 90 with Enterprise) | AT or BEFORE reads the old ones | UNDROP brings back a dropped table | After Time Travel, the data goes to Fail-safe for 7 days | After that, it is gone
+x: At 10:15 someone sets all prices to 0. You create a copy: CREATE TABLE prices_fix CLONE prices BEFORE (STATEMENT => 'query id'). You check it, and then you swap the two tables. Users have the correct prices after a few minutes.
+u: A mistake within the retention -> Time Travel, do it yourself | After that, within 7 days -> ask support, without a guarantee | A staging table that can be rebuilt -> transient, it has no Fail-safe and costs less | You must keep a state for years -> make your own copy
+# snowflake-q-copy-into-snowpipe-or-snowpipe-streaming-how-do-you-choose
+w: These are three ways to bring data into Snowflake. COPY INTO is a command that you run. Snowpipe loads files automatically when they arrive. Snowpipe Streaming writes single rows without files.
+y: They differ in delay, cost and effort. Loading every minute with a warehouse can be expensive, and streaming for a daily file is unnecessary.
+h: COPY INTO: files are in a stage, you start the command on your warehouse, and it skips files it already loaded | Snowpipe: the cloud storage sends a message for each new file, and Snowflake loads it with its own compute, usually within a minute or so | Snowpipe Streaming: a program or the Kafka connector sends rows, and they can be queried after seconds
+x: 200 files arrive at 2:00 at night: one COPY INTO at 2:30. A file arrives every few minutes, all day: Snowpipe. Each ambulance sends its position every 5 seconds: Snowpipe Streaming.
+u: A fixed schedule -> COPY INTO | Files arrive at any time, minutes are fine -> Snowpipe | Rows, seconds matter -> Snowpipe Streaming | Many tiny files -> combine them first, because files of 100 to 250 MB compressed load best
+# snowflake-q-how-would-you-build-an-incremental-pipeline-in-snowflake
+w: An incremental pipeline in Snowflake processes only changes. A stream records which rows changed in a table. A task runs SQL on a schedule. A Dynamic Table is a query result that Snowflake keeps fresh by itself.
+y: Rebuilding a big table every 10 minutes costs a lot of credits. Most of the time only a small part changed.
+h: Raw data lands in a table | A stream on this table shows new, changed and deleted rows since the last use | A task checks SYSTEM$STREAM_HAS_DATA, so it does not run for nothing | It deduplicates and merges the changes into the clean table | After the commit, the stream moves forward | With a Dynamic Table, you only write the query and TARGET_LAG = '10 minutes'
+x: The raw table has 300 million rows. In 10 minutes, 2,000 arrive. The stream returns 2,000 rows, with 100 double keys. After ROW_NUMBER, 1,900 remain, and MERGE writes them in seconds.
+u: You need control over deletes and the MERGE -> stream and task | The logic is one query, and a delay of minutes is fine -> Dynamic Table | You want tests, documentation and Git -> dbt incremental model
+# snowflake-q-scale-up-or-scale-out
+w: Scale up means a larger warehouse (S to M to L). Each step doubles the compute and the price for each hour. Scale out means more clusters of the same size (multi-cluster).
+y: They solve different problems. A bigger warehouse does not remove a long queue well, and more clusters do not make one heavy query faster.
+h: Look at the query profile and the load of the warehouse | High "queued" time means that too many queries wait | High "spilled to disk" means that one query needs more memory | Decide: size for heavy work, clusters for many users | Set a maximum number of clusters and auto-suspend
+x: A join takes 60 minutes on S and spills 500 GB. On L it takes 12 minutes. L costs four times as much for each hour, but it runs only a fifth of the time, so the total price is even a little lower. At 9:00, 80 analysts wait: S with 1 to 4 clusters is better than one L.
+u: Spill and long run time -> up | Queue at busy hours -> out | A query scans everything -> first fix the SQL | Different teams disturb each other -> separate warehouses
+o: Scaling up means a bigger warehouse, and scaling out means more clusters of the same size.
+# snowflake-q-how-do-you-protect-sensitive-data-in-snowflake
+w: Snowflake protects data at several levels. Roles decide which objects you can open. Masking policies hide values in columns. Row access policies hide rows. The access history shows who read what.
+y: In many companies, different people need the same table but not the same details. Making a copy for each group creates many tables, and one of them will be forgotten.
+h: Create roles for functions, such as BILLING and ANALYST | Grant rights to roles and roles to people | Put a tag, for example PHI, on sensitive columns | Connect a masking policy to the tag | Add a row access policy that uses a mapping table | Check with a test user, and look at the access history
+x: SELECT name, ssn FROM patients. The role BILLING sees 123-45-6789. The role ANALYST runs the same query and sees ***-**-6789. A new column with the tag PHI is protected at once, without a new policy.
+u: No access at all is needed -> no grant, the simplest protection | Some may see the real value -> masking policy | A manager may see only one region -> row access policy | You share with another company -> secure view, with only the needed columns
+# snowflake-q-snowflake-costs-rose-by-60-in-one-month-how-do-you-investigate
+w: Snowflake bills credits. Warehouses use credits for each second they run. Serverless features, such as Snowpipe and automatic clustering, and storage come on top.
+y: A bill does not say why it rose. You must connect cost, warehouse, query and change. Otherwise you may reduce the wrong thing.
+h: Read WAREHOUSE_METERING_HISTORY and compare both months | Include serverless costs | Take the warehouse with the biggest increase | Group its queries by text or tag and sum the time | Find the first day with a higher level | Ask what was released on that day | Fix it, and set a resource monitor
+x: The total goes from 1,000 to 1,600 credits. The DBT warehouse has +550. The jump starts on June 4. On that day a model changed from incremental to table, and it runs every hour. It now rebuilds 2 TB 24 times a day.
+u: The warehouse runs without queries -> shorter auto-suspend | The same query runs very often -> longer refresh interval | One new expensive query -> tune it | Automatic clustering is expensive -> check if the key is still useful | No owner is known -> query tags
+# snowflake-q-a-query-scans-the-whole-table-although-it-filters-on-date-why
+w: Pruning means that Snowflake skips micro-partitions that cannot contain your rows. For each one it knows the smallest and largest value of each column. If the filter does not fit, it does not open it.
+y: On a big table, pruning is the difference between seconds and many minutes. If you see "partitions scanned: 50,000 of 50,000", the filter does not help at all.
+h: Snowflake reads the metadata before the data | It compares your filter with the minimum and maximum | A plain range on the column works well | A function around the column can hide the value, so it cannot compare | If rows are mixed by date, every micro-partition contains many dates, and nothing can be skipped
+x: WHERE TO_CHAR(event_ts, 'YYYY-MM-DD') = '2025-06-01' scans 50,000 partitions. WHERE event_ts >= '2025-06-01' AND event_ts < '2025-06-02' scans 140. Both return the same rows.
+u: A function on the column -> write a range | Types do not match -> cast the constant, not the column | The data was loaded in mixed order -> reload it sorted by date | A table of many TB with the same filter all the time -> clustering key | A small table -> do nothing
+o: That means partition pruning isn't working, so Snowflake can't skip the micro-partitions it doesn't need.
+# snowflake-q-how-would-you-set-up-dev-test-and-production-in-snowflake
+w: Three separate places: dev is where you build, test is where changes are checked, and production is what the business uses. A zero-copy clone is a copy of a table or database that shares the same storage until something changes.
+y: If you develop in production, a mistake reaches the reports at once. If you test with tiny data, problems with size and strange values appear too late.
+h: Make one database for each environment, with its own roles and warehouse | Create the test data as a clone of production | A developer works in a personal schema | A pull request starts CI, which builds the changed models and runs the tests | After approval, a service account deploys to production
+x: Production has 5 TB. CREATE DATABASE test_db CLONE prod_db takes a short time and needs almost no extra storage. You change a table of 20 GB in the clone, and only the changed parts cost storage.
+u: Test with real size -> clone | Sensitive data -> masking also in dev, or synthetic data | Many developers -> one schema for each person | A person needs to fix production by hand -> only with a special role, and with a log
+# dbt-q-what-is-dbt-and-where-does-it-fit
+w: dbt means data build tool. It handles the T (transform) in ELT. You write SELECT statements, called models, and dbt creates tables and views from them inside your warehouse.
+y: Without dbt, transformations live in many scripts and stored procedures. Nobody knows the order, there are no tests, and a change can break a report far away.
+h: You write a model as a SQL file with a SELECT | You use ref('other_model') and not a fixed table name | dbt reads all refs and builds a graph (DAG) | dbt build runs the models in the right order and tests them | The SQL runs in Snowflake, BigQuery or Databricks, and dbt itself does not process data | dbt creates documentation with the lineage
+x: stg_trips cleans the raw table. fct_trips uses ref('stg_trips'). dbt knows that stg_trips comes first. If the test "trip_id is unique" fails in stg_trips, dbt build does not build fct_trips, so the wrong data does not reach the report.
+u: Data is already in the warehouse and the team knows SQL -> dbt | You must bring data in -> another tool, dbt does not extract | Very complex Python logic -> Spark or a dbt Python model | Streaming in seconds -> not dbt
+o: dbt stands for data build tool, and it's a framework for SQL transformations inside the warehouse.
+# dbt-q-what-types-of-tests-does-dbt-have
+w: A dbt test is a query that searches for wrong rows. If it finds none, the test passes. There are data tests on real data (generic and singular) and unit tests with small invented inputs.
+y: SQL can run without errors and still give wrong results, for example with doubled rows. A test tells you before a user does.
+h: Generic: you write unique or not_null under a column in a YAML file | Singular: you write your own SELECT for wrong rows | Unit test: you give input rows and the expected output for one model | dbt test or dbt build runs them | severity decides if a failure is an error or only a warning
+x: relationships test: every trip_id in fct_claims must exist in dim_trips. The query returns 14 rows, so the test fails, and you see exactly 14 claims without a trip.
+u: Keys -> unique and not_null, on every model | A fixed list of values -> accepted_values | A link between tables -> relationships | A business rule, such as paid not above billed -> singular test | Complicated logic with CASE or dates -> unit test | More ready tests -> the package dbt_utils
+# dbt-q-how-do-incremental-models-work-and-what-can-go-wrong
+w: An incremental model is a table that dbt does not rebuild completely. It adds or updates only the rows that your filter selects.
+y: A fact with 2 billion rows can need an hour for a full build. If 1 million rows are new each day, an incremental run may need two minutes.
+h: First run: dbt creates the full table | Later runs: is_incremental() is true, and the WHERE inside this block is used | The filter reads only rows newer than the maximum in {{ this }} | With a unique_key, dbt merges: known keys are updated and new keys are inserted | --full-refresh builds everything again
+x: The maximum date in the table is June 10. The filter says event_date >= max minus 3 days, so June 7 to today is read. A claim of June 8 that arrived late is included. A claim that was deleted in the source stays in your table, because no row tells dbt about it.
+u: The build takes seconds or a few minutes -> table, keep it simple | Late rows -> overlap of some days | Deletes matter -> a deleted flag from the source, or a regular full refresh | The logic changed -> full refresh, or old rows keep the old logic
+o: An incremental model processes only new or changed rows and not the whole table.
+# dbt-q-explain-dbt-snapshots-with-an-example
+w: A dbt snapshot keeps the history of a table that only shows the current state. It creates an SCD Type 2 table with the columns dbt_valid_from and dbt_valid_to.
+y: Many source systems overwrite values. If nobody saves the old value today, it is gone, and no query can bring it back.
+h: dbt compares the source with the last snapshot | The strategy timestamp uses an updated_at column | The strategy check compares the columns that you list | For a changed row, the old version gets dbt_valid_to | A new version is added with dbt_valid_to = NULL | Unchanged rows are not touched
+x: Customer 12 has income 50,000 on Monday. On Wednesday it is 65,000. After the Wednesday run there are two rows: 50,000 from Monday to Wednesday, and 65,000 from Wednesday, still open. If the income changed twice between two runs, you see only the last value.
+u: The source has a reliable updated_at -> timestamp | It does not -> check, with only the important columns | You need every single change -> CDC, because a snapshot sees only the state at the run | Rows can disappear in the source -> set how hard deletes are handled
+# dbt-q-how-do-you-decide-between-view-table-and-incremental
+w: These are materializations: the way dbt stores a model. A view stores only the query. A table stores the result. An incremental model stores the result and updates only a part.
+y: A view is always fresh, but each reader pays for the calculation. A table is quick to read, but it must be rebuilt. Incremental is quick to build, but harder to keep correct.
+h: Start every staging model as a view | Make the final marts tables | Measure the build time and how often people read it | If a view is slow for its readers, make it a table | If a table takes too long to build, make it incremental | Note the reason in the model
+x: stg_orders only renames columns: view. fct_orders is read 500 times a day and builds in 3 minutes: table. fct_events has 4 billion rows and builds in 80 minutes: incremental, about 4 minutes.
+u: Light logic, few readers -> view | Read often, builds quickly -> table | Very large, and rows rarely change -> incremental | A small helper used by one model -> ephemeral
+o: View, table and incremental are three ways dbt can store a model.
+# dbt-q-dbt-runs-take-3-hours-how-do-you-reduce-that
+w: The run time of a dbt project is decided by its critical path: the longest chain of models that must wait for each other. Models beside this chain can run in parallel.
+y: If you improve a model that is not on this path, the whole run stays at 3 hours. So first find the path, then work on it.
+h: Read the timing of each model in run_results.json or in the dbt interface | Draw or list the longest chain | Take the slowest model on it | Open its query profile | Fix joins and filters, or make it incremental | Increase threads if independent models are waiting | Measure again, because now another path may be the longest
+x: The run takes 180 minutes. The longest chain is A (10), B (70), C (60), D (20), together 160. B has a join that multiplies rows. After the fix, B takes 8 minutes, and the run takes about 100. Next is C.
+u: One model is slow -> tune it | Many models wait with free capacity -> more threads | A model is built every hour but read once a day -> run it less often | Only few models changed -> build with state:modified+
+# dbt-q-how-would-you-design-ci-cd-for-a-dbt-project
+w: CI/CD means continuous integration and continuous delivery. CI checks each change automatically. CD brings the approved change into production automatically.
+y: Without it, a person runs dbt on a laptop and hopes. One forgotten test can put wrong numbers into the reports of the whole company.
+h: You change a model on a branch and open a pull request | CI installs dbt and builds only the changed models and their children (state:modified+) | It uses a temporary schema for this pull request | Models that did not change are read from production (--defer) | The tests run, and a colleague reviews the code | After the merge, the production job runs dbt build | The temporary schema is deleted
+x: The project has 400 models. You change 1, and 6 depend on it. CI builds 7 models in 4 minutes, not 400 in 2 hours. A test finds duplicates in one of the children, and the merge is blocked.
+u: Every pull request -> build and test changed models | Each night -> full tests on production | A dangerous change to a big table -> also compare old and new results | Passwords -> key pair or OIDC in the secret store, never in the code
+o: CI/CD for dbt means that every change is built and tested automatically before it reaches production.
+# dbt-q-your-dbt-tests-passed-but-the-business-says-the-numbers-are-wrong-what
+w: A test checks only what you wrote down. "Unique" and "not null" say that the data has a good form. They do not say that the number means what the business thinks.
+y: This is a common situation, and the reaction shows your experience. If you say "but all tests are green", you lose trust. The user has information that your tests do not have.
+h: Ask for one concrete wrong number and the expected number | Find the row in the report | Go back model by model: mart, intermediate, staging, source | Compare the value at each step | The first step where it is wrong contains the reason | Fix it | Add a test for exactly this rule | Tell the user what happened
+x: The report shows an average credit of 59,900,000. The user expects about 599,000. In staging the amounts are right. In the mart, a macro for percentages multiplies by 100. All columns are filled and unique, so no test failed. New test: the average must be between the smallest and the largest single credit.
+u: The definition is different -> agree and rename | The logic is wrong -> fix and add a business test | The source is wrong -> tell the owner, and add a source test | The data is old -> add a freshness check

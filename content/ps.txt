@@ -1,0 +1,138 @@
+@ B|DataFrame API|Filter, add a column and aggregate
+p: From trips, keep completed trips, add a column long_trip (miles over 10) and count trips and total miles per unit.
+py:
+trips = spark.createDataFrame(
+    [("M1", "complete", 12.0), ("M1", "complete", 8.0), ("M2", "complete", 20.0), ("M2", "cancelled", 0.0)],
+    "unit string, status string, miles double")
+
+(trips.filter(F.col("status") == "complete")
+      .withColumn("long_trip", F.col("miles") > 10)
+      .groupBy("unit")
+      .agg(F.count("*").alias("trips"), F.sum("miles").alias("miles"),
+           F.sum(F.col("long_trip").cast("int")).alias("long_trips"))
+      .orderBy("unit")
+      .show())
+x: Each call only adds to the plan. Nothing runs until show(), which is an action.
+n: Filter early so less data is shuffled by groupBy. Use F functions, not Python UDFs.
+@ B|DataFrame API|Read a CSV with an explicit schema
+p: Read a claims CSV with a declared schema and capture broken rows instead of losing them.
+py:
+import tempfile, os
+path = os.path.join(tempfile.mkdtemp(), "claims.csv")
+open(path, "w").write("claim_id,paid\n1,100.5\ntwo,50\n3,\n")
+
+schema = "claim_id int, paid double, _corrupt_record string"
+df = (spark.read.option("header", True)
+      .option("mode", "PERMISSIVE")
+      .option("columnNameOfCorruptRecord", "_corrupt_record")
+      .schema(schema).csv(path))
+df.cache().show()
+x: PERMISSIVE keeps the bad row and stores its text. DROPMALFORMED drops it, FAILFAST stops the job.
+n: inferSchema reads the data twice and can guess differently tomorrow. Always declare the schema in production.
+@ B|NULLs|Handle nulls and conditional columns
+p: Fill a missing payer with 'Unknown' and label each claim paid, unpaid or pending.
+py:
+claims = spark.createDataFrame([(1, "Aetna", 100.0), (2, None, 0.0), (3, "Medicare", None)],
+                               "id int, payer string, paid double")
+(claims.fillna({"payer": "Unknown"})
+       .withColumn("state", F.when(F.col("paid").isNull(), "pending")
+                             .when(F.col("paid") == 0, "unpaid")
+                             .otherwise("paid"))
+       .show())
+x: when/otherwise is CASE WHEN. Test for null first, because null comparisons are never true.
+n: Use eqNullSafe (<=>) in joins and comparisons when nulls should match.
+@ I|Window functions|Latest record per key
+p: Keep the newest row per customer.
+py:
+from pyspark.sql.window import Window
+u = spark.createDataFrame([(1, "Chicago", "2025-01-01"), (1, "Boston", "2025-02-01"), (2, "Peoria", "2025-01-15")],
+                          "id int, city string, updated string")
+w = Window.partitionBy("id").orderBy(F.col("updated").desc())
+(u.withColumn("rn", F.row_number().over(w))
+  .filter("rn = 1").drop("rn").orderBy("id").show())
+x: The most-asked PySpark coding question. dropDuplicates(["id"]) keeps an arbitrary row, so it is wrong here.
+n: An alternative with no sort: groupBy("id").agg(F.max_by("city", "updated")).
+@ I|Joins|Broadcast a small table
+p: Join trips to a small payer table with a broadcast hint, and prove it from the plan.
+py:
+big = spark.range(1000).withColumn("payer_id", F.col("id") % 3)
+small = spark.createDataFrame([(0, "Aetna"), (1, "Medicare"), (2, "Self")], "payer_id long, payer string")
+joined = big.join(F.broadcast(small), "payer_id")
+joined.groupBy("payer").count().orderBy("payer").show()
+plan = joined._jdf.queryExecution().executedPlan().toString()
+print("BroadcastHashJoin" in plan, "SortMergeJoin" in plan)
+x: The small table is copied to every executor, so the big one does not have to move.
+n: The automatic limit is 10 MB (spark.sql.autoBroadcastJoinThreshold). Broadcasting something too big runs the driver out of memory.
+@ I|Joins|Find rows with no match
+p: Return trips with no claim, and explain why this beats a left join plus filter.
+py:
+trips = spark.createDataFrame([(1,), (2,), (3,)], "trip_id int")
+claims = spark.createDataFrame([(1,), (1,), (9,)], "trip_id int")
+trips.join(claims, "trip_id", "left_anti").orderBy("trip_id").show()
+x: left_anti keeps left rows with no match and never duplicates them. left_semi is the opposite.
+n: Only the key from the right side is needed, so select it first to shrink the shuffle.
+@ I|JSON|Explode nested JSON
+p: Parse openFDA-style JSON text with a schema and give one row per drug.
+py:
+raw = spark.createDataFrame([('{"report_id":"r1","serious":"1","drugs":[{"name":"A"},{"name":"B"}]}',),
+                             ('{"report_id":"r2","serious":"2","drugs":[]}',)], "value string")
+schema = "report_id string, serious string, drugs array<struct<name:string>>"
+(raw.select(F.from_json("value", schema).alias("j")).select("j.*")
+    .select("report_id", "serious", F.explode_outer("drugs").alias("d"))
+    .select("report_id", "serious", F.col("d.name").alias("drug")).show())
+x: explode drops reports with an empty list. explode_outer keeps them with a null.
+n: from_json returns null for text it cannot parse. Count those and send them to quarantine.
+@ I|Performance|Repartition versus coalesce
+p: Show the partition counts after repartition(8) and coalesce(2), and whether each one shuffles.
+py:
+df = spark.range(0, 1000, 1, 4)
+r, c = df.repartition(8), df.coalesce(2)
+print(df.rdd.getNumPartitions(), r.rdd.getNumPartitions(), c.rdd.getNumPartitions())
+has_shuffle = lambda d: "Exchange" in d._jdf.queryExecution().executedPlan().toString()
+print("repartition shuffles:", has_shuffle(r), "| coalesce shuffles:", has_shuffle(c))
+x: repartition does a full shuffle and gives even partitions. coalesce only merges existing ones, so it is cheap but can be uneven.
+n: coalesce(1) before a heavy step also squeezes that step onto one task. Use it only just before writing.
+@ A|Performance|Fix a skewed join by salting
+p: Key 'hot' has most of the rows. Spread it over 4 salts and show that the join result is unchanged.
+py:
+facts = spark.createDataFrame([("hot", i) for i in range(1000)] + [("cold", 1)], "k string, v int")
+dim = spark.createDataFrame([("hot", "H"), ("cold", "C")], "k string, name string")
+N = 4
+salted_f = facts.withColumn("salt", (F.rand(seed=1) * N).cast("int"))
+salted_d = dim.crossJoin(spark.range(N).select(F.col("id").cast("int").alias("salt")))
+j = salted_f.join(salted_d, ["k", "salt"])
+j.groupBy("name").count().orderBy("name").show()
+print("rows equal:", j.count() == facts.join(dim, "k").count())
+x: A random salt splits the hot key, and the small side is copied once per salt so every row still finds its match.
+n: Try AQE skew join first (on by default since Spark 3.2), or a broadcast. Salting is the last resort.
+@ A|Incremental|Upsert without Delta
+p: Merge updates into a target DataFrame, keeping the newest version of each id.
+py:
+from pyspark.sql.window import Window
+tgt = spark.createDataFrame([(1, "a", 1), (2, "b", 1)], "id int, v string, ver int")
+upd = spark.createDataFrame([(2, "b2", 2), (3, "c", 1)], "id int, v string, ver int")
+w = Window.partitionBy("id").orderBy(F.col("ver").desc())
+(tgt.unionByName(upd).withColumn("rn", F.row_number().over(w))
+    .filter("rn = 1").drop("rn").orderBy("id").show())
+x: Union the two sets, then keep the best row per key. It is idempotent.
+n: On Delta Lake use MERGE INTO, which rewrites only the files that change. unionByName matches columns by name; union matches by position.
+@ A|Streaming|Windowed count with a watermark
+p: Count events per 10-minute window, accepting data up to 15 minutes late. The code runs here in batch form.
+py:
+ev = spark.createDataFrame([("2025-06-01 08:01:00", "a"), ("2025-06-01 08:07:00", "a"), ("2025-06-01 08:12:00", "b")],
+                           "ts string, k string").withColumn("ts", F.to_timestamp("ts"))
+(ev.withWatermark("ts", "15 minutes")
+   .groupBy(F.window("ts", "10 minutes"), "k").count()
+   .select(F.col("window.start").alias("start"), "k", "count").orderBy("start").show())
+x: The same code works on a stream. The watermark tells Spark when a window is final, so its state can be dropped.
+n: Without a watermark, state grows until the job runs out of memory. In batch mode the watermark has no effect.
+@ A|Quality|Split good and bad rows
+p: Tag each row with the rules it breaks, then route it to clean or quarantine.
+py:
+df = spark.createDataFrame([(1, 10.0), (None, 5.0), (3, -2.0)], "id int, amt double")
+rules = {"id_null": F.col("id").isNull(), "amt_negative": F.col("amt") < 0}
+checked = df.withColumn("errors", F.array_compact(F.array(*[F.when(c, F.lit(n)) for n, c in rules.items()])))
+checked.filter(F.size("errors") == 0).show()
+checked.filter(F.size("errors") > 0).show(truncate=False)
+x: Evaluate all rules in one pass and keep the reasons with the row.
+n: Cache checked, because it is read twice. In Databricks pipelines, expectations do the same with less code.

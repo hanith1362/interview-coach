@@ -1,0 +1,170 @@
+{
+ "topics": {
+  "sql": "\\bSQL\\b",
+  "python": "\\bpython\\b",
+  "pyspark": "pyspark",
+  "spark": "\\bspark\\b",
+  "databricks": "databricks",
+  "delta": "delta lake|lakehouse",
+  "kafka": "kafka",
+  "streaming": "streaming|real.?time (data|pipeline|process)",
+  "cdc": "change data capture|\\bCDC\\b|slowly changing|\\bSCD\\b",
+  "quality": "data (quality|governance|integrity|validation|steward)",
+  "cloudwh": "redshift|synapse",
+  "excel": "\\bexcel\\b|power query|spreadsheet",
+  "viz": "visuali[sz]ation|dashboard|\\bKPIs?\\b|tableau|looker|storytelling",
+  "finance": "\\bcredit\\b|\\bloans?\\b|underwriting|financial (analysis|report|data|model)|budget|variance|revenue|accounting",
+  "sas": "\\bSAS\\b",
+  "research": "clinical (trial|research|stud|data manage|development)|\\bGCP\\b(?=.{0,80}clinic)|\\bEDC\\b|protocol deviation",
+  "rwe": "real.?world (data|evidence)|\\bHEOR\\b|outcomes research|epidemiolog|health economic",
+  "lc": "langchain|langgraph|llamaindex|text.to.sql|natural language (to sql|quer)",
+  "snowflake": "snowflake",
+  "dbt": "\\bdbt\\b",
+  "aws": "\\bAWS\\b|amazon web|sagemaker|bedrock",
+  "azure": "\\bazure\\b|data factory",
+  "etl": "\\bE[TL][LT]\\b|pipelines?\\b|data warehous|SSIS",
+  "modeling": "data model|dimensional|star schema",
+  "architecture": "architecture|CI/CD|data governance|scalab",
+  "airflow": "airflow|orchestrat",
+  "powerbi": "power ?bi|\\bDAX\\b",
+  "fabric": "microsoft fabric|\\bfabric\\b",
+  "healthcare": "HIPAA|\\bPHI\\b|\\bEHR\\b|\\bEMR\\b|\\bEpic\\b|healthcare|clinical|patient|medicare|medicaid",
+  "ai": "\\bRAG\\b|retrieval.augmented|vector (data|search|store)|embedding",
+  "genai": "\\bLLMs?\\b|generative|gen ?ai|large language|\\bAI agents?\\b|agentic|prompt|copilot",
+  "ml": "machine learning|predictive model|\\bML\\b|scikit|xgboost|random forest|recommend(ation|er) (system|algorithm)",
+  "dl": "deep learning|neural net|pytorch|tensorflow|\\bNLP\\b|natural language|computer vision",
+  "mlops": "mlops|mlflow|docker|container|kubernetes|model (deploy|monitor)|deploy\\w* .{0,30}models?|fastapi|rest(ful)? api",
+  "stats": "statistic|regression|hypothesis|experiment|A/B|forecast|time series|probabilit",
+  "clinicalr": "\\bSAS\\b|\\bR\\b(?=[,/ )]+(?:python|SAS|or|and|SQL|Studio))|(?:python|SAS|SQL)[,/ ]+(?:and |or )?R\\b",
+  "sdtm": "SDTM|ADaM|CDISC",
+  "analyst": "insights?\\b|ad.?hoc|report(s|ing)|trends"
+ },
+ "domains": {
+  "Healthcare": "hospital|patients?\\b|health ?care|health system|medicaid|medicare|clinic\\b",
+  "Banking and lending": "\\bbank|lending|credit union|\\bloans?\\b|mortgage|wealth",
+  "Insurance": "insurance|insurer|actuar|underwrit|policyholder",
+  "Retail and consumer goods": "retail|e-?commerce|merchandis|consumer goods|restaurant|grocery|store sales",
+  "Manufacturing and supply chain": "manufactur|supply chain|logistics|warehouse operations|semiconductor|procurement",
+  "Energy and utilities": "\\benergy\\b|utilit(y|ies)\\b|\\bpower grid|oil and gas|electric power",
+  "Pharma and life sciences": "pharma|biotech|clinical trial|life sciences|drug development|medical device",
+  "Software and online services": "\\bSaaS\\b|software company|our platform|mobile app|gaming",
+  "Education and public services": "universit|student|school|city of|county|state agency|public service|government",
+  "Transport and travel": "airline|airport|transit|railroad|aviation|hotel|travel",
+  "Consulting and technology services": "consult(ing|ant)|our clients"
+ },
+ "other": [
+  [
+   "Tableau",
+   "tableau"
+  ],
+  [
+   "Excel",
+   "\\bexcel\\b"
+  ],
+  [
+   "Looker",
+   "looker"
+  ],
+  [
+   "SAS",
+   "\\bSAS\\b"
+  ],
+  [
+   "SAP",
+   "\\bSAP\\b"
+  ],
+  [
+   "Java",
+   "\\bjava\\b"
+  ],
+  [
+   "JavaScript",
+   "javascript|typescript"
+  ],
+  [
+   "Google Cloud",
+   "\\bGCP\\b|google cloud|bigquery"
+  ],
+  [
+   "Docker",
+   "docker"
+  ],
+  [
+   "Kubernetes",
+   "kubernetes"
+  ],
+  [
+   "Terraform",
+   "terraform"
+  ],
+  [
+   "Informatica",
+   "informatica"
+  ],
+  [
+   "Epic",
+   "\\bEpic\\b"
+  ],
+  [
+   "Salesforce",
+   "salesforce"
+  ],
+  [
+   "Oracle",
+   "\\boracle\\b"
+  ],
+  [
+   "Alteryx",
+   "alteryx"
+  ],
+  [
+   "LangChain",
+   "langchain|langgraph"
+  ],
+  [
+   "PyTorch",
+   "pytorch"
+  ],
+  [
+   "Jira",
+   "\\bjira\\b"
+  ]
+ ],
+ "spec": {
+  "analyst": 0.45,
+  "etl": 0.6,
+  "healthcare": 0.6,
+  "architecture": 0.5,
+  "genai": 1.1,
+  "ai": 1.3,
+  "delta": 0.5,
+  "pyspark": 1.1,
+  "viz": 0.7,
+  "excel": 0.8,
+  "quality": 0.75,
+  "finance": 0.7,
+  "lc": 1.2,
+  "cdc": 1.2,
+  "streaming": 1.1,
+  "research": 0.8
+ },
+ "base": {
+  "eng": [
+   "sql",
+   "python",
+   "etl",
+   "modeling"
+  ],
+  "ana": [
+   "sql",
+   "analyst",
+   "powerbi"
+  ],
+  "ai": [
+   "ml",
+   "python",
+   "stats",
+   "sql"
+  ]
+ }
+}

@@ -1,0 +1,266 @@
+# etl|Design a scalable ETL pipeline
+ask: 50 source tables, 500 GB a day, reports ready by 7 AM.
+req: Which sources and owners? Full or incremental? How late can data be? Who uses it? Any sensitive fields? Say your assumptions: 50 tables, 5 very large, daily, 2-hour window, 3 years of history.
+flow: SQL and SaaS sources > Ingest: metadata-driven, incremental > Object storage: raw, by date > Warehouse: staging > dbt: tests, marts > BI
+df: A control table lists each source table, key and watermark. Extract to raw files, load to staging, merge, test, then publish.
+tech: ADF or Airflow for control, S3 or ADLS for raw, Snowflake for compute, dbt for transformation. Reason: small team, SQL skills, simple scaling.
+store: Raw Parquet partitioned by load date, kept 1 year. Staging replaced each run. Marts as star schemas.
+proc: Incremental merge for the 5 large tables, full reload for small ones. Independent tables run in parallel.
+err: Retry temporary failures, isolate each table, quarantine bad rows, publish only after tests pass.
+mon: Run audit, freshness by 6:30, row count against a 4-week average, alert to the owner.
+sec: Managed identities, secrets in a vault, masking for sensitive columns, roles by group.
+scale: More parallel tables, bigger warehouse only for the heavy step, CDC for the largest tables.
+cost: Auto-suspend, incremental loads, compress and expire raw files.
+trade: Daily batch is simple but up to 24 hours old. A metadata-driven design takes longer to build and then makes each new table cheap.
+# stream|Design a real-time streaming platform
+ask: 100,000 events per second, dashboards within 10 seconds, plus history.
+req: Event size, order needed per which key, acceptable loss, replay period, number of consumers. Assume 1 KB events, order per user, 7 days of replay.
+flow: Apps and devices > Kafka: keyed topics, schema registry > Spark or Flink: windows, dedup > Hot store: live dashboard > Delta: Bronze, Silver, Gold > BI
+df: Producers send keyed events. One consumer group feeds the live view, another writes the lakehouse.
+tech: Kafka for replay and many readers, Spark Structured Streaming for one engine in batch and stream, Flink if latency must be under a second.
+store: 100 MB/s is about 8.6 TB a day before compression. Kafka keeps 7 days; Bronze keeps the full history, clustered by date.
+proc: Event-time windows with a watermark, dedup on event id, idempotent merge into Silver.
+err: Invalid events go to a dead-letter topic. Checkpoints allow restart. Consumers must handle repeats.
+mon: Consumer lag, end-to-end delay, dead-letter rate, watermark delay.
+sec: TLS, permissions per topic, PII removed or tokenized before wide use.
+scale: 100 MB/s at a safe 5 MB/s per partition is 20; choose 60 for growth and peaks.
+cost: Live path only for the metrics that need it. Compress, and use tiered storage.
+trade: Shorter delay costs more and is harder to run. At-least-once with idempotent writes is simpler than full transactions.
+# cdc|Design a CDC pipeline
+ask: Copy changes from an operational SQL Server database to the warehouse within 5 minutes, including deletes.
+req: Tables, change rate, are deletes needed, history or only the current state, how much load the source can take.
+flow: SQL Server log > Debezium or ADF CDC > Kafka or files > Bronze: change log > MERGE: last event per key > Silver: current state > History: SCD2
+df: First a snapshot, then continuous changes from the log position. Every event holds operation, before, after and log sequence number.
+tech: Log-based CDC because it sees deletes and has little effect on the source. Snowflake Streams or Delta merge to apply.
+store: Bronze keeps every event, append only. Silver has one row per key. SCD2 where history matters.
+proc: Take the highest sequence number per key in each batch, then merge: delete, update or insert.
+err: Replay from Bronze or from the stored log position. If the log was cut before reading, take a new snapshot.
+mon: Lag in minutes, log growth on the source, daily key reconciliation.
+sec: Read-only account with minimal rights, encryption, masking in the target.
+scale: Partition by table and key, merge in larger batches, use deletion vectors.
+cost: 5-minute micro-batches cost far less than per-second merges.
+trade: Log CDC needs administrator help. Timestamp queries are easier but miss deletes.
+# health|Design a healthcare data platform
+ask: Combine EHR, dispatch, billing and lab data for operations, finance and research.
+req: HIPAA, which users need identified data, retention, number of facilities, freshness by use. Ask about BAAs with every vendor.
+flow: EHR, CAD, billing, labs > Ingest: HL7, FHIR, files, CDC > Restricted raw: encrypted > Silver: standard codes, patient matching > Gold: operations, claims > De-identified: research
+df: Data lands in a restricted zone, is standardized and matched to a patient, then published to separate zones for each purpose.
+tech: Snowflake or Databricks under a BAA, FHIR for new interfaces, dbt for tests, a master patient index for identity.
+store: Three zones with different permissions: identified, limited, de-identified.
+proc: Code mapping (ICD-10, HCPCS, LOINC), matching with a confidence score, link trips to claims.
+err: Quarantine without patient details in messages. Uncertain matches go to people.
+mon: Feed checks per facility, unmatched rate, access reviews, unusual access alerts.
+sec: Least privilege, masking, row policies, audit logs, encryption, no PHI in development.
+scale: Add facilities through configuration and a standard model.
+cost: Hot data in the warehouse, old records in cheaper storage, separate warehouses per team.
+trade: Strict access slows analysts, so provide good de-identified data to reduce requests.
+# finance|Design a financial analytics warehouse
+ask: Daily P&L, transactions from several systems, auditors must be able to trace each number.
+req: Closing calendar, currencies, restatements, accuracy to the cent, retention, separation of duties.
+flow: ERP, bank, CRM > Immutable raw > Staging: currency, accounts > Core: transactions, SCD2 dimensions > Marts: P&L, cash > Reports > Audit log
+df: Load, reconcile to control totals, transform, reconcile again, publish after approval.
+tech: Snowflake for concurrency and Time Travel, dbt for lineage and tests, Power BI for reports.
+store: Star schema at transaction level. Corrections are new rows, not updates. DECIMAL types.
+proc: Exchange rate by transaction date. Period snapshots at close.
+err: Stop publishing if totals differ. A correction makes a new version.
+mon: Control totals per system, late postings, unusual amounts.
+sec: Role separation, row security by entity, change approval.
+scale: Cluster by posting date, incremental facts.
+cost: More compute only at month end.
+trade: Controls slow delivery, and in finance that is accepted.
+# iot|Design an IoT ingestion platform
+ask: 200,000 devices send a reading every 10 seconds. Alerts in 30 seconds, plus years of history.
+req: Message size, offline devices, which alerts, how long at full detail. 200,000 / 10 = 20,000 messages a second.
+flow: Devices > Gateway: MQTT, certificates > Stream: Kafka or Kinesis > Stream job: validate, alert > Raw lake > Rollups: 1 min, 1 hour > Dashboards
+df: The gateway checks identity, the stream job validates and alerts, everything is stored raw and in rollups.
+tech: Managed IoT gateway plus Kinesis or Kafka, Spark, Delta. A time-series database if live queries are heavy.
+store: Raw for 90 days, 1-minute averages for 2 years, hourly forever. Clustered by date and device.
+proc: Event time with a watermark, dedup on device and timestamp, last-known value per device.
+err: Devices send late data in bulk after being offline, so allow a long lateness window for history, but not for alerts.
+mon: Silent devices, battery, clock drift, message rate.
+sec: Certificate per device, signed firmware, no shared keys.
+scale: Key by device id. 20,000 a second is moderate; plan for reconnect storms after an outage.
+cost: Rollups remove most of the storage and query cost.
+trade: Processing at the edge saves bandwidth but makes updates harder. 
+# lakehouse|Design a data lakehouse
+ask: One platform for BI, data science and streaming.
+req: Types of data, users, formats, current tools, governance rules, budget.
+flow: Batch and streams > Bronze: raw Delta > Silver: clean, conformed > Gold: marts, metrics > BI, Genie > ML, features
+df: Everything lands in open tables; each layer adds quality and meaning.
+tech: Databricks with Delta and Unity Catalog, or Snowflake with Iceberg. Open formats avoid copies.
+store: Object storage, liquid clustering on common filters, compaction and cleanup automated.
+proc: Declarative pipelines with expectations, the same code for batch and stream.
+err: Rebuild Silver from Bronze, Time Travel for rollback, quarantine tables.
+mon: Freshness, expectation results, file sizes, cost per job.
+sec: Unity Catalog groups, masking, row filters, lineage and audit.
+scale: Separate compute per workload, serverless SQL for BI.
+cost: Job compute, auto-stop, availableNow instead of continuous where possible.
+trade: More flexible than a warehouse, with more engineering work.
+# batch|Design a batch processing system
+ask: Process 10 TB of logs every night within 4 hours.
+req: File format, output, deadline, reruns, growth. 10 TB in 4 hours is about 700 MB a second.
+flow: Log files > Object storage: by hour > Spark: filter, parse, aggregate > Output: Parquet by date > Warehouse > Reports
+df: Hourly arrival checks, one Spark job per hour or day, then an atomic publish.
+tech: Spark on Databricks or EMR with spot instances; Airflow for control.
+store: Convert to columnar early. Partition by date, files of 128 MB to 1 GB.
+proc: About 80,000 splits of 128 MB. At 30 seconds each, 200 cores finish in roughly 3.3 hours, so plan 300 or more, or process hourly.
+err: Overwrite only the affected partition. Retry on lost spot machines. Partial output is never visible.
+mon: Progress against the deadline, skew, input size against normal.
+sec: Remove personal data while parsing.
+scale: Process hourly, so the night only combines results.
+cost: Spot instances and smaller hourly clusters.
+trade: Hourly processing spreads the load and shortens recovery, with more runs to manage.
+# quality|Design a data quality monitoring framework
+ask: 1,000 tables, many teams, and users find problems before you do.
+req: Which tables matter most, who owns them, what a failure means, where alerts go.
+flow: Tables > Checks: rules and anomalies > Results store > Severity: warn or stop > Alerts to owner > Scorecard
+df: Checks run with each load. Results are stored, scored and sent to the owner.
+tech: dbt tests for rules, a monitor for freshness and volume from metadata, one results table for everything.
+store: One row per check and run: table, rule, value, threshold, status, time.
+proc: Level 1 for all tables: freshness, volume, schema. Level 2 for important ones: keys, ranges, reconciliation. Level 3: business rules from owners.
+err: Critical failures stop publishing. Others warn and open a ticket.
+mon: Time to detect, time to fix, false alarm rate, coverage.
+sec: Store counts and keys, not sensitive values.
+scale: Generate checks from metadata, not by hand.
+cost: Use metadata and samples for large tables.
+trade: Too many alerts are ignored, so begin with 20 key tables. Data quality appears in most data engineer postings, so prepare this one well.
+# billions|Design a pipeline for billions of records
+ask: 5 billion rows a day, with updates, queried by customer and date.
+req: Row size, share of updates, freshness, query pattern. At 200 bytes, that is 1 TB a day.
+flow: Producers > Kafka or files > Bronze: append > Dedup: within batch > Silver: MERGE, clustered > Gold: aggregates > Serving
+df: Append first, dedupe within the batch, merge only affected files, then update aggregates incrementally.
+tech: Spark with Delta or Snowflake. Choose by team and update rate.
+store: Cluster by date and customer id, target 256 MB to 1 GB files, expire old detail.
+proc: Broadcast small dimensions, handle skewed customers, enable deletion vectors, limit merges with a date filter.
+err: Process in time slices so one failure repeats only one slice.
+mon: Files scanned per merge, skew, small files, cost per billion rows.
+sec: Tokenize customer ids; remove customers on request and clean up old versions.
+scale: Partition the work by time, pre-aggregate, approximate distinct counts.
+cost: Queries should read aggregates; detail only when needed.
+trade: Append-only with a "latest" view writes faster but reads slower. Merge is the opposite.
+# aiagent|Design an AI assistant for company documents and systems
+ask: 2,000 employees ask questions about policies and check the status of their own requests. Answers must be correct, private and quick.
+req: Which documents and systems? Who may see what? How fast must an answer be? What happens after a wrong answer? Assumptions: 20,000 documents, 3 systems, 5,000 questions a day, first words within 2 seconds.
+flow: Documents > Ingest: split, embed, access rights > Search index > Assistant: model with tools > Checks > Answer with sources > Feedback
+df: Changed documents are split, embedded and stored with owner, date and access group. A question goes to the assistant, which searches or calls a tool, writes an answer from the results, and shows the sources.
+tech: Azure AI Search or pgvector for search, a hosted model, LangGraph or plain Python for the steps, FastAPI for the service. For strict privacy, a local model with Ollama or vLLM.
+store: Documents in object storage, vectors and rights in the index, conversations in a database with a delete date.
+proc: Hybrid search finds 30 pieces, a reranker keeps 5. Tools read only the data of the signed-in user. Maximum 6 steps per question.
+err: If search finds nothing, say so. If the model is down, show search results only. Failed tools give a clear message, and a person can take over.
+mon: Traces for each step, cost and time per question, share of answers with a source, user feedback, and a weekly review of 50 conversations.
+sec: Access filter before the search, rights in code and not in the prompt, masking of private data, tests with attack texts, and approval for each action that changes data.
+scale: Stateless API copies, a queue for ingest, cached answers for common questions, a small model for simple questions.
+cost: Tokens are the main cost. Send fewer pieces, use caching, and set a daily limit per user.
+trade: A fixed workflow is safer and easier to test than a free agent. Start with search and two read-only tools, and add actions later.
+# mlservice|Design a prediction system for patient no-shows
+ask: A clinic group wants to know which patients may miss tomorrow's visit, so staff can call them.
+req: How many calls can staff make? When do they need the list? Which data may be used? Assumptions: 8,000 visits a day, 12% missed, staff can call 400 patients, list ready by 3 PM.
+flow: Booking system > Pipeline: features > Model: nightly score > Table: risk and reasons > Call list > Results > Monitoring and training
+df: Each day the pipeline builds features from past visits, waiting time and reminders. The model scores tomorrow's visits. Staff see the top 400, and the result of each call is stored.
+tech: SQL and Python for features, gradient boosting for the model, MLflow for versions, Airflow or Databricks jobs for the schedule. No real-time API is needed.
+store: Features by date, model versions in the registry, predictions with model version and time.
+proc: Train on the past 12 months, validate on the newest month. Main metric: how many of the top 400 would really have missed the visit.
+err: If today's data is late, use yesterday's list and tell staff. Stop if the number of rows or missing values is unusual.
+mon: Input drift, share of high risk, precision of the top 400 each week, and results by age and language group.
+sec: Minimum data, access by role, no diagnosis in the call list, and a record of who opened it.
+scale: 8,000 rows a day are small. One machine is enough.
+cost: One nightly job. The staff time is the real cost, so the quality of the top 400 matters most.
+trade: Calls change the result, so new labels are influenced by the model. Keep a small random group without calls, or model the calls too.
+# dwh|Design a data warehouse
+ask: A company with sales, finance and support systems wants one place for trusted reports.
+req: Which decisions and reports come first? How fresh must the data be? How many years of history? Who may see what? Assume daily loads, 5 years of history and 200 report users.
+flow: Source systems > Staging: copy of the source > Core: cleaned, with history > Marts: star schemas > BI: one shared model
+df: Load each source into staging, clean and connect the keys in the core layer, build facts and dimensions, test them, then publish.
+tech: Snowflake, Redshift or Synapse for storage and compute, dbt for the models, a scheduler, and Power BI. Reason: SQL skills are easy to find, and each part can be replaced.
+store: Staging keeps some days. Facts have a clear grain, such as one row per order line. Dimensions are shared, with Type 2 history where it matters.
+proc: Merge new and changed rows each night. Load dimensions before facts, so every fact finds its key.
+err: Load into staging first and publish only after the tests pass. Unknown keys point to a row "unknown" and are corrected later.
+mon: Freshness for each mart, row counts, totals against the finance system, and slow queries.
+sec: Roles for each department, masked private columns, row rules for regions, and an audit log.
+scale: Separate compute for loading and for reports. Cluster the largest facts by date. Summary tables for heavy dashboards.
+cost: Stop compute when nobody uses it, load only changes, and delete marts that nobody reads.
+trade: Star schemas take time to design, but reports stay simple. One big table is faster to build and harder to change. Start with one business area.
+# orch|Design ETL orchestration
+ask: 150 jobs depend on each other. Reports must be ready at 7 AM, and failures must be easy to repair.
+req: Which jobs depend on which? How long do they run? Which are critical? Who is called at night? Assume 150 jobs, a 4-hour window and 3 teams.
+flow: Schedule or file event > Orchestrator: order, retries > Workers: start the jobs > Warehouse and Spark: do the work > Checks: quality gate > Publish and alert
+df: A run belongs to one data date. Each job gets this date, does its work, writes an audit row, and the next job starts only after the check.
+tech: Airflow for many systems, ADF for a team on Azure, or Databricks Jobs if everything runs there. The orchestrator starts work and does not process data itself.
+store: State and history of the runs in the metadata database. An audit table has rows, times and status for each date.
+proc: Independent jobs run at the same time. Limits for each source, so that it is not overloaded. Similar jobs come from one settings file.
+err: Retry temporary failures with a pause. Every job replaces its own date, so a rerun is safe. A failed job stops only the jobs after it.
+mon: Alert for a failure, for a job that is too slow, and for data that is not there at 6:30. One page shows the status of the day.
+sec: Passwords in a secret manager, a separate service account for each team, and few people who can start production jobs.
+scale: More workers, limits by pool, and a split into several DAGs that are connected by data and not by time.
+cost: Short clusters only while a job runs. Remove jobs that nobody needs.
+trade: One central orchestrator gives one view, but it is a critical system. Schedulers in each tool are simple, but dependencies between tools are hard to see.
+# snow|Design a data platform on Snowflake
+ask: Load files and database changes into Snowflake, and serve analysts, dashboards and data scientists.
+req: File sizes and frequency? Delay? Number of users at the same time? Private data? Assume 300 GB a day, 15 minutes of delay for some tables and 300 users.
+flow: Files and databases > Stage and Snowpipe: load > RAW: as it came > dbt or dynamic tables: STAGING and MARTS > Warehouses: one per workload > BI and data sharing
+df: Files land in cloud storage. Snowpipe loads small, frequent files and COPY INTO loads large daily files. Models clean the data and build marts.
+tech: Snowpipe for a short delay, streams and tasks or dynamic tables for changes, dbt for logic with tests and Git.
+store: Separate databases for raw, analytics and development. Transient tables for data that can be loaded again. Cluster only very large tables.
+proc: Incremental models on the business key. QUALIFY keeps the newest row. Heavy jobs have their own warehouse.
+err: Bad files stay visible in the load history. Time Travel and clones restore a table after a mistake.
+mon: Copy history, task history, freshness checks, credits by warehouse and long queries.
+sec: Roles by job function, masking and row access policies, a storage integration without keys, and network rules.
+scale: Larger warehouse for a heavy query, more clusters for many users. Storage grows without any work.
+cost: Auto-suspend after about 60 seconds for ETL, resource monitors, tags by team, and no full refresh without a reason.
+trade: Little administration and strong SQL, but the cost follows usage, so monitoring is needed from the first day. For heavy machine learning, Spark may fit better.
+# medal|Design a medallion architecture on Databricks
+ask: Raw JSON, CSV and events must become trusted tables for BI and machine learning.
+req: Sources and formats? Batch or stream? Which rules make a row valid? Assume 1 TB a day, hourly updates and personal data in some sources.
+flow: Files and Kafka > Bronze: raw, append only > Silver: typed, unique, checked > Gold: business tables > SQL warehouse: BI > Features: ML
+df: Auto Loader or a stream writes Bronze with file name and load time. Silver cleans and merges on a key. Gold calculates business numbers.
+tech: Lakeflow pipelines for tables with rules, Delta for transactions, Unity Catalog for access and lineage, Databricks Jobs for the schedule.
+store: Delta tables with liquid clustering on the columns used in filters. Bronze keeps the full history, so everything can be built again.
+proc: Silver uses AUTO CDC or MERGE with a sequence column. Gold is updated from changes where possible.
+err: Expectations keep, drop or stop. Bad rows go to a quarantine table. Checkpoints continue after a failure.
+mon: Event log of the pipeline, share of dropped rows, delay for each layer, and cost by job.
+sec: Catalogs for development and production, groups, column masks for personal data, and service principals for jobs.
+scale: Autoscaling job clusters or serverless, more partitions for the stream, and no large tables without clustering.
+cost: Job clusters and not all-purpose clusters, availableNow for data that is needed hourly, and regular OPTIMIZE.
+trade: Three layers are easy to understand and repair, but the data is stored several times. Small, clean sources may need only two layers.
+# kafkain|Design ingestion with Kafka
+ask: Several systems send events. Other teams must read them in seconds, and no event may be lost.
+req: Events per second and size? Which order matters? How long must data be kept? Who reads it? Assume 20,000 events per second of 1 KB, 7 days of retention and 5 reader groups.
+flow: Apps and databases > Producers and connectors > Kafka: topics with keys > Schema registry: rules > Consumers: one group per use > Warehouse and services > Dead-letter topic
+df: Each event has an id, a type, a time and a key. Producers wait for all copies. Consumers write first and commit the offset after that.
+tech: Managed Kafka to save operation work, Debezium for database changes, a sink connector for simple loads, and Spark for transformations.
+store: 20 MB per second is about 1.7 TB a day before copies and compression. Three copies of each partition.
+proc: The key is the business object, so its events stay in order. Consumers use upserts, so repeated events do no harm.
+err: Retry a few times, then send the event to the dead-letter topic with the reason. Replay from an older offset after a bug.
+mon: Consumer lag, under-replicated partitions, dead-letter count, and delay from event to table.
+sec: TLS, a separate login for each app, rights for each topic, and no personal data without a reason.
+scale: Plan partitions for the peak. With 5 MB per second for each partition, 4 are enough in theory. 12 to 24 give room for peaks and more consumers.
+cost: Compression, sensible retention, and older data in cheap storage.
+trade: Kafka separates teams and allows replay, but it needs skills and care. For one source and one target with hourly data, a batch load is better.
+# rag|Design a RAG architecture
+ask: Employees ask questions about 100,000 internal documents and get answers with sources.
+req: Languages and file types? How often do documents change? Who may see which document? How long may an answer take? Assume daily changes, access by group and 5 seconds.
+flow: Documents > Extract and split > Embed > Index: text, vector, access groups > Question: search and rank > LLM: answer with sources > Feedback and tests
+df: New and changed documents are found by a hash, split by headings, embedded and saved with title, date and access groups. A question uses the same embedding model.
+tech: A vector index in a database that you already use, such as pgvector, or a search service. Hybrid search finds meaning and also exact words. A reranker improves the order.
+store: The original file, the clean text, the parts and their vectors. The version of the embedding model is saved too.
+proc: Take about 30 candidates, rank them, and give the best 5 to the model with the rule: answer only from this text, and say if it is not there.
+err: If nothing relevant is found, say so and suggest a contact. If the model is down, show the found documents.
+mon: Hit rate on a test set, share of answers with a correct source, time, cost for each question and negative feedback.
+sec: Filter by the user's groups before the search result reaches the model. Text in documents is data, not a command. Logs without private data.
+scale: 100,000 documents with 10 parts each are 1 million vectors. One database can hold this. Add copies for more users.
+cost: Embed only changed documents, save frequent answers, and use a small model for simple questions.
+trade: RAG keeps knowledge fresh and shows sources, but the answer is only as good as the search. Fine-tuning changes style, not facts.
+# scaleana|Design a scalable analytics platform
+ask: 50 users today, 5,000 in two years. Dashboards must stay fast and numbers must stay the same everywhere.
+req: Who are the users? How many at the same time? How fresh? Which numbers are official? Assume 10% of the users at the same time and data from the last hour.
+flow: Sources > Lakehouse or warehouse > Tested models > Semantic layer: metrics > Cache and summary tables > Dashboards, API and self-service
+df: Data arrives every hour, passes the tests and updates summary tables. Dashboards read the semantic layer and not the raw tables.
+tech: Snowflake or Databricks SQL for many users, dbt for models, a semantic model for metrics, and Power BI or another BI tool.
+store: Detail data by date, and summary tables for common questions. Old detail data in cheaper storage.
+proc: Calculate heavy numbers once each hour, not once for each user. Separate compute for loading, dashboards and data science.
+err: If a load fails, dashboards show the last good data with its time. A bad load is not published.
+mon: Load time of dashboards, waiting queries, use of each report, freshness and cost for each team.
+sec: Single sign-on, groups, row-level rules, and official reports that are marked as certified.
+scale: Several clusters that start for busy hours, result cache, and import or Direct Lake models for the most used reports.
+cost: Limits for each team, automatic stop, and removal of unused reports.
+trade: Summary tables are fast but less flexible. Direct queries are flexible but cost more. Use summaries for the 20 most used reports and detail for the rest.

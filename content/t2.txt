@@ -1,0 +1,1113 @@
+# snowflake|Snowflake|Platforms
+what: Snowflake is a cloud data platform where storage and compute are separate, so many teams can query the same data without slowing each other down.
+why: There are no servers or indexes to manage, it scales up or out in seconds, and you pay for compute only while it runs.
+how: Data is stored in compressed columnar micro-partitions. Virtual warehouses read them to run queries. The cloud services layer handles login, metadata, optimization and transactions.
+core: Database storage|Virtual warehouses|Cloud services|Stages and Snowpipe|Streams and Tasks|Dynamic Tables|RBAC and policies
+terms: Credit = unit of compute cost|Micro-partition = 50 to 500 MB (uncompressed) block of rows|Pruning = skipping micro-partitions|Spilling = running out of warehouse memory|Stage = place where files wait to be loaded
+pros: Very little administration|Workloads do not block each other|Cloning, Time Travel and data sharing built in
+cons: Cost grows if warehouses are not managed|No enforced foreign keys on standard tables|Less control than Spark
+uses: Analytics warehouses, dbt projects, data sharing, near-real-time loading with Snowpipe.
+flow: Files in S3 or Azure > Stage: storage integration > Snowpipe or COPY: load > RAW tables > dbt: staging, marts > BI: Power BI
+## C Three-layer architecture|B|High
+s: Storage, compute and services are separate.
+t: Storage is shared by all warehouses. Each warehouse is independent compute. Cloud services handle metadata, security, optimization and the result cache.
+e: Loading and BI use different warehouses on the same tables.
+w: The most common opening Snowflake question.
+m: Leaving out the cloud services layer.
+flow: Cloud services: security, optimizer, metadata > Compute: LOAD_WH, DBT_WH, BI_WH > Storage: shared micro-partitions
+## C Virtual warehouses|B|High
+s: A cluster of compute that you size and switch on or off.
+t: Each size up doubles credits per hour. Billing is per second with a 60-second minimum. Scale up for a heavy query; scale out (multi-cluster) for many users.
+e: X-Small for dbt development, Medium for the nightly build.
+w: Separate by workload.
+m: Making the warehouse bigger to fix queueing. Queueing needs more clusters.
+## C Micro-partitions, pruning and clustering|I|High
+s: Tables are split automatically into small blocks, and queries skip blocks that cannot match.
+t: Snowflake stores min and max per column per block. A clustering key keeps similar values together on very large tables; automatic clustering costs credits.
+e: A filter on load_date reads 12 of 40,000 partitions.
+w: Clustering only for multi-terabyte tables with a steady filter column.
+m: Wrapping the filter column in a function, or clustering a small table.
+## C Three caches|I|High
+s: Result cache, warehouse disk cache and metadata cache.
+t: The result cache returns an identical query for 24 hours without a warehouse, as long as the data is unchanged. The disk cache is lost when the warehouse suspends. Metadata answers COUNT(*) and MIN/MAX.
+e: The second person opening a dashboard gets an instant result.
+w: Performance questions and auto-suspend settings.
+m: Testing tuning with the result cache on. Set USE_CACHED_RESULT = FALSE.
+## C Time Travel, Fail-safe and cloning|B|High
+s: Go back in time, last-resort recovery, and instant copies.
+t: Time Travel: up to 1 day on Standard, 90 days on Enterprise. Fail-safe: 7 more days, only through Snowflake support. Zero-copy clones share storage until something changes.
+e: Clone production to test a dbt change in seconds.
+w: Recovery and safe testing.
+m: Treating Fail-safe as something you can query.
+## C Stages, file formats and COPY INTO|B|High
+s: A stage points at files, a file format explains them, and COPY loads them.
+t: Internal or external stages. A storage integration uses an IAM role, so there are no keys in SQL. COPY remembers loaded files for 64 days. INFER_SCHEMA builds tables from files. ON_ERROR sets behavior.
+e: A typical script: integration, stage, INFER_SCHEMA, CREATE TABLE USING TEMPLATE, COPY INTO with MATCH_BY_COLUMN_NAME.
+w: Batch loading.
+m: ON_ERROR = CONTINUE without checking what was skipped.
+## C Snowpipe and Snowpipe Streaming|I|High
+s: Snowpipe loads files soon after they arrive. Snowpipe Streaming loads rows without files.
+t: Auto-ingest uses cloud event notifications and serverless compute. Billing is now a flat credit rate per GB, with no per-file fee. Streaming has seconds of latency.
+e: Continuous ingestion with Snowpipe, then transformation with dbt.
+w: Snowpipe for steady file arrival, Streaming for events, COPY for scheduled batches.
+m: Quoting the old per-file pricing.
+## C Streams and Tasks|I|High
+s: A stream shows what changed in a table; a task runs SQL on a schedule or after another task.
+t: A stream stores an offset and exposes METADATA$ACTION and METADATA$ISUPDATE. The offset moves only when the stream is used in a DML statement. Tasks form graphs and can check SYSTEM$STREAM_HAS_DATA.
+e: Every 5 minutes, merge new raw rows into silver if there are any.
+w: CDC inside Snowflake.
+m: Letting a stream go stale beyond the retention period.
+## C Dynamic Tables|I|High
+s: You write the query and the freshness you need; Snowflake keeps the table up to date.
+t: TARGET_LAG = '10 minutes', refreshed incrementally when possible. Replaces many stream-and-task pipelines.
+e: A customer summary never more than 10 minutes old.
+w: Chains of transformations without custom merge logic.
+m: Setting a 1-minute lag for a daily report.
+## C RBAC|I|High
+s: Permissions go to roles, and roles go to people.
+t: Access roles (what) are granted to functional roles (who), which roll up to SYSADMIN. Use future grants. Keep ACCOUNTADMIN rare and protected by MFA.
+e: ANALYST_ROLE gets read access to marts only.
+w: Every account design.
+m: Creating objects as ACCOUNTADMIN.
+## C Masking, row access policies and secure views|I|High
+s: Hide columns, hide rows, or hide how a view works.
+t: Masking policies depend on the current role and can be attached through tags. Row access policies filter rows. Secure views hide the definition and are needed for sharing.
+e: Billing sees the full member id, others see the last 4 digits.
+w: PHI, PII and shared data.
+m: Building one view per audience by hand.
+## C Query profile and tuning|A|High
+s: A picture of where a query spent its time.
+t: Check partitions scanned against total, bytes spilled, exploding joins and queue time. Fix the query first, then warehouse size.
+e: Spill to remote storage means more memory or less data is needed.
+w: Any slow query.
+m: Scaling up when the real problem is a many-to-many join.
+## C Cost management|A|High
+s: Most cost is warehouse time.
+t: Auto-suspend 60 seconds, right size, resource monitors, budgets, query tags, fewer full refreshes, transient tables for staging. Check WAREHOUSE_METERING_HISTORY.
+e: An idle Large warehouse with 10-minute auto-suspend wastes credits after every query.
+w: Senior-level questions nearly always include cost.
+m: Focusing on storage, which is usually the small part.
+## C Snowpark, Cortex AI, Analyst and semantic views|A|Med
+s: Python inside Snowflake, AI functions in SQL, and plain-English questions over governed data.
+t: Snowpark pushes DataFrame code down to the warehouse. Cortex offers LLM functions and search. Cortex Analyst turns questions into SQL using a semantic view that defines metrics and relationships.
+e: "What was the collection rate by payer last month?" answered from a semantic view.
+w: AI-focused roles. Databricks Genie is the similar feature there.
+m: Pointing an LLM at raw tables with no semantic layer.
+## Q B|Explain Snowflake's architecture.
+s: Three separate layers: storage, compute and cloud services.
+b: In an older database, storage and computing power are in one machine. If you need more of one, you must buy both. Snowflake separates them. The data is in cloud storage. Virtual warehouses are groups of computers that you start, stop and resize. A third layer manages logins, plans and metadata.
+t: Because compute is separate, loading, transformation and BI can run on different warehouses against the same data without competing.
+e: A dbt build on DBT_WH does not slow Power BI on BI_WH.
+v: Snowflake has three layers. Storage holds the data in compressed micro-partitions. Compute is the virtual warehouses, which are independent clusters I can size and suspend. And the cloud services layer handles things like security, metadata and query optimization. The separation is what matters in practice: I can load data, run dbt and serve Power BI at the same time on different warehouses, all from the same tables.
+f: What happens when a warehouse suspends? Its local cache is lost; data and result cache are not.
+m: Leaving out why the separation matters.
+i: Three layers, and why storage and compute grow separately.
+g1: What are micro-partitions? || Small files that Snowflake creates by itself, with 50 to 500 MB of uncompressed data. It stores the minimum and maximum of each column and skips files that cannot match.
+g2: What are the three kinds of cache? || The result cache for the same query, the local disk of the warehouse, and the metadata, for example for a row count.
+## Q B|What is Time Travel, and how is it different from Fail-safe?
+s: Time Travel is self-service history. Fail-safe is a further 7 days that only Snowflake support can use.
+b: Both help you after a mistake. Snowflake does not delete changed data at once. During Time Travel you can read the table as it was, or bring it back, by yourself. After that comes Fail-safe. That is a last reserve, and only Snowflake can use it.
+t: Query AT or BEFORE a time or statement, UNDROP objects, clone from the past. Transient and temporary tables have no Fail-safe.
+e: Recovering from an UPDATE with no WHERE.
+i: Who can use it and for how long.
+g1: How long is Time Travel? || One day by default. Up to 90 days with Enterprise edition for permanent tables.
+g2: Can you use Fail-safe yourself? || No. Only Snowflake support can recover data from it, in the 7 days after Time Travel ends.
+ex: snowflake-x-undo-a-mistake-with-time-travel
+```sql
+CREATE TABLE claims_fixed CLONE claims
+BEFORE (STATEMENT => '<query_id of the bad update>');
+```
+v: Time Travel lets me query or restore a table as it was earlier, up to one day on Standard and ninety days on Enterprise. Fail-safe comes after that for seven days, but only Snowflake support can recover data from it. If someone ran a bad update, I'd clone the table from just before that statement, check it, and swap it in.
+f: Does longer Time Travel cost more? Yes, storage for the changed partitions.
+m: Saying you can query Fail-safe.
+## Q I|COPY INTO, Snowpipe or Snowpipe Streaming: how do you choose?
+s: Scheduled batch, continuous files, or continuous rows.
+b: All three bring data into a table. The difference is how often data comes and how fast you need it. COPY INTO is a command that uses your own warehouse. Snowpipe reacts to new files by itself within about a minute or more. Snowpipe Streaming writes rows directly, without files, in seconds.
+t: COPY uses your warehouse. Snowpipe is serverless, billed per GB, with roughly a minute of latency. Streaming accepts rows through an SDK or the Kafka connector, with seconds of latency.
+e: Nightly export: COPY. Files all day: Snowpipe. Telemetry events: Streaming.
+v: It depends on how the data arrives and how fresh it has to be. For a scheduled batch I'd use COPY INTO. When files arrive throughout the day, I'd use Snowpipe for continuous ingestion. If it's individual events and we need them in seconds, Snowpipe Streaming avoids writing files at all.
+f: How does Snowpipe avoid loading a file twice? The pipe keeps its own load history, for 14 days.
+m: Choosing the fastest option without asking about the need.
+i: Delay, amount of work and cost for each option.
+g1: Which one do you use for daily files? || COPY INTO on a schedule. I control the time, and the warehouse stops after the load.
+g2: How does Snowpipe know about a new file? || A storage event, for example from S3, goes to a queue, and Snowpipe reads the queue.
+ex: snowflake-x-load-s3-files-securely
+## Q I|How would you build an incremental pipeline in Snowflake?
+s: Streams and tasks, a Dynamic Table, or a dbt incremental model.
+b: An incremental pipeline processes only what changed. In Snowflake you can do it with a stream, which knows the changed rows, and a task, which runs SQL on a schedule. Or you write one query as a dynamic table and say how old the result may be. Snowflake does the rest.
+t: Streams and tasks give the most control. Dynamic Tables are declarative. dbt gives version control and tests and is run by a scheduler.
+e: Raw claims to a clean claims table every 10 minutes.
+i: Stream plus task, or a dynamic table, and when to use which.
+g1: What is a stream? || It remembers which changes of a table you have not used yet. It does not copy the data.
+g2: When do you prefer a dynamic table? || When the logic is one query and a delay of some minutes is fine. Snowflake then manages the schedule and dependencies.
+ex: snowflake-x-dynamic-table-instead-of-stream-and-task
+```sql
+CREATE TASK merge_claims WAREHOUSE = etl_wh SCHEDULE = '5 MINUTE'
+WHEN SYSTEM$STREAM_HAS_DATA('claims_stream') AS
+MERGE INTO claims t USING (
+  SELECT * FROM claims_stream WHERE METADATA$ACTION = 'INSERT'
+) s ON t.claim_id = s.claim_id
+WHEN MATCHED THEN UPDATE SET t.paid = s.paid
+WHEN NOT MATCHED THEN INSERT (claim_id, paid) VALUES (s.claim_id, s.paid);
+```
+v: I see three options. A stream with a task gives me full control over the merge. A Dynamic Table is simpler, because I just state the query and how fresh it should be. And a dbt incremental model gives me testing and version control. If the team already uses dbt, I'd start there, and use a Dynamic Table when we need data fresher than the dbt schedule. In every case, I'd make sure there's one row per key before the merge.
+f: What happens if the task fails? The stream's offset does not move, so the next run picks up the same changes.
+m: Forgetting that reading a stream with SELECT does not move it forward.
+## Q I|Scale up or scale out?
+s: Up for heavy queries, out for many users.
+b: A warehouse has a size and a number of clusters. A larger size gives one query more power. More clusters give more queries a place at the same time. It is like a road: a faster car helps one driver, and more lanes help many drivers.
+t: Spilling and long single queries call for a larger size. Queueing calls for multi-cluster (Enterprise edition). If the larger size halves the time, the cost is about the same.
+e: 80 analysts at 9 AM: multi-cluster. One 3-hour join: larger size.
+v: I look at which problem I have. If one query is slow and spilling to disk, a bigger warehouse gives it more memory. If queries are waiting in a queue because many people are using it, I need more clusters, not a bigger one. And before doing either, I'd read the query profile, because sometimes the problem is just a bad join.
+f: Does a bigger warehouse always cost more? No. If it finishes in half the time, the cost is about equal.
+m: Confusing the two.
+i: Up for one heavy query, out for many users.
+g1: How do you see that you need to scale out? || Queries wait in the queue although each one is fast.
+g2: And when to scale up? || One query writes a lot of data to remote storage because memory is too small.
+## Q I|How do you protect sensitive data in Snowflake?
+s: Roles for access, masking for columns, row policies for rows, and audit.
+b: Protection starts with the question who may open the table. In Snowflake, rights belong to roles, and people get roles. After that you can go finer. A masking policy hides values in a column, and a row access policy hides rows. The same query then gives different results for different roles.
+t: Tag-based masking scales better than policies per column. Add network policies, MFA, key-pair login for services, and check ACCESS_HISTORY.
+e: PHI columns tagged once and masked everywhere.
+i: Roles first, then masking and row rules.
+g1: What is a masking policy? || A rule on a column. It shows the real value or a hidden value, depending on the role.
+g2: What is a row access policy? || A rule that decides which rows a role can see, for example only its own region.
+```sql
+CREATE MASKING POLICY mask_id AS (v STRING) RETURNS STRING ->
+  CASE WHEN IS_ROLE_IN_SESSION('BILLING_PHI') THEN v ELSE '****' || RIGHT(v, 4) END;
+ALTER TABLE patients MODIFY COLUMN member_id SET MASKING POLICY mask_id;
+```
+v: I start with role-based access, so people only get the schemas they need. Then for sensitive columns, I'd use masking policies, so the same table shows real values to billing and masked values to everyone else. If rows also need limiting, for example by region, that's a row access policy. In healthcare I'd also want the access history, so we can answer who looked at what.
+f: What is the benefit of tag-based masking? New columns with the tag are protected automatically.
+m: Only mentioning GRANT SELECT.
+## Q A|Snowflake costs rose by 60% in one month. How do you investigate?
+s: Break credits down by warehouse, then query, then cause.
+b: In Snowflake you pay for storage and for the time that warehouses run. Compute is usually the larger part. A bill grows when warehouses run longer, are larger, or run more often. So you first find which warehouse grew, then which queries ran there, and then who changed something.
+t: WAREHOUSE_METERING_HISTORY and QUERY_HISTORY in ACCOUNT_USAGE, plus serverless items such as clustering, pipes and tasks. Look for idle time, wrong size, new full refreshes, frequent dashboards and automatic clustering.
+e: A dbt model switched from incremental to table and ran hourly.
+i: Where you look, and what you change first.
+g1: Which view do you use? || WAREHOUSE_METERING_HISTORY for credits, and QUERY_HISTORY for the queries behind them.
+g2: How do you prevent a surprise? || A resource monitor or budget with an alert, and tags by team.
+```sql
+SELECT warehouse_name, SUM(credits_used) AS credits
+FROM snowflake.account_usage.warehouse_metering_history
+WHERE start_time >= DATEADD('day', -60, CURRENT_TIMESTAMP())
+GROUP BY 1, DATE_TRUNC('month', start_time) ORDER BY credits DESC;
+```
+v: First I'd find out where the increase is, by comparing credits per warehouse with last month, and I'd include serverless features. Then I'd look at the most expensive queries on that warehouse and what changed. Usual causes are a warehouse that doesn't suspend, a model that went from incremental to a full rebuild, or a dashboard refreshing too often. After fixing it, I'd add a resource monitor and query tags so the cost has an owner.
+f: What auto-suspend do you set? About 60 seconds for ETL, somewhat longer for BI to keep the cache warm.
+m: Suggesting a smaller warehouse before finding the cause.
+## Q A|A query scans the whole table although it filters on date. Why?
+s: Pruning is not working.
+b: Snowflake cuts a table into small blocks and remembers the smallest and largest value in each. For a filter on one day, it can skip all blocks without that day. This is called pruning. It fails when each block has a mix of all days, or when the filter hides the column inside a function.
+t: Causes: a function on the column, a data type mismatch, data not ordered by that column, a filter that comes from a join or subquery, or many updates scattering rows. Check partitions scanned in the profile and SYSTEM$CLUSTERING_INFORMATION.
+e: TO_CHAR(event_ts, 'YYYY-MM-DD') = '2025-06-01'.
+v: I'd check partitions scanned against total in the query profile. If it's scanning everything, the first thing I look for is a function around the date column, because Snowflake then can't use its min and max values. I'd rewrite it as a plain range. If the filter is fine, the data may be badly ordered, for example after a large backfill. For a really big table, I'd then consider a clustering key or reloading it sorted by date.
+f: When is a clustering key not worth it? Small tables, or tables that change constantly.
+m: "Add an index." Standard tables do not have them.
+i: That the filter cannot use the micro-partitions, and how you prove it.
+g1: How do you prove it? || In the query profile I compare partitions scanned with partitions total.
+g2: What are common reasons? || A function around the column, a text date compared with a real date, or data that arrived in random order.
+## Q A|How would you set up dev, test and production in Snowflake?
+s: Separate databases and roles, zero-copy clones, and changes only through CI/CD.
+b: You need a place to try things without breaking the reports. So you have three environments: development, test and production. They have the same structure but separate data and rights. The code moves from one to the next through Git, and nobody changes production by hand.
+t: One account or several; databases per environment; service users with key pairs; dbt targets; a clone for pull requests; masking applies in every environment.
+e: Each pull request builds only changed models in its own schema.
+v: I'd keep separate databases for dev and production, with separate roles and warehouses, and only a service account can write to production. For testing, zero-copy cloning is very useful, because I can test against production-sized data without paying for a copy. With healthcare data, I'd make sure masking policies apply in dev as well. Changes go through a pull request, with dbt tests running in CI.
+f: Do clones copy permissions? A cloned database keeps grants on the objects inside it, but not on the database itself.
+m: Developing directly in production.
+i: Separate databases and roles, changes through Git, and clones for tests.
+g1: What is a zero-copy clone? || A copy that uses the same storage. You pay only for data that changes later.
+g2: Who may change production? || Only the deployment user. People change the code in Git and it is reviewed.
+
+# dbt|dbt|Platforms
+what: dbt turns SELECT statements into tables and views in your warehouse, with testing, documentation and version control.
+why: It brings software habits (Git, tests, CI) to SQL transformations, so data models can be trusted and reviewed.
+how: You write models as SQL with Jinja. dbt works out the order from ref(), compiles the SQL and runs it inside the warehouse. dbt itself does not store or process data.
+core: Models|Sources and refs|Materializations|Tests|Snapshots|Macros and packages|Docs and lineage
+terms: DAG = Directed Acyclic Graph: the dependency graph of models|Materialization = how a model is stored|Manifest = file describing the whole project|Slim CI = build only what changed
+pros: Tested, versioned SQL|Automatic order and lineage|Works on most warehouses
+cons: Only transforms (no extraction)|Jinja can become hard to read|Large projects need care with run time
+uses: Staging, intermediate and mart layers, SCD2 snapshots, documentation, data quality tests.
+flow: Sources: RAW tables > Staging: rename, cast (views) > Intermediate: join, aggregate > Marts: facts and dimensions > Exposures: Power BI
+## C Models, ref and source|B|High
+s: A model is a SELECT in a file. ref() points to another model, source() to a raw table.
+t: These functions build the graph, choose the right schema per environment, and set the run order.
+e: {{ ref('stg_bureau') }} inside int_bureau_customer_summary.
+w: Always, instead of hard-coded table names.
+m: Hard-coding database.schema.table, which breaks lineage and dev environments.
+## C Project layers|B|High
+s: Staging cleans one source, intermediate combines, marts serve the business.
+t: Staging: one model per source table, views. Intermediate: reusable logic at a clear grain. Marts: tables at business grain.
+e: 7 staging models, 6 intermediate models, 2 marts.
+w: Every project.
+m: Joins and business rules in staging.
+## C Materializations|B|High
+s: View, table, incremental, ephemeral and materialized view.
+t: View stores the query. Table rebuilds each run. Incremental handles only new rows. Ephemeral is inlined as a CTE. On Snowflake there is also dynamic_table.
+e: Staging as views, marts as tables, big event tables as incremental.
+w: Begin with view or table. Move to incremental when run time hurts.
+m: Making everything incremental from the first day.
+## C Incremental models|I|High
+s: Process only new or changed rows.
+t: Needs is_incremental() with a filter, a unique_key and a strategy (merge, delete+insert, append, insert_overwrite, microbatch). --full-refresh rebuilds.
+e: WHERE updated_at > (SELECT MAX(updated_at) FROM {{ this }}).
+w: Large tables with a reliable change column.
+m: Setting incremental and unique_key but no is_incremental() filter. It still reads everything on every run.
+## C Snapshots|I|High
+s: dbt's built-in SCD Type 2.
+t: Strategy timestamp (needs updated_at) or check (compares columns). Adds dbt_valid_from, dbt_valid_to and dbt_scd_id. Captures only states seen when it runs.
+e: A customer snapshot that checks four financial columns.
+w: Sources that overwrite their own history.
+m: Running it weekly and expecting to see daily changes.
+## C Tests|B|High
+s: Checks that fail the build when data breaks a rule.
+t: Generic: unique, not_null, accepted_values, relationships. Singular: a SQL file that should return no rows. Unit tests check logic with fixed input. Severity can warn or error. The YAML key is now data_tests.
+e: DEFAULT_FLAG must be 0 or 1.
+w: Keys on every model, business rules on marts.
+m: Hundreds of not_null tests and none on the primary key.
+## C Macros, Jinja and packages|I|Med
+s: Reusable SQL functions, a template language, and shared libraries.
+t: Macros live in macros/. Jinja adds loops and conditions. Packages such as dbt_utils are listed in packages.yml.
+e: Macros such as credit_utilization or debt_to_income_ratio.
+w: The same formula used in two or more models.
+m: Clever Jinja that hides simple SQL.
+## C Seeds, sources and freshness|B|Med
+s: Seeds are small CSVs in the project. Source freshness checks that raw data is recent.
+t: dbt seed loads the CSV. Freshness uses loaded_at_field with warn_after and error_after.
+e: A payer code list as a seed; an alert when claims are 24 hours old.
+w: Small lookup data; every critical source.
+m: Loading large files or PHI as seeds.
+## C Hooks, exposures, docs and lineage|I|Med
+s: Run SQL before or after models, record who uses them, and publish documentation.
+t: pre-hook and post-hook for grants. Exposures list dashboards. dbt docs shows the graph and column descriptions.
+e: An exposure tells you which Power BI report breaks when you change a mart.
+w: Teams with several consumers.
+m: Documentation that only repeats the column name.
+## C CI/CD and slim CI|A|High
+s: Test changes automatically before they reach production.
+t: A pull request runs dbt build --select state:modified+ --defer in a temporary schema. Merging deploys. Add SQLFluff and a check that tests exist.
+e: 3 changed models and their children are built, not all 400.
+w: Any shared project.
+m: Running the entire project for each small change.
+## C dbt Core, dbt platform and Fusion|I|Med
+s: Core is the free command-line tool, the platform (formerly dbt Cloud) is the hosted service, and Fusion is the faster new engine.
+t: The platform adds scheduling, an IDE, CI and hosted docs. Fusion is a Rust rewrite, released as dbt 2.0. Snowflake can run dbt projects natively.
+e: dbt Core with the dbt-snowflake adapter.
+w: Core plus Airflow for control, the platform for speed of setup.
+m: Saying dbt schedules itself. Core needs a scheduler.
+## C dbt with Snowflake and Databricks|I|Med
+s: The same project ideas; different table features underneath.
+t: Snowflake: merge, transient tables, query tags, warehouse per model, dynamic tables. Databricks: Delta or Iceberg, merge or replace_where, liquid clustering, Unity Catalog names.
+e: snowflake_warehouse set to a larger size for one heavy model.
+w: Showing you know the platform, not only dbt.
+m: Assuming SQL moves between the two unchanged.
+## Q B|What is dbt and where does it fit?
+s: It is the T in ELT: tested, versioned SQL transformations inside the warehouse.
+b: dbt works inside your warehouse, after the data has been loaded. You write SELECT statements, and dbt turns them into tables and views. The special part is ref(). It tells dbt that one model needs another. From this dbt knows the order, can draw a picture of it, and can test each step.
+t: Data is loaded by another tool. dbt builds models in dependency order, tests them and documents them.
+e: Snowpipe loads, dbt transforms, Power BI reads.
+v: dbt handles the transformation step once the data is already in the warehouse. I write models as SELECT statements, and dbt works out the order, creates the tables or views, and runs tests. A common setup is Snowpipe loading into Snowflake, dbt models with automated tests on top, and Power BI reading the results. What I like most is that SQL gets treated like code, with version control and tests.
+f: What does dbt not do? Extract or load data, or schedule itself in the Core version.
+m: Calling it an ETL tool.
+i: Transformation in the warehouse, with tests, order and documentation.
+g1: What does ref() do? || It points to another model. dbt then knows the right order and the right schema for each environment.
+g2: What is the difference between dbt Core and the dbt platform? || Core is the free command line tool. The platform adds a scheduler, a web editor and more.
+ex: dbt-x-a-staging-model-a-mart-and-tests
+## Q B|What types of tests does dbt have?
+s: Data tests, generic or singular, and unit tests.
+b: A test in dbt is a query that looks for bad rows. If it finds none, the test passes. Some tests are ready to use, such as unique and not_null. You can write your own for a business rule. A unit test is different: it checks your logic with small invented input.
+t: Generic tests come from YAML, singular tests are SQL files returning bad rows, and unit tests check logic using mocked rows. You can store failures and set severity.
+e: A relationships test finds claims without a trip.
+i: Generic, singular and unit tests, with one example of each.
+g1: When do you use a unit test? || For difficult logic. I give small input rows and the expected result, so the test does not need real data.
+g2: Can a test only warn? || Yes. With severity set to warn, the run continues and I see the message.
+```yaml
+columns:
+  - name: CUSTOMER_ID
+    data_tests: [unique, not_null]
+  - name: DEFAULT_FLAG
+    data_tests:
+      - accepted_values: {arguments: {values: [0, 1]}}
+```
+v: There are generic tests like unique, not null, accepted values and relationships, and singular tests, where I write a query that should return no rows. There are also unit tests for logic. For customer data, I'd test that customer ID is unique and not null, and that status columns only have valid codes. I'd also add relationship tests and a uniqueness test on the final marts, because those are what people use.
+f: What do you do with a test that fails for 3 old rows? Set a threshold or a filter with a reason; do not delete the test.
+m: Only naming unique and not_null.
+## Q I|How do incremental models work, and what can go wrong?
+s: The first run builds everything. Later runs process only filtered rows and merge them on a key.
+b: A normal table model is built again completely on each run. For a table with billions of rows that is too slow. An incremental model adds or updates only the new part. You write a filter that finds the new rows, and a key that says which old row should be replaced.
+t: Risks: late data, hard deletes, schema changes, logic changes that need a full refresh, and no filter at all.
+e: A 3-day lookback catches late claims.
+i: The filter, the unique key, and late rows.
+g1: What is the risk of using max(updated_at)? || Rows that arrive late with an older time are missed. I read a few days again and merge on the key.
+g2: What happens without a unique_key? || New rows are only added. A repeated row becomes a duplicate.
+ex: dbt-x-an-incremental-model-run-twice
+```sql
+{{ config(materialized='incremental', unique_key='claim_id', incremental_strategy='merge') }}
+SELECT * FROM {{ ref('stg_claims') }}
+{% if is_incremental() %}
+WHERE updated_at >= (SELECT DATEADD('day', -3, MAX(updated_at)) FROM {{ this }})
+{% endif %}
+```
+v: On the first run the model builds the full table. After that, the is_incremental block filters to recent rows, and dbt merges them using the unique key. A common mistake is to set up the merge with a unique key but no filter on what changed. It gives the right result, but each run still reads everything, so it isn't saving work. The fix is a watermark filter with a small overlap. The other thing to plan for is deletes, since an incremental model won't notice them.
+f: When do you run a full refresh? After a logic change or a backfill, or on a schedule for smaller tables.
+m: Thinking unique_key finds the changed rows. It only matches them.
+## Q I|Explain dbt snapshots with an example.
+s: They keep SCD Type 2 history of a source table.
+b: Many source systems show only the current value. If a customer moves, the old city is gone. A dbt snapshot looks at the table on each run and compares it with the last time. If something changed, it closes the old row and adds a new one. So you build history that the source does not keep.
+t: Check or timestamp strategy. Handle hard deletes with the hard_deletes setting. Run often enough to catch changes.
+e: Change one customer's income, run it again, and you see two versions.
+v: A snapshot records how rows change over time. If the source doesn't have a reliable updated date, I use the check strategy and list the columns to compare, such as income and credit amount. When a customer's income changes, dbt closes the old row by setting its valid-to date and adds a new current row. So I can see what we knew about that customer at any point.
+f: Snapshot or incremental model? Snapshots keep history; incremental models keep the current state efficiently.
+m: Snapshotting a transformed model, so logic changes look like data changes.
+i: Type 2 history without writing the MERGE yourself.
+g1: Which columns does dbt add? || dbt_valid_from, dbt_valid_to, dbt_scd_id and dbt_updated_at.
+g2: What do you miss with a snapshot? || Changes between two runs. If a value changes twice in one day and I run daily, I see only the last one.
+ex: dbt-x-a-snapshot-keeps-history
+## Q I|How do you decide between view, table and incremental?
+s: By data size, how often it is read, and how long it takes to build.
+b: A view is only a saved query. It costs nothing to store but calculates each time. A table is stored, so reading is fast, but building takes time. An incremental model is a table that is updated in parts. So you balance the time to build against the time to read.
+t: View for light staging, table for anything read often, incremental when a full rebuild is too slow or expensive.
+e: A staging view that five heavy models use may be better as a table.
+v: I start simple. Staging models are views, because they only rename and cast. Marts are tables, since dashboards read them often. I only move to incremental when the full rebuild takes too long, because incremental adds complexity around late data and deletes.
+f: What about ephemeral? For small shared logic. It cannot be queried on its own, which makes debugging harder.
+m: "Incremental is always better."
+i: A simple rule: start with a view and change it when there is a reason.
+g1: What is a reason for a table? || Many people read it, or the query is slow.
+g2: And for incremental? || A very large table where only a small part changes each day.
+## Q A|dbt runs take 3 hours. How do you reduce that?
+s: Find the longest path, then fix those models.
+b: dbt runs models in an order, because some need others. Several can run at the same time, but a long chain must run one after the other. So the total time is decided by the slowest chain, not by the number of models. First find this chain, and then make its slowest part faster.
+t: Use run_results.json or the model timing view. Fix slow SQL, make large models incremental, raise threads, use a bigger warehouse for a few models, split schedules with tags, use slim CI, remove unused models.
+e: One model on the critical path took 70 minutes because of a fan-out join.
+v: I'd look at the timing of each model and find the critical path, because speeding up a model that isn't on it doesn't help. Usually a few models take most of the time. For those I'd check the query profile, fix the SQL, and move to incremental where it makes sense. Then I'd increase threads so that independent models run in parallel, and only run hourly what really needs to be hourly.
+f: Why does adding threads sometimes not help? The graph is one long chain, or the warehouse is already queueing.
+m: Only suggesting a larger warehouse.
+i: That you find the slowest path first.
+g1: Where do you see it? || In the run results or the model timing. I look for the longest chain, not only the longest model.
+g2: What are typical fixes? || Make big models incremental, remove repeated logic, filter early, and do not build models that nobody uses.
+## Q A|How would you design CI/CD for a dbt project?
+s: Pull request, build changed models in isolation, test, review, deploy.
+b: CI means that a change is tested before it reaches the main code. CD means that it then goes to production automatically. For dbt, each change builds the models in a separate place and runs the tests. If something fails, the reports never see it.
+t: Lint, dbt build with state:modified+ and defer to production, temporary schema per PR, block on failing tests, deploy on merge, alert on failures, docs refreshed.
+e: GitHub Actions with a Snowflake key pair kept in secrets.
+v: Every change goes through a pull request. CI builds only the changed models and what depends on them, in a temporary schema, and refers to production for everything else, so it's fast and cheap. Tests have to pass before merging, and after the merge, the production job deploys it.
+f: What does defer do? It uses production tables for models you did not build.
+m: Claiming CI experience you cannot describe in detail.
+i: Build only what changed, in a separate schema, with tests, before the merge.
+g1: What is slim CI? || dbt compares with the last production run and builds only changed models and those after them.
+g2: What happens after the merge? || The production job runs the new code. If it fails, I revert the commit.
+## Q A|Your dbt tests passed but the business says the numbers are wrong. What now?
+s: Tests check rules someone thought of. Trace the number, find the gap, fix it and add that test.
+b: A test checks only what you asked. Unique and not_null say that the table has a good form. They do not say that the number means the right thing. A wrong filter or a wrong unit passes these tests easily. So a wrong number needs a comparison with something you trust.
+t: Reproduce it, follow lineage backwards, compare totals at each layer, check grain and definitions. Then add a test that would have caught it.
+e: A metric divides approved credit by the number of applications but uses a percentage macro.
+v: Passing tests only means the data meets the rules we wrote. I'd take one wrong number and follow it back through the lineage, comparing totals at each layer until it changes. A typical case is a metric that reuses the wrong macro, for example one that multiplies by a hundred. The value is wrong even though every test passes. So I also test business meaning, not only nulls and uniqueness.
+f: Which test would have caught it? A range check, or a unit test with known inputs.
+m: Defending the pipeline because the tests are green.
+i: Tests of structure do not prove meaning.
+g1: How do you search for the error? || I take one customer or one day, calculate by hand, and follow the value back through the models.
+g2: Who decides what is right? || The business owner of the metric. I write the definition in the model description.
+ex: dbt-x-a-test-that-catches-wrong-business-logic
+
+# aws|AWS|Cloud
+what: AWS is Amazon's cloud. For data work the main pieces are S3 for storage, Glue and Lambda for processing, and Redshift or Athena for querying.
+why: You rent storage and compute as needed, with managed services instead of servers. It appears in about one of five data engineer postings.
+how: Services talk through IAM roles and events. S3 is the center: files land there, trigger processing, and are read by query engines.
+core: S3|Glue|Lambda|Redshift|Athena|IAM|EventBridge and Step Functions|CloudWatch
+terms: Bucket and prefix = container and folder-like path|IAM role = temporary identity with permissions|DPU = Data Processing Unit: the Glue compute unit|Serverless = no servers for you to manage
+pros: Huge range of services|Pay for what you use|Mature security
+cons: Many overlapping services|Costs can surprise you|IAM takes time to learn
+uses: Data lakes, event-driven ingestion, Spark ETL, warehouses, streaming.
+flow: Sources: apps, files > S3 raw > Lambda: validate > Glue: Spark ETL > S3 curated: Parquet > Redshift or Athena > BI
+## C S3 and data lake layout|B|High
+s: Cheap, durable object storage organized by prefixes.
+t: Raw, clean and curated zones; Parquet; partition paths such as dt=2025-06-01; versioning, lifecycle rules, encryption. Strongly consistent. No real rename.
+e: Raw loan files sit under landing/loans/.
+w: The landing zone of nearly every AWS pipeline.
+m: Millions of tiny files, or a public bucket.
+## C Glue|I|High
+s: Managed Spark jobs plus a catalog of table definitions.
+t: Crawlers find schemas, the Data Catalog serves Athena, Redshift Spectrum and EMR, jobs run PySpark, and bookmarks track processed files.
+e: Convert daily CSV telemetry to partitioned Parquet.
+w: Serverless ETL without managing a cluster.
+m: Letting crawlers guess schemas for production tables.
+## C Lambda|B|High
+s: Small functions that run when something happens.
+t: Up to 15 minutes and 10 GB of memory. Events may arrive twice, so make it idempotent. Use a dead-letter queue.
+e: A new file triggers a check of name, header and row count.
+w: Light validation, notifications, starting jobs.
+m: Heavy ETL that hits the 15-minute limit.
+## C Redshift|I|Med
+s: AWS's columnar data warehouse.
+t: Distribution keys place rows on nodes, sort keys help skip blocks. RA3 and Serverless separate storage from compute. COPY loads from S3; Spectrum queries S3 directly.
+e: Fact and dimension share a distribution key, so the join does not move data.
+w: AWS-centered analytics.
+m: A skewed distribution key.
+## C IAM|B|High
+s: Who can do what on which resource.
+t: Users, roles and policies. Least privilege. Roles with temporary credentials instead of access keys. A trust policy says who may assume the role.
+e: A Snowflake storage integration assumes an IAM role to read S3.
+w: Every connection between services.
+m: Access keys in code, or "Action": "*".
+## C EventBridge and Step Functions|I|Med
+s: EventBridge reacts to events and schedules; Step Functions runs a multi-step workflow.
+t: Step Functions has retries, catch, parallel branches and a visual history.
+e: File arrives, validate, Glue job, load Redshift, notify.
+w: AWS-only pipelines. Airflow (MWAA) for many systems.
+m: Chains of Lambdas calling each other with no overview.
+## C CloudWatch|B|Med
+s: Logs, metrics and alarms.
+t: Alarm on failures, duration, age of the newest data and record counts. Send alerts through SNS.
+e: Alert when no file has arrived by 7 AM.
+w: Every pipeline.
+m: Alerting only on errors, so missing data goes unnoticed.
+## C Kinesis and EMR|I|Med
+s: Kinesis is managed streaming. EMR is managed Hadoop and Spark.
+t: Kinesis Data Streams uses shards; Firehose delivers to S3 or Redshift. EMR gives full cluster control and spot instances. MSK is managed Kafka.
+e: Device telemetry to Firehose to S3 every minute.
+w: Kinesis for AWS-native streams, EMR for large, tuned Spark work.
+m: Choosing EMR for a small daily job.
+## Q B|Describe an AWS data lake architecture.
+s: S3 zones, a catalog, processing and query engines, with IAM around everything.
+b: A data lake is storage for all data, with some order. On AWS the files are in S3. A catalog says which files form a table. Then different tools can use the same files: Glue or EMR to change them, Athena to ask questions, and Redshift for large reports.
+t: Raw, clean, curated; Glue Catalog; Glue or EMR; Athena and Redshift; Lake Formation for access; EventBridge or Airflow for orchestration.
+e: Telemetry files arriving hourly.
+v: Files land in a raw S3 zone and stay unchanged, so we can always reprocess. A job validates them and writes Parquet, partitioned by date, into a clean zone, and then curated tables for analysis. The Glue Catalog stores the table definitions, so Athena or Redshift can query them. IAM roles control access, and CloudWatch alerts if something fails or if data doesn't arrive.
+f: Why Parquet instead of CSV? Columnar, compressed, typed, and engines read only the columns they need.
+m: Listing services with no data flow.
+i: Storage, catalog, processing and query, with security.
+g1: What is the Glue Data Catalog? || A list of tables with their columns and location. Athena, Redshift Spectrum and Glue use the same list.
+g2: How do you keep the lake organized? || Clear zones, partitions by date, Parquet or Iceberg, and an owner for each table.
+ex: aws-x-read-less-data-with-athena-partitions
+## Q B|How do you give one service access to another securely?
+s: An IAM role with least privilege, never stored keys.
+b: Services need permission to use each other. A bad way is to write a password or key in the code, because it can be stolen and does not end. The better way is a role. The service takes the role and gets rights that end after a short time.
+t: The trust policy names who may assume the role; the permission policy says what it may do. Add an external ID for third parties such as Snowflake.
+e: Snowflake reads only one S3 prefix.
+v: I use an IAM role that the service assumes, with only the permissions it needs. For Snowflake, for example, I'd create a role and limit the storage integration to one landing prefix in the bucket. So there are no access keys in the SQL. If I found keys in code, I'd rotate them and move to a role.
+f: What is an external ID for? It stops another customer of the same vendor from using your role.
+m: Suggesting access keys in a config file.
+i: Roles with few rights, no keys in code.
+g1: What is the difference between a role and a user? || A user has long-term credentials. A role gives temporary credentials to a person or a service.
+g2: Where do you store a database password? || In Secrets Manager. The job reads it at runtime with its role.
+ex: aws-x-least-privilege-policy-for-a-landing-prefix
+## Q I|Glue, Lambda or EMR: how do you choose?
+s: Lambda for small and quick, Glue for serverless Spark, EMR for large or custom clusters.
+b: All three run programs for you, but at different sizes. Lambda starts in a moment for a small task and stops. Glue runs Spark jobs, and you do not manage machines. EMR gives you a cluster that you control in detail. More control also means more work.
+t: Consider data size, run time, team skill, cost at scale and libraries.
+e: 5 MB file check: Lambda. 200 GB daily transform: Glue. Many hours of Spark each day: EMR.
+v: I look at size and run time. Lambda is good for quick checks, but it stops at fifteen minutes. Glue fits medium to large Spark jobs when nobody wants to manage a cluster. EMR makes sense when there's a lot of steady Spark work, and the savings are worth the extra management. And if the data is already in a warehouse, I'd ask whether plain SQL can do it.
+f: How does Glue avoid processing files twice? Job bookmarks, though an idempotent write is still safer.
+m: Using Glue for a one-minute script.
+i: Duration, data size and control.
+g1: What are the limits of Lambda? || 15 minutes and 10 GB of memory. It is good for small files and events.
+g2: When is EMR better than Glue? || When you need special settings, very large clusters or a lower price for long jobs.
+## Q I|How would you build an event-driven pipeline on AWS?
+s: File arrives, event fires, validate, process, load, notify.
+b: In a scheduled pipeline, a clock starts the work. In an event-driven pipeline, something that happens starts it, for example a new file. So data is processed soon after it arrives, and nothing runs when there is no work. You must also handle many events at once, and events that fail.
+t: S3 to EventBridge to Step Functions. Lambda validates; bad files go to quarantine; Glue transforms; Redshift or Snowflake loads; SNS alerts. Use the file name and ETag to stay idempotent.
+e: A partner drops claims files at random times.
+v: When a file lands in S3, an event starts a workflow. The first step checks the file: name, columns and row count. A bad file goes to a quarantine folder with an alert. A good one is transformed and loaded. I'd use Step Functions so that retries and the current state are visible. And because events can be delivered more than once, each step has to be safe to repeat.
+f: What if two files arrive at the same moment? Each run handles one file, and the load merges on a key.
+m: No failure path.
+i: Event, queue, processing, and what happens on failure.
+g1: Why put a queue in the middle? || It keeps the events when the next step is slow or down, and it allows retries.
+g2: Where do failed events go? || To a dead-letter queue, with an alarm. After the fix, I send them again.
+ex: aws-x-lambda-that-validates-a-new-file
+## Q A|How do you design distribution and sort keys in Redshift?
+s: Distribute on the main join key, sort on the main filter column.
+b: Redshift divides a table over several nodes. The distribution key decides which node gets a row. If two tables use the same key, matching rows are on the same node, and a join is fast. The sort key decides the order on disk. With it, Redshift can skip blocks that it does not need.
+t: KEY for large joined tables, ALL for small dimensions, EVEN when nothing fits, AUTO as a sensible default. Check skew in SVV_TABLE_INFO.
+e: Fact and customer tables both on customer_id, sorted by date.
+v: The goal is to avoid moving data between nodes. So two large tables that are joined often should share a distribution key, and small dimensions can be copied to every node. For the sort key, I'd choose what queries filter on, usually a date. I'd check for skew, because a key with one dominant value overloads one node. Today, AUTO is a good starting point, and I'd change it only with evidence.
+f: What does this correspond to in Snowflake? There is no distribution key. Clustering keys play a similar role to sort keys.
+m: Choosing a low-cardinality distribution key.
+i: The join column for distribution and the filter column for sorting.
+g1: What does a bad distribution key do? || One node gets most of the rows, and all queries wait for it.
+g2: What does AUTO do? || Redshift chooses and changes the keys based on the table size and the queries.
+## Q A|How would you monitor and recover an AWS pipeline in production?
+s: Watch freshness, volume, errors and duration, and make every step easy to rerun.
+b: Monitoring means that you know about a problem before your users do. Recovery means that you can correct it without making it worse. For both you need information: what ran, for which date, how many rows, and what failed. And each step must be safe to run again.
+t: CloudWatch alarms, data checks, a run-audit table, dead-letter queues, raw data kept for replay, runbooks.
+e: Glue succeeded but wrote 0 rows.
+v: I'd monitor four things: did it run, how long did it take, how fresh is the data, and does the row count look normal. The last two catch problems where the job is green but the data isn't there. For recovery, I keep raw files unchanged and make loads idempotent, so I can rerun a day safely. After an incident, I'd add the check that would have caught it earlier.
+f: What do you do first during an incident? Tell the users what is affected, then investigate.
+m: Only monitoring job status.
+i: Alarms on results, not only on servers, and a safe rerun.
+g1: What do you put in an alarm? || Job failed, job too slow, no new data, and an unusual row count.
+g2: How do you recover? || I fix the reason, then run the same date again. The load replaces that date, so there are no duplicates.
+
+# azure|Azure and ADF|Cloud
+what: Azure is Microsoft's cloud. Azure Data Factory (ADF) is its service for moving data and running pipelines.
+why: Companies already using SQL Server, Office and Power BI often choose Azure. ADF connects on-premises and cloud systems with little code.
+how: A pipeline contains activities. Linked services store connections, datasets describe data, integration runtimes provide compute, and triggers start runs.
+core: Pipelines and activities|Linked services|Datasets|Integration Runtime|Triggers|Parameters and variables|ADLS Gen2|Key Vault|Synapse and Databricks
+terms: IR = Integration Runtime, the compute that moves data|Self-hosted IR = an agent inside a private network|ADLS Gen2 = data lake storage with real folders|Managed identity = login without a password
+pros: 90+ connectors|Easy hybrid connections|Runs existing SSIS packages
+cons: Debugging large pipelines is slow|Complex logic is awkward|New investment is going to Fabric
+uses: On-premises to cloud migration, scheduled ingestion, orchestration of Databricks and SQL.
+flow: On-premises SQL Server > Self-hosted IR > ADF: copy, control > ADLS Gen2: raw > Databricks or SQL: transform > Synapse or Fabric > Power BI
+## C Pipelines and activities|B|High
+s: A pipeline is a set of steps; an activity is one step.
+t: Copy, Lookup, ForEach, If, Web, Notebook, Stored Procedure, Execute Pipeline. Dependencies: success, failure, completion, skipped.
+e: Look up the table list, copy each table, log the result.
+w: Any ADF question.
+m: One pipeline per table instead of one that uses parameters.
+## C Linked services and datasets|B|High
+s: A linked service is the connection; a dataset is the specific data.
+t: Linked service = server and login. Dataset = table or file path. Both can take parameters.
+e: One SQL Server linked service and one dataset with a table-name parameter.
+w: Keeping the object count small.
+m: Mixing up the two.
+## C Integration Runtime|I|High
+s: The compute that performs the copy.
+t: Azure IR for cloud, Self-hosted IR for private networks, Azure-SSIS IR to run SSIS packages.
+e: A self-hosted IR on a server inside the company network reads SQL Server without opening inbound ports.
+w: Hybrid sources.
+m: One self-hosted node with no backup.
+## C Parameters, variables and expressions|I|High
+s: Parameters are set at the start and fixed; variables can change during the run.
+t: @pipeline().parameters.table, @item(), @activity('Lookup').output. Parallel ForEach with Set Variable causes race conditions.
+e: Run date passed in, so backfills use the same pipeline.
+w: Metadata-driven pipelines.
+m: Setting a variable inside a parallel ForEach.
+## C Triggers|B|Med
+s: What starts a pipeline.
+t: Schedule, tumbling window (fixed slices, backfill, dependencies) and storage or custom events.
+e: Tumbling window for hourly loads that must not skip a slice.
+w: Tumbling window whenever each time slice must be processed.
+m: Using a schedule trigger and losing missed runs.
+## C Incremental copy|I|High
+s: Copy only what changed.
+t: Lookup the old watermark, lookup the new one, copy between them, then update the watermark. Or use the CDC options.
+e: WHERE ModifiedDate > @old AND ModifiedDate <= @new.
+w: Large tables.
+m: Updating the watermark before the copy succeeds.
+## C Key Vault and managed identity|B|High
+s: Keep secrets out of pipelines.
+t: Linked services read secrets from Key Vault. A managed identity avoids passwords altogether.
+e: ADF reaches ADLS with its own identity.
+w: Always.
+m: A password typed into a linked service and saved to Git.
+## C ADLS Gen2, Synapse and Azure Databricks|I|Med
+s: Lake storage, Microsoft's warehouse platform, and managed Spark.
+t: ADLS adds folders and ACLs to blob storage. Synapse has dedicated and serverless SQL pools. Databricks handles heavy Spark work.
+e: ADF copies to ADLS, Databricks transforms, Power BI reads.
+w: Reference designs.
+m: Not knowing that Microsoft's new features now go to Fabric.
+## C ADF versus Fabric Data Factory|I|Med
+s: ADF is a separate Azure service. Fabric Data Factory is the newer version inside Microsoft Fabric.
+t: Microsoft says there are no plans to retire ADF, but new features go to Fabric. SSIS and some private-network needs still point to ADF.
+e: New Power BI-centered project: Fabric. Existing SSIS estate: ADF.
+w: "Which would you choose today?"
+m: Saying ADF is dead.
+## Q B|What are the main components of ADF?
+s: Pipelines, activities, linked services, datasets, integration runtimes and triggers.
+b: Azure Data Factory moves data and starts other work. You build it from blocks. A pipeline is a plan with steps, and each step is an activity. A linked service knows how to connect to a system. A dataset points to one table or file there. A trigger starts the plan.
+t: Explain them through one example rather than as a list.
+e: Copy a table from on-premises SQL Server to the lake each night.
+v: I'd explain it with an example. Say we copy a SQL Server table into the data lake every night. The linked services hold the two connections, and the datasets describe the source table and the target file. The copy activity does the work, and it sits in a pipeline that may have other steps. The integration runtime is the compute, self-hosted if the server is inside the company network. And a trigger starts it on a schedule.
+f: Difference between a linked service and a dataset? Connection versus the data it points to.
+m: Reciting terms with no example.
+i: Pipeline, activity, dataset, linked service, trigger and integration runtime.
+g1: What is an integration runtime? || The compute that moves the data. For sources inside a company network you install a self-hosted one.
+g2: Which triggers exist? || Schedule, tumbling window, storage event and custom event.
+## Q B|How do you handle errors in ADF?
+s: Retries, failure paths, logging and alerts.
+b: Each activity can end with success or failure, and you can connect the next step to either. So you can say: if the copy fails, write it to a log and send a message. Without this, a failed step can be hidden, or one bad table can stop all the others.
+t: Set a retry count per activity; use the on-failure path to log and notify; write run details to an audit table; use Azure Monitor alerts. Rerun from the failed activity.
+e: The copy fails, the failure path writes to the log table and sends a message.
+v: For temporary problems, I set retries on the activity. If it still fails, the failure path logs the pipeline name, run ID and error into an audit table and sends an alert. ADF also lets me rerun from the failed activity, so I don't repeat the steps that worked. One thing to watch is that if you handle a failure in a branch, the pipeline can show as succeeded, so I add a Fail activity to make it visible.
+f: What does the Fail activity do? It ends the pipeline as failed, with your own message.
+m: Only mentioning retries.
+i: Success and failure paths, retries, a log and an alert.
+g1: What do you save in the log? || Pipeline, run id, table, time and error message.
+g2: How do you retry? || On the activity, for example 3 times with a pause. That is for temporary problems only.
+ex: azure-x-send-an-alert-when-any-table-fails
+## Q I|Design a metadata-driven pipeline for 200 tables.
+s: One pipeline that reads a control table and loops.
+b: Without metadata, you would build one pipeline for each table and change 200 pipelines for one new rule. With metadata, you build one general pipeline. A control table says what to load and how. The pipeline reads the list and repeats the same steps for each row.
+t: The control table holds the source, target, key, load type, watermark column, active flag. Lookup, ForEach with parallel limit, child pipeline, audit row, watermark update.
+e: Adding table 201 is one INSERT.
+v: I wouldn't build two hundred pipelines. I'd have a control table with the source, the target, the key, whether it's a full or incremental load, and the last watermark. One parent pipeline reads it and loops through the tables, and a child pipeline does the copy, with parameters. Each run writes to an audit table. To add a table, you insert a row. And if one table fails, the others continue and we rerun only that one.
+f: How many run in parallel? Limited by the source, for example a batch count of 10.
+m: No isolation between tables.
+i: A control table, a lookup and a loop.
+g1: What is in the control table? || Source table, load type, watermark column, last value, target and an active flag.
+g2: How do you add a new table? || I add one row. The pipeline does not change.
+ex: azure-x-one-pipeline-for-many-tables
+## Q I|How would you migrate SSIS packages to the cloud?
+s: Lift and shift first where it makes sense, then rebuild the valuable ones.
+b: SSIS packages were made for a server in your own building. In the cloud you have a choice. You can run the same packages on a special service, which is fast to do. Or you build them again with cloud tools, which takes longer but is easier to maintain later.
+t: Inventory the packages, retire unused ones, run the rest on Azure-SSIS IR, and rewrite simple ones as ADF copy plus SQL or dbt. Run both in parallel and reconcile.
+e: 120 packages: 40 retired, 50 lifted, 30 rebuilt.
+v: SSIS packages often contain hidden logic, so I'd start with an inventory. Some packages are never used. The ones we need quickly can run unchanged on the Azure-SSIS runtime. The simple ones I'd rebuild as ADF copies with the transformation in SQL. Then I'd run old and new side by side and compare results before switching over.
+f: What is hard to migrate? Script tasks, file-system access and third-party components.
+m: "Rewrite everything."
+i: That you choose per package: move it as it is, or build it again.
+g1: What is the fast way? || Run the packages in the Azure-SSIS integration runtime. Little changes, but you keep the old design.
+g2: How do you check the result? || Both systems run for some time, and I compare counts and totals every day.
+## Q A|A nightly ADF copy has slowed from 20 minutes to 3 hours. What do you check?
+s: Use the copy activity's details to see which phase is slow.
+b: A copy has three parts: reading from the source, moving through the network, and writing to the target. If it becomes slow, one of the three is the reason. The copy activity shows the time for each. Then you ask what changed: more data, other work on the source, or a slow connection.
+t: Queue, source read, transfer, sink write. Check source blocking or missing index, self-hosted IR CPU, parallel copies, partitioned read, staging, small files, and data growth.
+e: The source index on ModifiedDate was dropped.
+v: The copy activity's monitoring shows how long it spent queueing, reading, and writing, so I start there. If reading is slow, I look at the source: a missing index, blocking, or just more data. If the self-hosted runtime is at full CPU, it may need another node. If writing is slow, I'd look at staging or batch size. For large tables, a partitioned read usually helps a lot.
+f: What is a DIU? Data Integration Unit: the compute power given to a cloud copy.
+m: Increasing DIUs without looking at the phase.
+i: Source, network, and settings, in that order, with the copy details.
+g1: Where do you look? || In the copy activity output. It shows the time for queue, reading and writing.
+g2: What often helps? || Partitioned reading, more parallel copies, and a watermark so that only new rows move.
+## Q A|Would you choose ADF, Fabric or Databricks for a new project?
+s: It depends on sources, team, existing tools and data size.
+b: All three can build a data platform on Azure. Data Factory is for moving data and running steps. Databricks is for heavy work with Spark and for machine learning. Fabric puts many tools and Power BI in one product. They can also work together, so it is not always one or the other.
+t: Fabric for Power BI-centered teams that want one product. Databricks for heavy Spark, streaming and ML. ADF for hybrid integration, SSIS or complex private networking. They are often combined.
+e: ADF for ingestion with Databricks for transformation is common.
+v: I'd ask about the team and the workload first. If it's a Microsoft shop focused on Power BI, Fabric gives them one place for everything, and it's where Microsoft is putting new features. If there's heavy Spark or streaming, I'd lean to Databricks. ADF is still a good choice when there are on-premises sources or SSIS packages to keep. I'd compare the options with a small proof of concept.
+f: What would change your mind? Cost, existing licenses or security requirements.
+m: A favorite tool with no questions asked.
+i: That you start from the team and its needs, not from your favorite tool.
+g1: When is Fabric a good choice? || When the company already uses Power BI a lot and wants one platform with one price model.
+g2: When Databricks? || For large Spark work, machine learning, or more than one cloud.
+
+# etl|ETL and Data Warehousing|Foundations
+what: ETL and ELT move data from source systems into a warehouse and shape it for analysis.
+why: Operational systems are built for transactions, not for reporting across departments and years.
+how: Extract from the source, load to a raw layer, transform with business rules, test, and publish.
+core: Ingestion|Staging|Transformation|Data quality|Orchestration|Audit and logging|Serving layer
+terms: OLTP = Online Transaction Processing: many small transactions|OLAP = Online Analytical Processing: large analytical reads|Backfill = loading past data|SLA = Service Level Agreement: the promised delivery time|Data contract = agreed schema and rules
+pros: One trusted view|History is kept|Reporting does not slow the source
+cons: Delay between source and report|Many places to fail|Definitions need agreement
+uses: Reporting, finance, regulatory data, machine learning features.
+flow: Extract > Land raw > Stage: type, clean > Transform: business rules > Test > Publish > Monitor
+## C ETL versus ELT|B|High
+s: ETL transforms before loading; ELT loads first and transforms in the warehouse.
+t: ELT suits cloud warehouses with cheap, scalable compute and keeps raw data. ETL suits masking before load, or limited targets.
+e: SSIS is ETL; Snowpipe plus dbt is ELT.
+w: A very common opening question.
+m: Saying ETL is outdated.
+## C Idempotency|I|High
+s: Running a job twice gives the same result as running it once.
+t: Overwrite a partition, merge on a key, or delete and insert in one transaction.
+e: A retried daily load does not double the revenue.
+w: Every load.
+m: Plain INSERT with automatic retries.
+## C Full, incremental and CDC loads|B|High
+s: Everything, only recent changes, or every individual change.
+t: Full is simple and catches deletes. Incremental needs a reliable change column. CDC reads the log.
+e: 500-row lookup: full. 2 billion trips: incremental.
+w: Choose per table.
+m: Incremental for tiny tables, which adds risk for no gain.
+## C Data quality framework|I|High
+s: Planned checks with a clear result: pass, warn, quarantine or stop.
+t: Completeness, uniqueness, validity, consistency, timeliness, accuracy. Store results and trends.
+e: Stop the load if more than 5% of claims have no payer.
+w: From the first day.
+m: Checks nobody reads.
+## C Error handling, audit and restart|I|High
+s: Know what ran, what failed, and continue from there.
+t: Batch ids, an audit table, checkpoints, quarantine tables, retries with backoff.
+e: A failed file is logged and skipped, and the other 49 files still load.
+w: Production loads.
+m: Deleting bad rows without a record.
+## C Backfills and late data|A|High
+s: Loading history again, and handling records that show up late.
+t: Date-parameterized jobs, small batches, separate compute, compare before switching. Late data needs a lookback window or event-time logic.
+e: Reprocessing 2024 after a rule change.
+w: After bugs, new columns or new sources.
+m: A backfill that overwrites newer corrections.
+## C OLTP versus OLAP|B|Med
+s: Systems for doing work, and systems for understanding it.
+t: OLTP: normalized, row-based, small reads and writes. OLAP: denormalized, columnar, big scans.
+e: The dispatch system is OLTP; Snowflake is OLAP.
+w: Explaining why you do not report from production.
+m: Running heavy reports on the source at 10 AM.
+## Q B|What is the difference between ETL and ELT?
+s: The order of transform and load.
+b: Both words describe three steps: extract, transform, load. In ETL you change the data before it enters the warehouse, on a separate server. In ELT you load the raw data first and change it inside the warehouse. The second way became popular when warehouses became strong and cheap enough.
+t: ELT keeps raw data and uses warehouse power. ETL can protect sensitive data before it is loaded.
+e: SSIS packages versus Snowpipe with dbt.
+v: In ETL you transform the data before loading it, and in ELT you load it raw and transform it inside the warehouse. SSIS packages are a typical example of ETL. Loading raw data with Snowpipe and transforming it with dbt is ELT. I prefer ELT with a cloud warehouse because I keep the raw data and can rebuild. But if sensitive fields must never reach the warehouse, ETL is the right choice.
+f: When would you still choose ETL? Masking before load, or a target with little compute.
+m: Only giving definitions.
+i: Where the transformation happens and why ELT is common now.
+g1: Why is ELT popular? || Cloud warehouses are strong and grow easily. The raw data stays, so I can change the logic later.
+g2: What is a risk of ELT? || Private data can land in the raw area, so access must be limited from the first day.
+## Q B|How do you make sure data quality is good?
+s: Check at each stage, decide what happens on failure, and track trends.
+b: Good quality means that people can use the data for their decision. You cannot check it once and be done, because sources change. So checks are part of the pipeline: when data arrives, after the transformation, and before it is published. Each check needs a rule and a person who reacts.
+t: Source checks (schema, volume), row rules, warehouse tests, reconciliation with the source, and freshness alerts.
+e: Dispatch trips matched against billing.
+v: I check in a few places. When data arrives, I look at the schema and the row count. In the warehouse I test keys, nulls, allowed values and relationships. And I reconcile totals with the source, because a job can succeed with missing data. Automating these checks also saves hours of manual work every week.
+f: Who fixes bad data? The source owner where possible. The pipeline should detect and report it, not hide it.
+m: "We have tests" with no example.
+i: Checks at the entrance and before publishing, with an owner.
+g1: Which checks do you start with? || Key is unique and filled, row count is normal, data is fresh, and amounts match the source.
+g2: When do you stop the pipeline? || When the result would be wrong for users. For small problems I keep the bad rows apart and continue.
+ex: etl-x-quarantine-bad-rows-with-a-reason
+## Q I|A job fails halfway. What happens to the data?
+s: Nothing visible, if the design is right.
+b: Imagine that a job writes 10 of 20 parts and then stops. If users read the table now, they see wrong totals. If you start again, the first 10 parts may be there twice. So a good job writes to a separate place first, and changes the real table only at the end, in one step.
+t: Load to staging, then publish in one transaction or partition swap. A rerun starts clean because steps are idempotent.
+e: Failure during the merge rolls back and yesterday's data stays available.
+v: I design it so that users never see half a load. Data goes into a staging table first, and only after the checks pass do I publish it, in a single transaction. So if it fails in the middle, people still see yesterday's complete data. Because each step can be repeated safely, I fix the cause and run it again. The audit table tells me which step failed and how many rows were processed.
+f: How do you notify users? Mark the data date on the dashboard and send a status message.
+m: "I would check manually and delete the rows."
+i: Transactions, staging, and a rerun that does no harm.
+g1: How do you avoid half-loaded tables? || I load into staging, check it, and then publish in one transaction.
+g2: How do you know where to continue? || An audit table has the status of each step and date.
+ex: etl-x-reusable-load-pattern-stage-check-publish
+## Q I|How do you integrate two systems with no common key?
+s: Match on a combination of attributes, score the match, and review the uncertain ones.
+b: Two systems often describe the same event with different ids. So you look for other facts that they share, such as date, vehicle and place. One fact is not enough, but several together can identify the event. Some matches will be sure, and some only likely, so you save how you matched.
+t: Standardize first (names, dates, addresses), match exactly on strong fields, then fuzzily. Store the result in a crosswalk table and measure the match rate.
+e: Dispatch run number against a billing account, using unit, date and time window.
+v: First I'd check that there really isn't a shared identifier, because sometimes there's one hidden in a notes field. If not, I'd standardize the fields and match on a combination, such as date, unit and a time window. Exact matches come first, then looser ones with a confidence score. I'd store the results in a mapping table, report the match rate, and send uncertain cases to someone who knows the business.
+f: What is the risk? A wrong match is worse than no match, especially with patient data.
+m: Fuzzy matching with no review.
+i: Several matching rules, from sure to less sure, and a manual check.
+g1: Which fields do you use? || Those that both systems share, such as date, unit, address and time within some minutes.
+g2: What do you save? || The rule that matched and a score, so that people can check weak matches.
+## Q A|How would you migrate a legacy warehouse to the cloud with little risk?
+s: Inventory, prioritize, move in slices, run both, reconcile, switch.
+b: A migration has two risks: something is missing, or the numbers are different. If you move everything on one weekend, you find problems too late. So you move in parts. Old and new run together for some time, and you compare them. Only then do users change to the new system.
+t: Retire unused objects, move raw data first, convert by subject area, compare automatically, keep a rollback path, and train users.
+e: Finance first, because its totals are well known.
+v: I'd move one subject area at a time, not everything at once. First, an inventory, because a lot of tables and reports usually aren't used. Then I'd load the raw data, rebuild that area in the new platform, and run both systems in parallel for a few weeks while automatically comparing totals. We switch only when the business agrees that the numbers match, and the old system stays available for a while as a fallback.
+f: What if the numbers differ and the old one was wrong? Document it, get the owner's agreement, and correct it openly.
+m: A single big switch-over weekend.
+i: Inventory, parallel run, compare, and move in groups.
+g1: What do you move first? || A small area that matters but is not critical. The team learns with a lower risk.
+g2: How long do both systems run? || Until some full cycles match, for example two month ends.
+ex: etl-x-compare-source-and-target-after-a-load
+## Q A|How do you decide between batch and streaming?
+s: Ask what decision depends on the data and how quickly it is made.
+b: Batch means that you collect data and process it at certain times. Streaming means that you process each event soon after it happens. Streaming sounds better, but it runs all the time and is harder to correct. So the question is not what is modern, but how fast someone will act on the data.
+t: Compare the value of freshness with cost and complexity. Micro-batch every 5 to 15 minutes covers many "real-time" requests.
+e: Unit location needs seconds; billing reports need daily.
+v: I ask what someone will do with fresher data. If a dispatcher acts on it within seconds, streaming is worth it. If a report is read once a day, batch is cheaper and easier to support. There's a middle option as well, small batches every few minutes. Streaming also adds work: checkpoints, late data, and duplicates.
+f: How would you upgrade batch to streaming later? Structured Streaming with availableNow uses almost the same code.
+m: Assuming real time is always better.
+i: The value of fresh data against the extra cost.
+g1: What is the hardest part of streaming? || State, late data and operation at any hour. Someone must watch it.
+g2: What is a good compromise? || Micro-batches every few minutes. They are simple and fast enough for many teams.
+
+# modeling|Data Modeling|Foundations
+what: Data modeling decides which tables exist, what one row means in each, and how they connect.
+why: A good model makes questions easy to answer and hard to get wrong.
+how: Start from the business process, choose the grain, then the dimensions, then the facts.
+core: Facts|Dimensions|Star and snowflake schema|Surrogate keys|SCD|Conformed dimensions|Data Vault
+terms: Grain = what one row represents|Additive = can be summed across every dimension|Conformed = shared by several facts|Degenerate dimension = an id with no table of its own
+pros: Fast, simple queries|One set of definitions|Works well with BI tools
+cons: Takes design time|Changes need planning
+uses: Warehouses, semantic models, marts.
+flow: Business process: trip billing > Grain: one row per claim > Dimensions: date, payer, unit, patient > Facts: billed, paid
+## C Grain|B|High
+s: What exactly one row stands for.
+t: Say it in a sentence before choosing columns. Never mix grains in one table.
+e: "One row per claim per submission."
+w: The first step of every design.
+m: Mixing order headers and order lines.
+## C Star and snowflake schema|B|High
+s: A star has a fact with flat dimensions. A snowflake splits dimensions into more tables.
+t: A star needs fewer joins and suits BI. A snowflake saves a little space and adds complexity.
+e: Payer name and payer group in one dim_payer.
+w: Star by default.
+m: Confusing the schema with the product called Snowflake.
+## C Fact table types|I|High
+s: Transactions, periodic snapshots and accumulating snapshots.
+t: One row per event; one row per period; one row per process, updated as it moves through its steps.
+e: Claim payment; monthly balance; a claim from submission to paid.
+w: Accumulating for measuring time between steps.
+m: Summing a balance across months. It is only semi-additive.
+## C Surrogate and natural keys|B|High
+s: A warehouse-made id versus the source's own id.
+t: Surrogates allow several versions of one entity (SCD2), protect from source changes, and can be a hash.
+e: customer_sk 1 and 7 are the same customer at different times.
+w: Any dimension with history or several sources.
+m: Dropping the natural key.
+## C Normalization and denormalization|B|Med
+s: Avoid repeating data, or repeat it on purpose for speed.
+t: 1NF to 3NF for OLTP. Analytics accepts repetition to reduce joins.
+e: City name stored on each customer row.
+w: 3NF for applications, stars for reporting.
+m: Reporting straight from a 3NF model.
+## C Bridge tables and many-to-many|A|Med
+s: A table between two entities that both have many of the other.
+t: Add weights if you need to share out amounts.
+e: One trip with several diagnoses.
+w: Diagnoses, account holders, tags.
+m: Joining through a bridge and counting amounts twice.
+## C Data Vault and One Big Table|A|Low
+s: Vault stores keys, links and history separately. One Big Table puts everything in one wide table.
+t: Vault: hubs, links, satellites; good for audit and many sources. OBT: simple and fast in columnar engines, harder to maintain.
+e: Vault in the core, stars on top.
+w: Large regulated environments (Vault); a single dashboard (OBT).
+m: Data Vault for a small team.
+## Q B|What is the difference between a fact and a dimension?
+s: Facts are measurements of events. Dimensions describe who, what, where and when.
+b: A warehouse has two kinds of tables. A fact table records what happened, such as a sale or a trip, usually with numbers. A dimension describes who, what, where and when. So the fact says "amount 50", and the dimensions say which customer, which product and which day.
+t: Facts are long and numeric with foreign keys. Dimensions are wide and descriptive.
+e: Billed amount is a fact; payer is a dimension.
+v: A fact table stores the events we measure, like a claim with its billed and paid amounts. Dimensions give the context for filtering and grouping, like payer, date and unit. A quick test I use: if you'd add it up, it's a fact, and if you'd put it after the word "by", it's a dimension.
+f: Can a fact table have no measures? Yes, a factless fact, such as attendance.
+m: "Facts are numbers." An age or a zip code is a number too.
+i: Events with numbers against descriptions, and the grain.
+g1: What is the grain? || What one row means. I say it first, for example one row per trip.
+g2: What is a surrogate key? || A key made by the warehouse. It lets me keep several versions of the same customer.
+ex: modeling-x-create-the-trip-and-claim-star
+## Q I|Design a model for ambulance trips and billing.
+s: Two facts, trips and claims, that share dimensions.
+b: Before you draw tables, ask what one row should mean. An ambulance trip and a bill are two different things. A trip happens once, but it can be billed several times or not at all. So you need two fact tables. They share dimensions such as date, patient group and payer.
+t: fact_trip: one row per trip (times, miles). fact_claim: one row per claim submission (billed, paid). Shared: date, unit, payer, patient (restricted). Never join the two facts at detail level; summarize first.
+e: Collection rate and response time by unit and month.
+v: I'd start with the grain. One fact has one row per trip, with times and mileage. The other has one row per claim submission, because a claim can be sent again after a denial. They share dimensions such as date, unit and payer, and the claim keeps the trip ID. I'd keep patient details in a restricted dimension. I'd keep them as two facts because one trip can have several claims.
+f: How do you report billed amount per trip? Summarize claims to trip level first, then join.
+m: One table mixing trips and claims.
+i: Two facts with different grain and shared dimensions.
+g1: Why not one table for both? || A trip can have several claims. In one table the miles would be counted more than once.
+g2: How do you see trips without a claim? || A LEFT JOIN or NOT EXISTS from trips to claims. These are the possible lost bills.
+ex: modeling-x-see-a-fan-out-with-your-own-eyes
+## Q I|Star schema or One Big Table?
+s: Star for reuse and consistency, OBT for one specific, fast use.
+b: A star schema keeps events and descriptions in separate tables. One Big Table puts everything into one wide table, so no join is needed. The wide table is easy for one report. But when a name changes or a second kind of event comes, you must change or repeat a lot of data.
+t: Columnar engines make wide tables fast, but changes to attributes need rewrites and definitions get copied. Power BI works best with a star.
+e: Build a star and create a wide view on top for one tool.
+v: I'd use a star schema as the base, because dimensions are shared, history is easier to handle, and Power BI is designed for it. One wide table can be good for a single dashboard or a data science extract, so I'd build that from the star when it's needed. The risk of starting with one big table is that every team ends up with its own version of customer.
+f: Does the star perform worse? Slightly more joins, rarely a problem in modern warehouses.
+m: Treating it as religion.
+i: That it depends on users and tools.
+g1: When is one big table good? || For one use case with simple filters, such as a dashboard or a feature table.
+g2: When is a star better? || When several facts share the same dimensions, and a name must change in only one place.
+## Q A|How do you handle a dimension that changes very often?
+s: Move the fast-changing attributes to their own table.
+b: With Type 2, each change makes a new row. That works for an address, which changes rarely. A score that changes each day would make hundreds of rows for one customer. The dimension becomes huge. So you take the fast part out and store it in another way.
+t: A mini-dimension with bands, or a periodic snapshot fact. Otherwise SCD2 on the whole dimension grows very quickly.
+e: A credit score that changes monthly for 10 million customers.
+v: If I track a fast-changing attribute as Type 2 in the main dimension, it becomes huge. So I'd split those attributes out. Either into a small dimension with ranges, like score bands, or into a snapshot fact with one row per customer per month. The main customer dimension stays stable, and I can still see the history.
+f: What do you lose with bands? The exact value, so keep it in the fact if it is needed.
+m: SCD2 on everything.
+i: That you separate fast attributes from slow ones.
+g1: What is a mini-dimension? || A small table with the fast attributes, often in ranges, such as age group and credit band. The fact has its key.
+g2: Why is Type 2 bad here? || Every change adds a row. The dimension grows quickly and joins become slow.
+ex: modeling-x-join-a-fact-to-the-right-dimension-version
+## Q A|Two departments define "active customer" differently. How do you model it?
+s: Make both definitions explicit, named and documented.
+b: Sales may say: active means an order in the last 30 days. Finance may say: active means an open contract. Both are right for their work. The problem begins when both reports use the same word. So the model needs two names, two definitions, and a clear owner for each.
+t: Workshop with the owners, separate columns such as is_active_billing and is_active_service, one agreed default, defined in one model or metric layer.
+e: Billing: paid in 90 days. Operations: a trip in 12 months.
+v: I wouldn't choose one on my own. I'd bring the two teams together, because usually both are right for their purpose. Then I'd model both, with clear names, document them, and ask the business to pick the one for company reports. The important part is that the logic lives in one place, so nobody redefines it inside a dashboard.
+f: What if they cannot agree? Escalate to the data owner, and label both in reports until it is decided.
+m: Hiding the conflict.
+i: Two named metrics, and one owner for each.
+g1: Where do you put the definition? || In one place: a model or semantic layer, with a description. Reports only use it.
+g2: How do you name them? || By meaning, for example customers with an order in 30 days, and customers with an open contract.
+
+# architecture|Data Engineering Architecture|Foundations
+what: Architecture is the set of choices about how data moves, where it lives, who can use it and what happens when something breaks.
+why: Good choices keep cost, reliability and change under control for years.
+how: Begin with requirements (volume, freshness, users, rules, budget), then pick patterns, then tools.
+core: Ingestion|Storage|Processing|Serving|Orchestration|Governance|Observability|CI/CD
+terms: Lambda = batch and speed layers together|Kappa = everything is a stream|Data mesh = teams own their data products|Lineage = where data came from
+pros: Easier to grow and support|Clear ownership
+cons: Over-design is a real risk
+uses: New platforms, migrations, design interviews.
+flow: Sources > Ingest: batch or stream > Store: raw, clean, curated > Serve: BI, API, ML > Around it all: security, monitoring, CI/CD
+## C Warehouse, lake and lakehouse|B|High
+s: Structured and managed, cheap and flexible, or a combination.
+t: Table formats (Delta, Iceberg) brought transactions to the lake. Snowflake and Databricks both read and write open formats now.
+e: Raw JSON in the lake, governed tables on top.
+w: First decision of a design.
+m: A lake with no catalog, which becomes a swamp.
+## C Decoupling and layers|I|High
+s: Separate steps so that one can change or fail alone.
+t: Raw storage or a queue between producer and consumer. Contracts at the borders.
+e: The API is down, yet yesterday's raw files can still be processed.
+w: Always.
+m: One script that does everything.
+## C Batch, Lambda and Kappa|A|Med
+s: Groups on a schedule, batch plus speed layer, or only streaming.
+t: Lambda means two code bases. Kappa replays the stream for corrections. Unified engines such as Spark reduce the need for either extreme.
+e: One Spark job used for live data and for backfill.
+w: Comparing styles.
+m: Recommending Lambda by default.
+## C Observability|I|High
+s: Being able to see that data is late, wrong or missing.
+t: Freshness, volume, schema, distribution and lineage, plus job metrics.
+e: Row count 70% below normal for a Tuesday.
+w: Any production platform.
+m: Learning about problems from users.
+## C Governance and security|I|High
+s: Who owns it, who may see it, and proof that this is followed.
+t: Catalog, ownership, classification, least privilege, encryption, retention, audit.
+e: PHI tagged once and masked everywhere.
+w: Healthcare and finance especially.
+m: Adding security at the end.
+## C CI/CD, Git and infrastructure as code|I|High
+s: Changes are reviewed, tested and deployed by automation.
+t: Branches, pull requests, tests, environments, Terraform. CI/CD appears in many data engineer postings.
+e: A broken model fails in the pull request, not in production.
+w: Every team.
+m: Editing production jobs in the browser.
+## Q B|What does a modern data platform include?
+s: Ingestion, storage, transformation, serving, orchestration, quality and governance.
+b: A data platform brings data from many systems to the people who need it. It has some basic jobs: collect, store, transform, check, serve and protect. For each job there are many products. The names change often, but the jobs stay the same. So explain the jobs first and the tools second.
+t: Name one example tool per part and explain the flow.
+e: Snowpipe, Snowflake, dbt, Power BI, Airflow.
+v: I think of it as a flow. Data comes in, by batch or stream, and lands unchanged in a raw layer. Then it's cleaned and modeled, for example with dbt, and served to BI or applications. Around that you need orchestration, testing, monitoring and access control. A typical chain is Snowpipe for ingestion, dbt for transformation, and Power BI for reporting.
+f: Which part do teams forget? Monitoring and ownership.
+m: A list of trendy tools.
+i: Layers in a clear order, and only what is needed.
+g1: What would a small company need? || One warehouse, one loading tool, dbt, a scheduler and a BI tool. More can come later.
+g2: Where does governance belong? || In every layer: owners, access rules, lineage and definitions.
+## Q I|How do you choose between Snowflake and Databricks?
+s: By workload, skills, governance and cost, preferably with a trial.
+b: Both can store data, run SQL and serve reports, and they become more similar each year. But they come from different places. Snowflake began as a SQL warehouse that needs little care. Databricks began with Spark for engineers and data scientists. So ask what your team does most of the day.
+t: SQL analytics with many BI users leans to Snowflake. Heavy Spark, streaming or ML leans to Databricks. The overlap is large.
+e: A small SQL team with Power BI: Snowflake.
+v: If the team mostly writes SQL and serves BI, Snowflake is simpler to run. If there's a lot of Python, streaming or machine learning, Databricks fits better. They overlap a lot now, so I'd test both with a real workload and compare the cost and the effort.
+f: Can a company use both? Yes, often through Iceberg tables, but it doubles the governance work.
+m: Picking the one you know best without saying so.
+i: Workload, team skills and cost, not a winner.
+g1: When Snowflake? || For a SQL team with mostly BI and structured data. It needs little administration.
+g2: When Databricks? || For heavy Spark work, streaming and machine learning, with people who write Python.
+## Q A|How do you design for failure?
+s: Expect every part to fail, and make failure visible, contained and easy to repeat.
+b: Networks break, files come late, and machines stop. A good design does not hope that this never happens. It decides in advance: how do we notice it, how do we stop the damage, and how do we continue? The most important tool is a step that you can repeat without harm.
+t: Idempotent steps, retries with backoff, dead-letter or quarantine, atomic publish, raw data for replay, alerts on missing data, tested restore.
+e: The warehouse is unavailable for an hour; files wait in storage and load later.
+v: I assume that each part will fail at some point. So I keep raw data for replay, make every step safe to run again, and publish only complete data. One bad record goes to quarantine and doesn't stop everything. And I alert on data that should have arrived but didn't, since that failure is silent. A plain insert is the classic weak point, because it creates duplicates on a retry.
+f: How do you test it? Kill a job in the middle on purpose, rerun it, and compare the result.
+m: Only adding retries.
+i: That everything can fail, and a rerun is safe.
+g1: What is a dead-letter queue? || A place for messages that fail again and again. The rest of the stream continues.
+g2: What is the difference between RTO and RPO? || RTO is how long you may be down. RPO is how much data you may lose, measured in time.
+ex: architecture-x-retry-with-waiting-time-and-a-dead-letter-list
+## Q A|How do you keep platform costs under control?
+s: Make cost visible, give it owners, and remove waste before negotiating price.
+b: In the cloud you pay for what you use, and small habits add up. Cost has three parts: compute, storage and moving data. Compute is usually the largest. You control it when you can see who uses what, when machines stop by themselves, and when jobs read only what they need.
+t: Tags, budgets, auto-suspend, incremental processing, right-sizing, storage lifecycle, retiring unused tables and dashboards.
+e: 30% of dashboards had no viewers in 90 days.
+v: First I make cost visible, by tagging each workload with an owner. Then I look for waste: compute that's idle, full reloads that could be incremental, jobs that run hourly when they're read daily, and tables no one uses. That usually saves more than changing tools. After that, I set budgets and alerts, so that it doesn't creep back.
+f: Which cost do people overlook? People's time spent maintaining complicated pipelines.
+m: Only talking about cheaper instances.
+i: See the cost by team, then remove waste.
+g1: Where is the most waste? || Compute that runs without work, full reloads of large tables, and data that nobody uses.
+g2: How do you estimate the cost of a new platform? || Rows per day times size, then compute hours times price. I give a range and say my assumptions.
+ex: architecture-x-estimate-the-size-of-a-data-platform
+
+# airflow|Airflow and Orchestration|Foundations
+what: Apache Airflow is a tool for scheduling and monitoring workflows that you write in Python.
+why: Pipelines have dependencies, retries and schedules that cron cannot manage or show.
+how: You define a DAG of tasks. The scheduler decides what is ready, an executor runs it, and the state is stored in a metadata database.
+core: DAG|Tasks and operators|Scheduler|Executor and workers|Metadata database|API server and UI|Triggerer
+terms: Logical date = the period a run represents|Catchup = running missed periods|Backfill = running past periods on request|XCom = small messages between tasks|Pool = limit on parallel tasks
+pros: Python code, so it can be tested and versioned|Hundreds of integrations|Clear view of runs
+cons: Needs maintenance|Not for streaming|Easy to misuse as a processing engine
+uses: Daily pipelines, dbt runs, multi-system workflows.
+flow: Scheduler: finds ready tasks > Executor: assigns > Worker: extract, transform, load > Metadata DB: state > UI: logs, retries
+## C DAGs, tasks and operators|B|High
+s: A DAG is the graph, a task is one step, an operator is a template for a step.
+t: TaskFlow (@task) passes return values through XCom. In Airflow 3, imports come from airflow.sdk.
+e: A stock price DAG: extract, transform, load with @task.
+w: Every Airflow question.
+m: Heavy code at the top level of the file, which runs each time it is parsed.
+## C Schedule, logical date and catchup|I|High
+s: A run processes a period, and usually starts after that period ends.
+t: Use the run's data interval in queries instead of now(). catchup=False skips missed periods. Airflow 3 changed the default to False.
+e: The run for June 1 starts early on June 2.
+w: Backfills and correct partitions.
+m: start_date = now(). Use a fixed date.
+## C Retries, SLAs and alerts|B|High
+s: Try again, then tell someone.
+t: retries, retry_delay, exponential backoff, execution_timeout, on_failure_callback.
+e: 3 retries with 5 minutes between, then a message to the team channel.
+w: All production DAGs.
+m: Retrying a task that is not idempotent.
+## C XCom|I|Med
+s: Small values passed between tasks.
+t: Stored in the metadata database by default. Pass a file path or table name, not the data.
+e: Pass "s3://raw/2025-06-01/", not a DataFrame.
+w: Ids, paths, counts.
+m: Sending 500 MB through XCom.
+## C Sensors and deferrable operators|I|Med
+s: Tasks that wait for something.
+t: Classic sensors hold a worker slot. Deferrable ones hand the waiting to the triggerer. Assets start a DAG when data is updated.
+e: Wait for a partner's file until 6 AM.
+w: External dependencies.
+m: 50 sensors blocking every worker.
+## C Executors|A|Med
+s: Where tasks actually run.
+t: Local, Celery (standing workers), Kubernetes (a pod per task), and combinations of them.
+e: Kubernetes when tasks need different libraries.
+w: Scaling and isolation questions.
+m: Running big pandas jobs on small workers instead of pushing the work to the warehouse.
+## Q B|What is Airflow and why use it instead of cron?
+s: It manages dependencies, retries, history and backfills, not only start times.
+b: Cron starts a program at a certain time, and that is all. It does not know if the step before has finished, and it does not tell you when something fails. Airflow knows the steps and their order. It starts the next one only after success, repeats failed ones, and shows every run on one page.
+t: Cron starts a script at a time and knows nothing about success, order or missed runs.
+e: Load only when the extract succeeded.
+v: Cron can start a script, but it doesn't know whether the previous step worked. Airflow manages the whole workflow: dependencies, retries, logs, and rerunning past dates. For example, an hourly pipeline can call a price API, clean the response and store it, and if the API is down, Airflow tries again.
+f: What is the alternative inside Databricks or Snowflake? Lakeflow Jobs, or Tasks.
+m: Claiming production experience you do not have.
+i: Dependencies, retries, history and a view of all runs.
+g1: What are the main parts? || Scheduler, API server, DAG processor, metadata database and workers.
+g2: What is a DAG? || A list of tasks with an order and without circles.
+ex: airflow-x-two-tasks-that-pass-data
+## Q B|What does idempotent mean for an Airflow task?
+s: Running it again for the same date gives the same result.
+b: Idempotent is a difficult word for a simple idea: doing it twice gives the same result as doing it once. Pressing the elevator button again changes nothing. In Airflow, tasks are repeated after errors and for old dates. So each task must replace its result and not add to it.
+t: Use the data interval, overwrite the partition or upsert, and avoid now().
+e: Delete and insert for that date.
+v: It means I can clear a task and run it again without damaging the data. That matters because Airflow retries automatically. A bad example is a daily task that creates the table if it doesn't exist and then inserts, so the same file is loaded again every day. I'd fix it by adding a key and upserting, or by replacing the partition.
+f: How do you test it? Run the same date twice and compare row counts.
+m: Defining the word with no example.
+i: The same run twice gives the same data.
+g1: How do you write it? || Delete and insert for one date in one transaction, or MERGE on a key.
+g2: Which date do you use? || The date of the data interval that Airflow gives me, never today's date.
+ex: airflow-x-write-a-file-loading-dag-that-is-safe-to-rerun
+## Q I|How do you backfill three months of data?
+s: Use the backfill feature with limits, on tasks that use the run's date.
+b: A backfill means that you run a pipeline for days in the past, for example after a new rule. Airflow makes one run for each day and gives each run its date. This works only if your task uses this date. If the code uses today's date, all runs load the same day.
+t: Check idempotency, limit max_active_runs, use a pool to protect the source, run in chunks, compare results.
+e: 90 daily runs, 4 at a time.
+v: First I make sure each run uses its own date and is safe to repeat. Then I run the backfill in small groups, with a limit on parallel runs, so we don't overload the source or delay today's pipeline. I'd do a few days first and check the results. If the volume is large, it can be better to write one special job for the history rather than ninety daily runs.
+f: What if the source no longer has the old data? Use the raw layer, which is a reason to keep it.
+m: Turning on catchup=True and hoping.
+i: One run per date, limited parallel runs, and a check.
+g1: How do you start it? || With a backfill command or from the UI, for a start and end date.
+g2: What do you limit? || max_active_runs, so that the source and warehouse are not overloaded.
+## Q I|Should Airflow process data itself?
+s: Better not. It should tell other systems to do the work.
+b: Airflow is a conductor, not the orchestra. It says who plays and when. If you load a large table into an Airflow worker, this worker needs a lot of memory, and other tasks may stop. So Airflow sends the work to a system that is made for it and waits for the answer.
+t: Workers have limited memory, and heavy tasks affect other DAGs. Push work to Snowflake, Spark or dbt. Small API calls are fine.
+e: Trigger COPY INTO rather than read a CSV with pandas.
+v: I treat Airflow as the coordinator. The heavy work should happen in Snowflake, Spark or dbt, and Airflow starts it and tracks the result. Reading a small CSV with pandas inside a task is fine. With millions of rows, I'd use cloud storage and a bulk load instead.
+f: How do you run dbt from Airflow? Cosmos, a container, or the dbt platform's API.
+m: Passing large DataFrames between tasks.
+i: Airflow gives the order, other systems do the heavy work.
+g1: When is it fine to use Python inside a task? || For small work, such as calling an API or moving a small file.
+g2: Why are XComs not for large data? || They are saved in the metadata database. I pass a file path or table name.
+## Q A|A DAG shows success but the table has no new data. How do you investigate?
+s: Follow the data: was there input, was it filtered, was it committed, was it the right place?
+b: Success in Airflow means only that the code ended without an error. If a query finds no rows and writes nothing, that is still a success for Airflow. So "green" and "correct" are two different things. You need a separate check that looks at the result.
+t: Check task logs and row counts, the logical date, swallowed exceptions, missing commit, a wrong environment, an empty source. Then add a check that fails on zero rows.
+e: The API returned an empty list with status 200.
+v: I'd start with the logs and the row counts for each step. Common reasons are that the source sent nothing, the date filter was wrong, an exception was caught and hidden, or it wrote to the dev database. Once I find the cause, I'd add a check at the end that fails when no rows arrive on a day we expect data. A green DAG should mean the data is there, not only that the code finished.
+f: What about days that are really empty? Allow them in the rule, such as weekends.
+m: Rerunning it without finding the reason.
+i: That a green task proves only that no error was raised.
+g1: Where do you look first? || The task log: which date, which query and how many rows.
+g2: How do you prevent it? || A check task that fails when the row count is zero or not normal.
+## Q A|How do you organize 300 DAGs?
+s: Standards, generated DAGs, shared code, clear owners and CI.
+b: With 300 DAGs, the problem is not Airflow but people. Nobody knows who owns what, similar code exists many times, and all start at midnight. So you need order: the same names, one owner for each, shared code for similar pipelines, and different start times.
+t: DAG factories from configuration, naming rules, pools and priorities, tests that import every DAG, owners and alerts per team, unused DAGs removed.
+e: One YAML file per table creates a standard ingestion DAG.
+v: I'd avoid writing three hundred files by hand. Most ingestion DAGs look alike, so they can be generated from configuration with one well-tested template. Every DAG needs an owner and an alert route. CI should at least import all DAGs and check the basics before deployment. And I'd use pools, so that one team's backfill doesn't block everyone else.
+f: What slows the scheduler down? Heavy top-level code and too many files that are parsed often.
+m: Only talking about folders.
+i: Standards, owners, and DAGs made from settings.
+g1: How do you avoid copies? || One function that builds similar DAGs from a settings file.
+g2: How do teams depend on each other? || With assets. A DAG starts when another one has updated the table.

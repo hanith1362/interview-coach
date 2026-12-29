@@ -1,0 +1,409 @@
+# ml-q-walk-me-through-an-ml-project-from-start-to-end
+w: A machine learning project uses past data to predict something that supports a decision. The model is only a small part. Most of the work is the question, the data and the check.
+y: Many projects build a good model for a question that nobody has. Or they test it in a wrong way and are disappointed in real use.
+h: Write down the decision and the cost of each mistake | Collect data and check quality | Look for leakage: information that is not known at the time of the prediction | Split into training, validation and test | Build a simple baseline | Compare stronger models with cross-validation | Test once at the end | Explain, deploy, watch
+x: Goal: invite people for a diabetes check. 1,000 people, 100 are ill. The baseline finds 70 of them with 200 invitations. Boosting finds 80 with 200 invitations. So the better model means 10 more ill people found with the same work.
+u: The target is a class -> classification | The target is a number -> regression | No target -> clustering | A simple rule reaches the goal -> use the rule | Few data -> simple model
+# ml-q-how-do-you-deal-with-overfitting
+w: Overfitting means that a model learns the training data by heart, including its accidents. It is very good on known data and worse on new data.
+y: You want to predict the future, not repeat the past. A model with 99% in training and 80% on new data gives a false feeling of safety.
+h: Split the data before you start | Compare the score in training and in validation | A large gap means overfitting | Look for leakage and duplicates between the parts | Make the model simpler, or get more data | Stop boosting when the validation score no longer rises | Check the test set only once
+x: A tree without a limit: training AUC 0.99, validation 0.80. With max_depth 4 and at least 50 rows in each leaf: 0.86 and 0.84. The training score is lower, but the model is better for new patients.
+u: Large gap -> less depth, regularization, more data | Both scores are low -> underfitting: better features or a stronger model | The gap appears only for new months -> the world changed, split by time | The score is too good to be true -> look for leakage
+o: Overfitting means the model has learned the training data by heart and doesn't work well on new data.
+# ml-q-precision-or-recall-which-one-matters-more
+w: Precision asks: of all cases the model marked, how many are really positive? Recall asks: of all real positive cases, how many did the model find?
+y: You usually cannot have both at the maximum. If you mark more cases, you find more, but you also have more false alarms. The costs decide.
+h: Write down the two mistakes: missed case and false alarm | Ask what each one costs | Choose the more important measure | Set a minimum for the other one | Move the threshold and look at the table | Let the business choose the point
+x: 1,000 people, 100 are ill. The model marks 160, and 80 of them are ill. Precision = 80 / 160 = 50%. Recall = 80 / 100 = 80%. With a lower threshold, it marks 300 and finds 95: precision 32%, recall 95%.
+u: A missed case is dangerous (disease, fraud) -> recall | A false alarm is expensive (blocking a card, losing an email) -> precision | Both are similar -> F1 | Very few positive cases -> do not use accuracy, 99% can be useless
+o: Precision tells how many of the marked cases are right, and recall tells how many of the real cases we found.
+# ml-q-how-do-random-forest-and-gradient-boosting-differ
+w: Both combine many decision trees. A random forest builds them independently and averages. Gradient boosting builds them one after the other, and each new tree corrects the mistakes that are left.
+y: One single tree is unstable: a few other rows, and it looks different. Many trees together are much better. The two methods do this in different ways.
+h: Forest: each tree gets a random sample of rows | Forest: at each split it may use only some columns | Forest: all trees vote | Boosting: start with a simple guess | Boosting: calculate the errors | Boosting: a small tree learns the errors | Boosting: add a part of it (learning rate), and repeat
+x: House price, real value 300. Boosting: first guess 250, error 50. Tree 1 adds 20: 270. Tree 2 adds 12: 282. Step by step it comes closer. A forest: 5 trees say 280, 310, 295, 320 and 290, and the average is 299.
+u: Quick, stable, little tuning -> random forest | Best result on tables -> boosting (XGBoost, LightGBM) with early stopping | Much noise in the data -> the forest is safer | A clear explanation is required -> logistic regression or one small tree
+# ml-q-how-do-you-explain-a-model-to-non-technical-people
+w: Explaining a model means that a person can use its result correctly. They need to know what it predicts, on what it is based, and how often it is wrong.
+y: If people do not understand the limits, they trust it too much or not at all. Both are bad.
+h: Say in one sentence what it predicts | Name three important factors | Show the errors with 100 people, not with percentages | Say who decides in the end | Show one single case | Say where the model should not be used
+x: "Think of 1,000 patients. 100 have the disease. The model marks 160 of them for a check. 80 of these are really ill. It misses 20. So a mark means: please look closer. It does not mean: this person is ill."
+u: A manager -> effect and cost | A doctor -> reasons for one patient, limits | An auditor -> data, tests, documentation | Single prediction -> SHAP values, shown as "raises or lowers the risk" | Whole model -> feature importance
+# ml-q-your-model-was-good-in-testing-but-poor-in-production-why
+w: This is called training-serving skew or drift: the model meets something in real life that is different from its training.
+y: Test results come from old, prepared data. Production has other code, other missing values and a world that moves on.
+h: Compare the input data of today with the training data | Compare the feature code in both places | Check if the training contained information from the future (leakage) | Look at the score by month and by group | Find the first day of the fall | Fix the reason, or go back to the old version
+x: In training, a missing income was filled with the median, 48,000. The production code uses 0. 12% of customers have no income value. For the model they look extremely poor, and it rejects them. After using the same code in both places, the result is as in the test.
+u: The fall starts on the first day -> different code or leakage | It falls slowly -> drift, train again | It falls suddenly -> a broken data field | Only one group is bad -> this group was rare in the training
+# dl-q-what-is-backpropagation
+w: Backpropagation means "sending the error backwards". It calculates for each weight of a neural network how much it added to the error. This number is called the gradient.
+y: A network can have millions of weights. Trying each one separately would take forever. Backpropagation gets all gradients in one pass backwards.
+h: Forward: the input goes through the layers and gives a prediction | The loss measures the error | Backward: starting at the loss, the chain rule gives the gradient for each layer | The optimizer changes each weight a little against its gradient | The gradients are set to zero | The next batch begins
+x: One weight w = 2, input x = 3, prediction 2 x 3 = 6, target 9. Loss = (6 - 9) squared = 9. Gradient = 2 x (6 - 9) x 3 = -18. With learning rate 0.01: w = 2 + 0.18 = 2.18. New prediction 6.54, closer to 9.
+u: The loss does not fall -> learning rate too small, or a bug | The loss jumps or becomes NaN -> learning rate too high | Gradients vanish in deep networks -> ReLU, normalization, residual connections | Gradients are huge -> gradient clipping
+# dl-q-how-does-a-transformer-work-in-simple-words
+w: A transformer is a type of neural network. It reads all pieces of a text (tokens) at the same time and uses attention to decide which ones are important for each other. Most language models are built this way.
+y: Older networks read word by word. They were slow and forgot the start of long texts. Attention connects any two words directly.
+h: The text is split into tokens | Each token becomes a vector (a list of numbers), plus its position | For each token, attention calculates how much each other token matters | It mixes the information with these weights | A small network processes each token | This block repeats many times | The last layer gives the probability of the next token
+x: "She sat on the bank of the river." For the token "bank", attention gives a high weight to "river", so its vector moves toward the meaning "side of a river". In "She opened an account at the bank", the weight goes to "account".
+u: Understanding and classifying text -> encoder models such as BERT | Writing text -> decoder models such as GPT or Gemma | Translating -> encoder with decoder | Very long texts -> cost grows quickly, so send only what is needed
+# dl-q-your-model-is-not-learning-what-do-you-check
+w: "Not learning" means that the loss stays the same or jumps. The question tests if you search in an order or change things by chance.
+y: Neural networks often fail silently. There is no error message, only bad numbers. A small test separates a bug from a data problem.
+h: Take ten examples and train until the loss is almost zero | If this fails, there is a bug in the code | Look at inputs and labels with your own eyes | Check the scaling of the inputs | Check that the loss fits the output (logits or probabilities) | Try learning rates such as 0.01, 0.001 and 0.0001 | Then use all the data
+x: The network ends with softmax, and the loss function CrossEntropyLoss in PyTorch does its own softmax. So it is done twice, the gradients are tiny, and the loss stays at 2.1. Without the first softmax, the loss falls to 0.3 after a few epochs.
+u: Ten examples cannot be learned -> bug | Ten work, all do not -> data, size of the model, learning rate | Training is good, validation is bad -> overfitting | The loss is NaN -> learning rate too high, or bad values in the data
+# dl-q-when-do-you-use-deep-learning-and-when-not
+w: Deep learning uses neural networks with many layers. They find useful patterns in raw data by themselves, for example edges and shapes in images.
+y: It needs more data, hardware and time, and it is harder to explain. On normal tables, simpler methods are often as good.
+h: Look at the input: table, text, image or sound | Look at the amount of data | Ask if a clear reason is needed for each result | Start with a simple baseline | For text and images, take a trained model and adapt it | Compare quality, cost and speed
+x: 20,000 customers with 30 columns: boosting reaches AUC 0.84 in 2 minutes, a neural network 0.83 in 2 hours. 5,000 photos of car damage: a model trained on millions of images, adapted with these 5,000, works well. Boosting on pixels does not.
+u: Table data -> boosting | Text, images, sound -> deep learning, with a trained model | Little data -> transfer learning, or a simple model | A strict explanation is required -> simple model
+o: Deep learning means neural networks with many layers.
+# dl-q-how-would-you-make-a-large-model-smaller-and-faster
+w: The size of a model is mainly its number of weights multiplied by the bits for each one. Smaller means less memory, and it usually means faster.
+y: A large model needs expensive GPUs, and users wait. Often a smaller one gives almost the same result for one task.
+h: Test if a smaller model is good enough | Quantization: store each weight with 8 or 4 bits, not 16 | Distillation: a small model learns to imitate the large one | Batching: answer several requests together | Shorter input and shorter answers | Measure quality again after each step
+x: 7 billion weights x 16 bits = 14 GB. With 4 bits: about 3.5 to 4 GB, so it fits on a normal graphics card. On the test set, the score falls from 88% to 87%. With 2 bits it falls to 71%, and that is too much.
+u: It does not fit into memory -> quantization | One narrow task with many requests -> distillation or a fine-tuned small model | Many users at once -> serving with continuous batching, such as vLLM | Long waiting time for the first word -> shorter context, streaming
+# mlops-q-how-do-you-deploy-a-machine-learning-model
+w: Deploying means making the model usable for others: as a job that writes predictions to a table, or as a service (API) that answers at once.
+y: A model in a notebook helps nobody. And most failures happen between notebook and production: other versions, other preprocessing, no monitoring.
+h: Ask when and where the result is needed | Save the preprocessing and the model together as one pipeline | Pin the library versions, best in a container | Write tests with fixed inputs and expected outputs | Batch: schedule it and write to a table | Real time: an API with a check of the inputs | Release to a small part first | Watch errors, speed and data
+x: Risk of no-show for tomorrow's 2,000 patients: a job at 2:00 needs 1 minute and writes a table. Staff see it at 7:00. No API is needed. For card fraud, the answer must come in 100 milliseconds, so an API is right.
+u: Once a day is enough -> batch | Answer within a second -> API | Events all the time -> model inside the stream | Phone without internet -> small model on the device | A new version is risky -> shadow mode: it runs, but nobody uses the result yet
+# mlops-q-what-is-model-drift-and-how-do-you-handle-it
+w: Drift means that the world changes after the training. Data drift: the inputs look different. Concept drift: the inputs look the same, but the relation to the result has changed.
+y: A model does not notice this. It continues to give answers with the same confidence, and they slowly get worse.
+h: Save the distribution of the training data | Compare the data of each week with it, for example with the PSI | Watch the share of each prediction | Compare with the real results when they arrive | At an alarm, check for a data error first | Then train with new data | Compare old and new on the newest period, and switch
+x: PSI (Population Stability Index) for age is 0.03: no change. For income it is 0.31: a big change (a common rule says above 0.25). The reason: a new branch with younger customers. You train again with the last 6 months, and the AUC rises from 0.71 to 0.78.
+u: The input changed suddenly -> data error, repair the pipeline | The input changed slowly -> plan regular training | Inputs are the same, results are worse -> concept drift, maybe new features | Real results come after months -> watch the inputs, because you cannot wait
+o: Model drift means the live data, or its relation to the result, is no longer like the training data.
+# mlops-q-how-is-llmops-different-from-mlops
+w: MLOps means Machine Learning Operations: running models reliably, with versions, tests and monitoring. LLMOps is the same for applications with large language models.
+y: With a language model, you often use a finished model from a provider. You cannot train it on every error. You change what you send to it.
+h: Same: Git, tests, automatic release, monitoring | MLOps: version data, features and the trained model | LLMOps: version the prompt, the documents, the settings and the model name | Tests: not one exact answer, but a score on a test set | Watch: quality, cost in tokens, time, unsafe answers | Plan: a second model if the first one is retired
+x: A new prompt goes from version 12 to 13. The test with 150 cases gives 89% before and 91% after, and the cost for each request rises by 20%. You see both numbers and decide. If it is bad in production, you go back to 12 in a minute.
+u: A bad result in classic ML -> more data, new training | A bad result with an LLM -> search, prompt, model, in this order | Costs rise -> shorter context, cache, smaller model | The provider retires the model -> run the test set on the candidates
+o: MLOps means running machine learning models reliably in production, and LLMOps is the same idea for language model applications.
+# mlops-q-how-do-you-make-an-ai-api-faster-and-more-stable
+w: Faster means that the user waits less. More stable means that it still works when something fails. For AI services, the model is usually the slowest part.
+y: Users leave after a few seconds. And one slow outside service can block your whole application, if you have no time limit.
+h: Measure each step: search, reranking, model | Improve the slowest one first | Send less text and ask for shorter answers | Show the answer while it is written (streaming) | Save answers to frequent questions (cache) | Run independent calls in parallel | Set a time limit, a few retries and a second way | Watch the slowest 5%
+x: Total 9 seconds: search 0.5, reranking 1.5, model 7. The context is cut from 12 to 5 passages: the model needs 4 seconds. With streaming, the first words appear after 1 second. Two searches run in parallel. The total is about 5.5 seconds, and it feels like 1.
+u: The same questions again -> cache | Simple questions -> small model, difficult ones -> large model | The provider is down -> second model or an honest message | Many requests at once -> queue and rate limit
+# mlops-q-how-do-you-test-an-ai-system-in-ci
+w: CI means Continuous Integration: automatic checks at each change. AI systems are special, because the same question can give different words.
+y: If tests call the real model each time, they are slow, cost money and sometimes fail without a reason. If you do not test the model at all, a small prompt change can break much.
+h: Test your own code with a fake model that gives fixed answers | Check the format of the output with a schema | Keep a small set of real cases for each pull request | Keep a large set for the night | Compare the average score with a limit, not single words | Add each real error as a new case | Stop the release if the score is too low
+x: 40 unit tests with a fake model: 10 seconds. 20 real cases at each pull request: 1 minute, limit 85%. 200 cases at night: the score falls from 90% to 82%, and the release is blocked. The reason was a shorter prompt.
+u: Parsing, tools, rights -> normal unit tests | Quality of the text -> test set with a score | A result near the limit -> run it several times | Safety -> fixed attack cases that must always pass
+# stats-q-what-is-a-p-value
+w: The p-value is a probability. It answers: if there were no real difference, how often would chance give a result at least as extreme as mine?
+y: Random groups are never exactly equal. So a small difference is always there. The p-value helps to judge if chance is a good explanation.
+h: Write the null hypothesis: there is no difference | Choose a limit before the test, often 0.05 | Collect the data | Calculate the test and the p-value | Below the limit: reject the null hypothesis | Report the size of the effect and the confidence interval too
+x: Page A: 500 orders from 10,000 visitors (5.0%). Page B: 570 from 10,000 (5.7%). The p-value is about 0.03. If both pages were equal, a gap this big would appear in about 3 of 100 tests.
+u: p is small -> the difference is probably not only chance | p is large -> no proof of a difference, but also no proof that they are equal | You test 20 things -> one is "significant" by chance, correct for it (Bonferroni) | Very many users -> look at the size, not at p
+# stats-q-how-would-you-design-an-a-b-test
+w: An A/B test shows version A to one random group and version B to another, at the same time. Because the groups are random, a difference comes from the version, not from the people.
+y: If you change the page and compare with last month, season, prices and advertising also changed. With an A/B test, both groups live in the same world.
+h: Write the decision and one main metric | Choose the smallest improvement that is worth it | Calculate the number of users | Assign users at random, and keep them in their group | Run for full weeks, and do not stop early | Check that the group sizes are as planned | Look at the effect with its interval, and at the guardrails | Decide
+x: Orders are at 5%. You want to notice a rise to 5.5%. With the usual settings (5% error, 80% power) you need about 31,000 visitors in each group. With 5,000 visitors a day, that is about 13 days, so you plan two full weeks.
+u: Enough users, a clear metric -> A/B test | Few users -> bigger change, or longer test | People influence each other -> assign whole cities or teams | It would be unfair or dangerous -> no test, use other methods | You looked each day and stopped at a good moment -> the result is not reliable
+o: An A/B test compares two versions with randomly assigned groups at the same time.
+# stats-q-what-is-the-difference-between-a-confidence-interval-and-a-prediction
+w: A confidence interval shows how exactly you know an average. A prediction interval shows where one single new value will probably be.
+y: The two are often mixed up. Then someone promises a customer "8 to 8.5 minutes", although single trips take 3 to 17.
+h: Take a sample and calculate the average | The confidence interval depends on the uncertainty of this average | With more data, it becomes very narrow | The prediction interval adds the natural differences between single cases | It stays wide, also with a million rows
+x: 400 trips, mean 8.2 minutes, standard deviation 3.5. Standard error = 3.5 / 20 = 0.175. 95% confidence interval: about 7.9 to 8.5. 95% prediction interval: about 8.2 plus or minus 7, so 1.2 to 15.2 (if the values are roughly normal).
+u: Compare two months or two stations -> confidence interval | Tell one person how long it will take -> prediction interval | The data has a long tail -> use percentiles from the data | The interval is too wide -> more data helps only the confidence interval
+# stats-q-how-do-you-know-if-two-things-are-really-cause-and-effect
+w: Correlation means that two things move together. Causation means that one makes the other happen. The first does not prove the second.
+y: If you act on a wrong cause, you spend money and nothing changes. Example: app users pay on time, so you push everyone to use the app, but payment does not improve.
+h: Ask what else could cause both (a confounder) | Ask if the direction could be the other way round | Ask how people came into the groups | Best: a random experiment | Otherwise: compare similar groups | Or: compare the change over time with a group that had no change | Say honestly how sure you are
+x: Ice cream sales and drowning rise together. Ice cream is not the reason. Hot weather causes both. If you compare only days with 30 degrees, the connection disappears.
+u: You can choose who gets it -> experiment | A rule started on one day in one region -> difference-in-differences | Many known features of the people -> matching or propensity score | A rule with a limit, such as a score of 600 -> compare people just above and below | None of these -> write "is linked to"
+o: Two things moving together is correlation. Cause and effect is a stronger claim and needs a design that supports it.
+# stats-q-a-disease-test-is-90-sensitive-and-95-specific-1-of-people-are-ill-you
+w: This is Bayes' theorem in practice. Sensitivity: how many ill people the test finds. Specificity: how many healthy people get a correct negative result. The base rate is how common the disease is.
+y: Most people answer 90% or 95%. They forget that there are many more healthy people, so a small error rate among them gives many false alarms.
+h: Imagine 10,000 people | Ill: 1% = 100 | Found by the test: 90% of 100 = 90 | Healthy: 9,900 | False alarms: 5% of 9,900 = 495 | All positive results: 90 + 495 = 585 | Really ill among them: 90 / 585 = 15%
+x: The same test in a clinic where 20% are ill: 2,000 ill, 1,800 found. 8,000 healthy, 400 false alarms. 1,800 / 2,200 = 82%. The test did not change, only the group.
+u: Rare disease or rare fraud -> expect many false alarms | A positive result -> do a second, independent test | You compare tests -> look at sensitivity and specificity | You talk to a person -> use the positive predictive value, that is the 15%
+# quality-q-how-do-you-ensure-data-quality-in-a-pipeline
+w: Data quality in a pipeline means that wrong data is noticed before people use it. You reach it with rules, clear reactions and owners.
+y: Without checks, the first person who notices an error is the user. Then trust is gone, and you must search backwards under pressure.
+h: Ask the business which error would hurt most | Write the rules together | Check at arrival: columns, count, date | Check after the transformation: keys, references, ranges | Check before publishing: totals with the source | Stop, quarantine or warn, by importance | Send the alert to the owner | Look at the trend each month
+x: Claims, June 10: 5,000 rows. 3 have a paid amount above the billed amount, so they go to quarantine with this reason. 4,997 are published. The total differs from the source by exactly these 3. The billing team gets the list.
+u: Doubled or missing key -> stop | Few bad rows -> quarantine | An unusual number of rows -> warn, and stop if it is extreme | The rule fails each day -> correct the source or the rule | dbt project -> dbt tests, Spark -> expectations, other tools -> Great Expectations or Soda
+# quality-q-a-user-says-the-report-is-wrong-what-do-you-do
+w: This tests your attitude and your method. The user has seen something strange. Until you know the reason, it is an open question, not a mistake of the user.
+y: If you answer "the report is right", the user will use Excel next time. If you find and explain the reason, trust grows.
+h: Thank them and ask for one number, date and filter | Ask where the other number comes from | Compare the definitions | Go back: report, mart, staging, source | Find the first step where the number changes | Tell the user what you know and when you will know more | Fix it, reload the days, add a test | Tell them it is done
+x: The report shows 412 trips, and the user counts 430. The report leaves out 18 cancelled trips. Both are right. The title changes from "Trips" to "Completed trips", and a second number shows the cancelled ones.
+u: Different definition -> clear name and description | Old data -> show the time of the last refresh | Error in the logic -> fix it, and inform all users | Error in the source -> tell the owner, and mark the report until it is fixed
+# quality-q-what-is-the-difference-between-data-governance-and-data-management
+w: Data governance decides: who owns the data, what a term means, who may see it, how long it is kept. Data management does: it builds, stores, protects and checks the data.
+y: Without governance, engineers must guess the rules. Without management, the rules are only a document.
+h: Governance names an owner for each area | The owner decides on definitions and access | The rules are written in a catalog | Management builds them into pipelines, rights and checks | Reports show if the rules are followed | Problems go back to the owner
+x: Governance: "Patient contact data is deleted 7 years after the last visit. The owner is Ms. Lee." Management: a monthly job deletes 1,204 records, writes a log and sends the count to Ms. Lee. (The number of years is an example. The real one depends on the law.)
+u: A question of who, what or why -> governance | A question of how -> management | Two teams argue about a definition -> governance | A backup fails -> management | A small company -> one person can do both, but write the decisions down
+o: Data governance sets the rules for data, and data management carries them out.
+# quality-q-how-would-you-build-a-data-quality-framework-for-200-tables
+w: A framework means that the checks work in the same way for all tables. You do not write 200 separate scripts. You write a few general rules and a list of where to use them.
+y: 200 tables with full checks at once is too much work, and too many alarms make people blind. You need an order.
+h: Give each table a class: critical, normal, low | All tables: freshness and row count | Critical tables: keys, references, business rules | Store the rules as rows in a table or as YAML | One engine reads the rules and creates the SQL | All results go to one table | A dashboard shows it, and alerts go to the owner | Review each month: remove rules that only make noise
+x: Rule row: table claims, column claim_id, type unique, severity stop, owner billing. The engine creates: SELECT claim_id FROM claims GROUP BY claim_id HAVING COUNT(*) > 1. Month one: 20 critical tables with 120 rules, and 180 tables with 2 rules each.
+u: You use dbt -> dbt tests are the engine already | You use Databricks -> expectations | Mixed systems -> Great Expectations, Soda or your own small engine | More than a few alarms a day -> raise the limits or change the severity
+# cdc-q-what-is-the-difference-between-scd-type-1-and-type-2
+w: SCD means Slowly Changing Dimension. Type 1 overwrites the old value. Type 2 keeps the old row and adds a new one, with start and end dates.
+y: The choice changes old reports. With Type 1, last year's sales move to the customer's new region. With Type 2, they stay where they were.
+h: Type 1: find the row by its key | Type 1: write the new value, the old one is gone | Type 2: find the current row | Type 2: set its end date | Type 2: insert a new row with start date and is_current = true | Type 2: facts store the key of the version that was valid
+x: Customer 7 moves from North to South on June 10. Type 1: one row, South. All old sales now count for South. Type 2: two rows, North until June 10 and South after it. Sales in May still count for North.
+u: Correction of a mistake -> Type 1 | Reports by the value of that time -> Type 2 | Only the previous value is interesting -> Type 3 | Different columns need different rules -> mix them in one table | The business does not know -> show both reports as an example
+o: SCD stands for Slowly Changing Dimension, and the types describe how we store a changed value.
+# cdc-q-how-would-you-set-up-cdc-from-sql-server-to-snowflake
+w: CDC means Change Data Capture: you read only the changes (insert, update, delete) from the source, usually from its transaction log, and apply them to the target.
+y: A full copy of 80 million rows each day loads the source and takes hours. With CDC only 200,000 changes move, and you also see deleted rows.
+h: Turn on CDC in SQL Server for the tables | Make one full first copy and note the log position (LSN) | Read the changes from this position | Write them as files or messages, then into a staging table in Snowflake | Keep the newest change for each key | MERGE: insert, update, or mark as deleted | Save the new position | Compare counts and sums each day
+x: Order 55 has 3 changes in one hour: insert, update, update. In staging there are 3 rows. ROW_NUMBER by key and sequence keeps the last one. MERGE writes one row. Order 60 comes with the operation "delete", and it gets is_deleted = true.
+u: You need deletes and little load on the source -> log-based CDC | You have only a changed date -> watermark, but no deletes | You do not want to build it -> a tool such as Fivetran, Qlik or Debezium | A small table -> full copy each night | CDC stopped longer than the log is kept -> new full copy
+o: CDC stands for Change Data Capture, which means reading only the inserts, updates and deletes from the source.
+# cdc-q-how-do-you-handle-a-cdc-event-that-arrives-late
+w: A late event is one that arrives after newer data is already loaded. It is late in arrival, not in time: it has an old event time.
+y: If you simply write it, an old value replaces a new one. The table is then wrong, and nothing shows an error.
+h: Each event has a sequence number from the source | Load all events into a raw table first | Type 1: update only if the sequence of the event is higher than the one in the table | Type 2: find the affected keys | Delete their versions, and build them again from the raw events in the right order | Correct facts that pointed to a wrong version
+x: Table: city = Oslo, sequence 12. A late event arrives: city = Rome, sequence 9. 9 is lower than 12, so Type 1 ignores it. In Type 2, the history was Lima (until 12) and Oslo. Now it is Lima, Rome (9 to 12), Oslo.
+u: Only the present matters -> compare the sequence and ignore | History matters -> rebuild the key from raw events | Many late events -> find the reason, maybe a partition or a time zone | No sequence in the source -> use the commit time or the log position, not the arrival time
+# cdc-q-how-do-you-check-that-a-type-2-table-is-correct
+w: A Type 2 table is correct if, for each key, exactly one version is valid at each moment. So there are no overlaps, no unwanted gaps, and only one current row.
+y: An error here multiplies. If a customer has two current rows, every sale of this customer is joined twice, and revenue doubles.
+h: Test 1: count current rows for each key, more than one is an error | Test 2: with LEAD, compare valid_to with the next valid_from, to find overlaps and gaps | Test 3: valid_from must be before valid_to | Test 4: current rows are equal to the source | Run these tests before the facts are built | Stop the load if one fails
+x: Customer 7: version 1 from January 1 to June 10, version 2 from June 8, open. Overlap: June 8 to June 10. A sale on June 9 finds both versions and appears twice. The LEAD test shows it: 2026-06-08 is before 2026-06-10.
+u: Two current rows -> the source had duplicates, or two loads ran at the same time | Gaps -> the row was deleted and came back, ask if that is correct | Differences to the source -> look for missed changes | You use dbt -> snapshots, plus these tests
+# streaming-q-how-is-structured-streaming-different-from-batch-processing
+w: Batch processing takes a fixed amount of data, calculates and ends. Structured Streaming is the part of Spark for data without an end. You write almost the same code, and Spark applies it to new data again and again.
+y: A batch job does not know what it has already done, so you must tell it. A stream remembers its position. But it must also handle data that arrives late.
+h: Spark looks for new data | It writes the offsets of this small batch to the checkpoint | It processes it like a small batch | It updates its state, for example counts for each window | It writes the result | It notes that the batch is finished | It starts again, as the trigger says
+x: Batch: read the file of June 10, count trips, end. Stream: at 10:00:00 it processes 120 events, at 10:00:10 the next 95. The count for the window 10:00 to 10:10 grows from 120 to 215. After a crash it continues with the next event.
+u: Fresh data in seconds or minutes -> stream | Fresh data once an hour -> streaming code with trigger availableNow | A full history once -> batch | Joins with old data or complicated corrections -> batch is easier
+o: Batch processes a fixed set of data and ends, while Structured Streaming keeps processing new data as it arrives.
+# streaming-q-how-do-you-handle-late-data
+w: Late data is an event that arrives some time after it happened. Event time is when it happened. Processing time is when you received it. A watermark is the rule for how long you wait.
+y: A phone without network sends its events an hour later. If you count by arrival, they land in the wrong hour. If you wait forever, the memory fills up, and no result is final.
+h: Measure the delay of real events | Group by event time in windows | Set the watermark, for example 30 minutes | Spark takes the highest event time it has seen and subtracts 30 minutes | Windows before this point are closed and removed from memory | Later events for them are dropped | A nightly batch corrects from the raw data
+x: The highest event time is 10:40, and the watermark is 30 minutes: 10:10. The window 10:00 to 10:10 closes. An event of 10:12 that arrives now still counts. An event of 10:05 is too late for the stream, and the night job adds it.
+u: 99% arrive within 10 minutes -> a watermark of 20 to 30 minutes | Numbers must be exactly right -> stream for the quick view, batch for the final one | Very long delays -> keep the raw data, and correct with MERGE | You need results at once -> update mode, and tell the users that numbers can change
+o: Late data means an event arrives after the time it belongs to.
+# streaming-q-your-stream-is-slower-than-the-incoming-data-what-do-you-do
+w: A stream is stable if it processes data at least as fast as it arrives. If not, the waiting data grows, and results get older and older.
+y: More machines are not always the answer. If the write to the target takes most of the time, more cores for reading do not help.
+h: Open the streaming page in the Spark UI | Compare input rate and processing rate | Look at the time for each part of a batch | Find the slowest: read, shuffle, state, write | Limit the size of a batch, so it stays stable | Repair the slow part | Then add cores or partitions
+x: Input: 10,000 rows a second, processing: 7,000. A batch takes 50 seconds, and 40 of them are the MERGE. With a condition on the last 3 days, the MERGE takes 12 seconds. The batch takes 22 seconds, so about 16,000 rows a second. The stream catches up.
+u: The write is slow -> smaller MERGE, larger files, less often | The shuffle is slow -> fewer, better sized partitions | The state is huge -> shorter watermark, RocksDB state store | Kafka is the limit -> more partitions | Only a short peak -> let it catch up, with maxOffsetsPerTrigger
+# streaming-q-how-do-you-change-a-streaming-job-in-production-safely
+w: A running stream has a memory: the checkpoint with offsets and state. Some code changes fit the old memory, others do not.
+y: If you change a window from 10 to 5 minutes and start with the old checkpoint, the job fails or gives wrong results. If you delete the checkpoint, it starts from another position, and you get gaps or doubles.
+h: Ask if the change touches the state: grouping, window, join, deduplication | If not, stop, deploy and start with the same checkpoint | If yes, start a second stream with a new checkpoint and a new target table | Let it read from a known offset or from Bronze | Compare both results | Move the readers to the new table | Stop the old stream, and keep it for some days
+x: Change 1: a new filter on status. The old checkpoint is fine. Change 2: the window goes from 10 to 5 minutes. Stream B writes to a new table for 2 days. The totals for each hour are equal. The dashboard moves on Thursday at 9:00.
+u: Filter, new simple column -> same checkpoint | Grouping, window, number of state partitions -> new checkpoint | A small risk of doubles -> target with MERGE | The change is urgent -> still note the last offset before you stop
+# cloudwh-q-how-do-you-choose-a-distribution-key
+w: In a warehouse with many nodes, the distribution key decides on which node a row is stored. Rows with the same value go to the same node.
+y: A join needs matching rows on the same node. If they are not there, the warehouse must send them over the network, and that is slow. If too many rows are on one node, all others wait for it.
+h: Find the largest join in your queries | Take its key as a candidate | Check: many different values? | Check: evenly spread, few NULLs? | Check: is it not used mainly as a filter for one value? | Use the same key on both large tables | Copy small tables to all nodes | Load, and measure the skew
+x: 60 parts and 600 million rows. With customer_id, each part has about 10 million. With status (3 values), at most 3 parts have data, with 200 million each, and 57 have nothing to do. The query is as slow as the fullest part.
+u: Two big tables with the same join -> KEY or HASH on it | Small dimension -> ALL or REPLICATE | Staging table -> EVEN or ROUND_ROBIN, because it loads fastest | A date -> do not distribute on it, because one day would then be on one node
+o: A distribution key decides which node stores each row in a parallel warehouse such as Redshift or Synapse.
+# cloudwh-q-a-redshift-query-is-slow-how-do-you-find-the-reason
+w: Slow can mean two things: the query waits, or the query works. The plan and the system tables of Redshift show which one it is.
+y: If a query waits in the queue, a better sort key changes nothing. So the first step saves a lot of useless work.
+h: Compare queue time and run time | Read EXPLAIN | Look for DS_BCAST_INNER or DS_DIST_BOTH: large tables travel | Look at the rows scanned and the rows returned | Check the skew between slices | Check if statistics are old | Change one thing and measure
+x: Total 45 seconds: 40 in the queue, 5 running. The reason: 30 dashboards refresh at 8:00. You move them to different times or use concurrency scaling. Another query runs 90 seconds and scans 2 billion rows for one day, because the table is sorted by customer and not by date.
+u: Waiting -> workload management, other times, concurrency scaling | Much data travels -> distribution key | Much data is scanned -> sort key, filter without a function | One slice has more -> another key | The plan estimates wrong numbers -> ANALYZE | Many deleted rows -> VACUUM
+# cloudwh-q-dedicated-or-serverless-sql-pool-in-synapse
+w: Both are SQL engines in Azure Synapse. A dedicated pool is a reserved warehouse with its own storage. A serverless pool has no tables of its own and reads files in the data lake.
+y: You pay in different ways. Dedicated costs money for each hour that it is on. Serverless costs money for the amount of data that a query reads.
+h: Dedicated: you choose a size (DWU) and load the data | It is spread over 60 distributions | You can pause it, then compute costs nothing | Serverless: you write SELECT with OPENROWSET on Parquet files | Synapse gives the compute | The bill is for the data processed
+x: 1 TB of Parquet, and one person looks at it twice a week, reading 20 GB each time: serverless costs cents. 200 people with dashboards all day would read the same files thousands of times: a dedicated pool is cheaper and faster.
+u: First look at files, few queries -> serverless | Many fast, repeated queries -> dedicated | Only daytime use -> dedicated with pause at night | A new project -> compare with a Fabric warehouse, because Microsoft puts new features there
+# cloudwh-q-how-would-you-migrate-a-redshift-warehouse-to-snowflake
+w: You move data, table definitions, SQL and users from Redshift to Snowflake. The data is the easy part. The SQL, the jobs and the reports need the most time.
+y: Both speak SQL, but not exactly the same. Some functions behave differently, and rounding or time zones can change totals.
+h: List tables, jobs, reports and users | Order by business area | UNLOAD from Redshift to S3 as Parquet | COPY INTO Snowflake | Remove DISTKEY and SORTKEY, they are not needed | Convert the SQL, best into dbt with tests | Run both and compare counts and sums | Switch one area after the other
+x: Finance: 30 tables, 400 GB. Unload and load take 1 hour. The SQL takes 3 weeks. In the comparison, June differs by one day of sales: Redshift stored UTC, and Snowflake used local time. After the correction, the totals are equal for one month-end.
+u: Same function, other name -> automatic conversion | Stored procedures -> rewrite and test by hand | Very large, frequently filtered table -> maybe a clustering key later | Unused tables -> do not move them
+# excel-q-what-is-the-difference-between-vlookup-index-match-and-xlookup
+w: All three are Excel functions that search for a value and return something from the same row, for example the price for a product code.
+y: Many reports depend on them. A lookup that breaks when somebody adds a column gives wrong numbers without a message.
+h: VLOOKUP searches the first column of a range and returns the column with a number, for example the 3rd | MATCH finds the position, and INDEX returns the value at this position | XLOOKUP gets the value, the search column and the result column | It looks for an exact match by default | It can return your own text if nothing is found
+x: =XLOOKUP(A2, Products[Code], Products[Price], "not found"). With VLOOKUP: =VLOOKUP(A2, Products, 3, FALSE). If someone adds a column at position 2, the 3rd column is no longer the price. If you forget FALSE, VLOOKUP uses an approximate match and can return a wrong price.
+u: Excel 2021, 2024 or Microsoft 365 -> XLOOKUP | A file for people with old Excel -> INDEX and MATCH | Many lookups on large data -> Power Query merge, or a data model | You need the sum of several matches -> SUMIFS, because a lookup returns only the first one
+# excel-q-how-do-you-automate-a-monthly-excel-report
+w: Automating means that Excel repeats the same steps by itself: get files, clean them, combine them, update the report. The tool for that is Power Query.
+y: Copy and paste takes hours each month, and each time a mistake can happen. Nobody can check later what was done.
+h: Save each monthly file in one folder | Power Query: Get Data, From Folder | Clean one example file, and the same steps are used for all | Load the result as a table or into the data model | PivotTables and charts use this table | Next month: add the file, press Refresh All | A check sheet shows rows and totals for each file
+x: 12 files with 5,000 rows each. In July you add file 7 and press Refresh. The check sheet shows: June 5,012 rows, July 4,987, total equal to the accounting system. Before: 3 hours. Now: 5 minutes, plus reading.
+u: Combine and clean files -> Power Query | Steps such as sending or formatting -> Office Scripts or VBA | More than one million rows -> data model, or a database | Many people need it -> Power BI
+# excel-q-how-do-you-check-a-large-spreadsheet-for-errors
+w: You look for errors in a systematic way: data, formulas and result. Not each cell, but the places where errors usually hide.
+y: Large spreadsheets often contain mistakes, and Excel does not warn you. A number typed over a formula looks the same as a formula.
+h: Compare the number of rows and the total with the source | Look for blanks and duplicates | Look for numbers stored as text, because SUM ignores them | Show formulas, or use Go To Special, to find constants between formulas | Check the ranges: does SUM include the last row? | Calculate three rows by hand | Ask a colleague to look
+x: Column F has 500 formulas. Go To Special, "Constants", marks cell F217: a typed 1,200. In March someone corrected a value by hand. Since April the formula would give 1,350. The yearly total was wrong by $150 in each month since then.
+u: Total is too low -> text numbers or a range that is too short | Total is too high -> duplicates | An error only in some months -> typed values | An important file -> protect cells, and keep versions
+# excel-q-when-should-a-company-stop-using-excel-for-a-process
+w: Excel is a personal tool for calculation. A process needs one truth, rights, history and checks. At some point, the file becomes a risk.
+y: Files are copied. After some months there are "final", "final2" and "final_new". Nobody knows which one is right, and a mistake has no trace.
+h: Ask how many people change it | Ask how large it is and how fast it grows | Ask what a mistake would cost | Ask if it contains private data | If two answers worry you, plan a change | Move the data and rules to a database | Give people a form for input and a report for reading | Excel can still read the result
+x: The price list has 14 versions with 6 editors. One old version caused wrong prices for 3 days. New: one table, a small form, a log of who changed what, and Excel connects to it for analysis.
+u: One person, one-time question -> Excel | A few people, simple list -> a shared list or a Google or Excel online file | Many people, important rules -> database with a form | Only reading -> Power BI report
+# viz-q-how-do-you-build-a-dashboard-for-a-new-team
+w: A dashboard is a page that helps people to decide something regularly. So you begin with the decision and the people, not with the data you have.
+y: Dashboards are often built once and then forgotten. The reason is usually that they show what is available, not what is needed.
+h: Talk to the users: what do you decide, how often? | Ask: what would you do if this number were red? | Choose 3 to 5 KPIs with exact definitions | Draw it on paper | Check the data | Build a small version | Watch a person use it, and stay silent | Improve | After a month, look at the usage
+x: Operations decides at 7:00 where to send extra crews. KPIs: open trips, crews on duty, late trips, each by station. Someone also wants the yearly revenue. The question "what would you do with it at 7:00?" gets no answer, so it goes to another report.
+u: Daily work -> few numbers, very current | Management -> trend and target | Analysis -> filters and details | No decision behind a number -> leave it out
+# viz-q-sales-fell-by-12-how-do-you-analyze-it
+w: You are asked for the reason behind a change. The method is to split sales into parts until you find the part that moved.
+y: "Sales fell" is not a cause. Fewer customers, fewer orders and lower prices need three different reactions.
+h: Check the data and the definition | Compare with last year | Sales = customers x orders per customer x value per order | See which factor changed | Split this factor by region, product and channel | Look at the date when it started | Ask the people in this area | Recommend something, with a number
+x: Last year: 10,000 customers x 2 orders x $50 = $1,000,000. Now: 10,000 x 2 x $44 = $880,000, so -12%. Only the value per order fell. By product: a 20% discount on the best seller since May 1. It did not bring more orders. Recommendation: end the discount, or test a smaller one.
+u: Fewer customers -> look at marketing, competition, lost customers | Fewer orders for each customer -> look at availability and satisfaction | Lower value -> look at discounts and product mix | Everything fell -> look at data, season, market
+# viz-q-how-do-you-present-to-people-who-do-not-like-numbers
+w: You bring the message, not the analysis. People who do not like numbers still like clear decisions and real examples.
+y: Ten charts with percentages make people quiet, but not convinced. One picture that they remember changes something.
+h: Write the message in one sentence | Choose one chart that shows only this | Round the numbers | Translate them into something from daily life | Tell one real case | Say what you need from them | Keep details for questions
+x: Not: "The unbilled rate is 9.87% with a peak in Q2." But: "Every tenth trip is never billed. That is like one crew working one shift each week for free." Then one bar chart, then: "I need your OK to change the form at station 7."
+u: They look confused -> stop and ask what is unclear | They ask for the method -> show the second page | They doubt the number -> show one case they know | The result is uncertain -> say it simply: "we are quite sure, but not certain"
+# viz-q-two-teams-define-active-customer-differently-what-do-you-do
+w: A KPI (Key Performance Indicator) needs one name, one formula and one owner. Here one name has two formulas.
+y: In the meeting, marketing says 50,000 and finance says 31,000. The discussion is then about the number and not about the customers.
+h: Write both formulas | Calculate both on the same day | Show how many customers are in both, and how many only in one | Ask what each team decides with it | Give two clear names | Decide which one the company report uses | Put both into the shared model | Announce the change with a date
+x: Opened the app in 30 days: 50,000. Paid in 90 days: 31,000. In both: 27,000. So 23,000 people use the app but do not pay, and that is interesting in itself. Names: "active users (30 days)" and "paying customers (90 days)".
+u: Different purposes -> two names | One is just older -> replace it, and show both for some months | They cannot agree -> the owner of the company report decides | It was a mistake in the code -> correct it and say so
+# finance-q-what-data-do-you-need-to-judge-a-credit-customer
+w: Judging a credit customer means to estimate two things: can the person pay, and does the person usually pay? You need data for both.
+y: Income alone is not enough. A person with a high income can have many debts. A person with a low income can be very reliable.
+h: Application: income, job, family, size of the loan | Existing debts: from a credit bureau | Payment history: late or on time | Behavior: how much of the credit limit is used | Bring each history to one row for each customer | Mark "no history" separately | Join everything to the application | Check that all data was known at the time of the decision
+x: Income $4,000 a month, existing payments $900, new payment $500. Debt-to-income = 1,400 / 4,000 = 35%. Two late payments in 24 months, 85% of the card limit is used. The high use is a warning sign, even though the income is good.
+u: Many bureau records for one person -> aggregate before the join, or rows multiply | No history -> own flag, not zero | Sensitive features, such as origin -> not allowed for the decision | Data from after the decision -> leakage, leave it out
+# finance-q-explain-pd-lgd-and-ead
+w: PD is the Probability of Default: how likely it is that the customer stops paying. LGD is Loss Given Default: which share is lost. EAD is Exposure at Default: how much is owed at that time.
+y: A bank expects some losses. It must include them in the price and keep money for them. The three numbers give the expected loss.
+h: Estimate PD from similar customers of the past, often for 12 months | Estimate EAD: the open amount, plus a part of an unused limit | Estimate LGD: 1 minus the share that comes back, for example from selling the car | Multiply: expected loss = PD x LGD x EAD | Add it up over all loans
+x: Loan of $25,000, PD 2%, LGD 40%. Expected loss = 0.02 x 0.40 x 25,000 = $200. For 1,000 such loans: about $200,000 a year. For a mortgage, LGD is lower, because the house can be sold.
+u: A higher PD -> higher interest or rejection | A higher LGD -> ask for security | Credit cards -> EAD is difficult, because people use more of the limit before they default | Accounting rules (IFRS 9 or CECL) -> expected loss over a longer time
+o: PD is probability of default, LGD is loss given default, and EAD is exposure at default.
+# finance-q-why-do-banks-often-prefer-logistic-regression
+w: Logistic regression is a model that adds up weighted features and turns the sum into a probability between 0 and 1. A credit scorecard is often made from it.
+y: In the USA, a bank must tell a rejected person the main reasons. The model must also be checked by an independent team. Simple models make both easier.
+h: Put each feature into groups, such as age 25 to 34 | Give each group a value for its risk (weight of evidence) | The model learns one weight for each feature | Turn the result into points | Add the points of a customer | Compare with the limit | The features with the fewest points are the reasons
+x: Points: income 40, payment history 20 of 80, use of the limit 10 of 60. Total 70, and the limit is 100. The reasons for the rejection are clear: payment history and use of the limit. AUC is 0.76. Boosting reaches 0.78.
+u: Reasons and audits matter -> logistic regression | A small gain is worth a lot of money -> boosting with SHAP and careful documentation | Fraud detection -> boosting is common, speed and accuracy matter more | Always -> build both, to know what the simplicity costs
+# finance-q-the-default-rate-rises-how-do-you-analyze-it
+w: The default rate is the share of loans that are not paid back as agreed. A vintage is a group of loans that started in the same month or quarter.
+y: The total rate mixes old and new loans. If the bank grew quickly, there are many young loans, and the rate can look good although the new ones are bad.
+h: Check if the definition changed | Build vintages, and compare them at the same age | Split by channel, product, region and score band | Ask: more risky customers, or worse payment at the same score? | Look at rules that changed | Look at the economy | Suggest one step, and calculate its effect
+x: Default after 6 months: loans from January 1.8%, from April 1.9%, from July 3.4%. By channel, only the online partner rose, from 2% to 6%. In June, the rule for income proof was relaxed there. Suggestion: bring the rule back for this channel.
+u: All vintages rise at the same time -> economy or collection process | Only new vintages -> new rules or a new channel | Same score, more defaults -> the model is old | The mix changed -> a business decision, not a model error
+# sas-q-what-is-the-difference-between-the-data-step-and-a-proc-step
+w: A SAS program has two kinds of blocks. A DATA step creates or changes a dataset. A PROC step (procedure) calls a finished tool that sorts, counts, analyzes or prints.
+y: If you know which block does what, you can read most SAS programs. Many interview questions build on this difference.
+h: DATA step: SAS reads one row | It runs your statements for this row | It writes the row to the new dataset | It goes to the next row until the end | PROC step: SAS reads the whole dataset | It runs the procedure with your options | It gives a report or an output dataset
+x: data want; set have; bmi = weight / (height ** 2); run; calculates a value for each patient. proc means data=want mean; class sex; var bmi; run; shows the average for each group.
+u: New variable, filter, IF rules -> DATA step | Sorting -> PROC SORT | Counts -> PROC FREQ | Average, minimum, maximum -> PROC MEANS | Joins in SQL style -> PROC SQL | Tables for a study report -> PROC REPORT
+# sas-q-merge-or-proc-sql-for-a-join
+w: Both combine datasets. MERGE in the DATA step puts rows side by side, by a BY variable. PROC SQL does a join, as in a database.
+y: For simple cases the result is equal. For many-to-many it is not, and SAS writes only a note, not an error.
+h: MERGE: sort both datasets by the key | It goes through both in parallel | With IN= you see from which dataset a row comes | Rows without a partner stay, unless you remove them | PROC SQL: you write the join and its condition | No sorting is needed | All matching pairs are created
+x: Patient 1 has 2 visits and 3 medicines. MERGE BY patient gives 3 rows: row 1 with row 1, row 2 with row 2, and visit 2 is repeated for the third medicine. SQL gives 2 x 3 = 6 rows. For "all combinations", only SQL is right.
+u: One-to-one or one-to-many -> both work | Many-to-many -> PROC SQL | Join on a date range -> PROC SQL | Data is already sorted and you need special logic for each row -> MERGE | The log says "repeats of BY values" -> stop and check
+# sas-q-what-do-you-check-in-the-sas-log
+w: The log is the report that SAS writes for each run: what it read, what it wrote and what was strange. There are errors, warnings and notes.
+y: A program can end without an ERROR and still be wrong. Many real problems are written only as a NOTE.
+h: Search for ERROR | Search for WARNING | Search for "uninitialized": a variable name is probably wrong | Search for "converted": a type problem | Search for "repeats of BY values": a risky merge | Search for "missing values were generated" | Compare the number of rows read and written
+x: "NOTE: Variable AGEE is uninitialized." You wrote agee and not age. SAS created an empty variable and continued. The filter age group is then empty for everyone. "NOTE: 254 observations read, 251 written": 3 patients were removed. Is that right?
+u: One program -> read the log completely | Many programs -> a small program that searches all logs | A clinical study -> the log must be clean, and each accepted note has a reason
+# sas-q-how-would-you-move-a-sas-program-to-r-or-python
+w: You rebuild a program in another language, and the result must stay the same, or each difference must be explained.
+y: SAS, R and Python have different rules for missing values, rounding and percentiles. The code can look equal and give other numbers.
+h: Run the SAS program and save its output as the expected result | Understand each step, and draw the flow | Rebuild one step | Compare the result with SAS | Go to the next step | Write down each difference with its reason | Let a second person check | Keep both for some time
+x: In SAS, a missing number is smaller than all numbers. "if value < 10" also takes missing ones: 48 rows. In R, NA < 10 is NA, and filter() removes it: 41 rows. The 7 rows are the missing ones. You decide what is right, and you write it down.
+u: Different quartiles -> choose the same method (type = 2 in R is the default definition of SAS) | Different rounding -> SAS rounds 0.5 up, R rounds to the even number | Dates look wrong -> SAS counts days from 1960, R and Python from 1970 | A study -> follow the validation rules of the company
+# research-q-what-is-the-difference-between-sdtm-and-adam-in-a-study
+w: SDTM (Study Data Tabulation Model) holds the data that was collected. ADaM (Analysis Data Model) holds the data that is ready for the statistical analysis. Both are CDISC standards.
+y: If you mix both, nobody knows if a value was measured or calculated. The separation makes a study easy to check.
+h: Data from the forms is mapped to SDTM | One dataset for each topic: DM, AE, VS, LB | ADaM takes SDTM and adds derived values | ADSL has one row for each subject, with treatment and populations | Other ADaM datasets have one row for each analysis value | The tables come directly from ADaM
+x: VS: subject 1003, systolic pressure, visit 2, 134. ADVS: the same value as AVAL = 134, with BASE = 146, CHG = -12, and ANL01FL = "Y", which marks it for the analysis.
+u: "What did the clinic measure?" -> SDTM | "Why is this number in the table?" -> ADaM | A new derived variable -> ADaM | A comment that fits no domain -> supplemental qualifiers (SUPP--) in SDTM
+# research-q-what-does-a-clinical-data-manager-do
+w: A clinical data manager takes care of the data of a study, from the first form until the database is locked.
+y: Decisions about patients and medicines depend on this data. Errors must be found while the clinic can still check the patient file.
+h: Before: help to design the forms (CRF) and write the data management plan | Before: define automatic checks | During: look for missing and strange values | During: send queries to the clinics and follow them | During: code events with MedDRA and medicines with WHODrug | End: compare safety data, close all queries | End: lock the database
+x: The visit date is June 1, and the consent date is June 3. A study visit before the consent is not allowed. The check creates a query. The clinic looks in the file: the consent was on May 30, a typing error. It is corrected, with a trace of who changed it and why.
+u: A value is missing -> query | A value is impossible -> automatic check at entry | A value is strange but possible -> query, no change by yourself | After the lock -> formal unlock, or document it
+# research-q-what-is-meddra-and-why-is-it-needed
+w: MedDRA means Medical Dictionary for Regulatory Activities. It is a dictionary with standard terms for side effects and illnesses.
+y: Ten clinics write ten different words for the same thing. If you count the original texts, each group is small, and a real safety signal can stay hidden.
+h: The clinic writes a text, such as "bad headache" | Coding finds the lowest level term (LLT) | It belongs to a preferred term (PT): Headache | The PT belongs to groups (HLT, HLGT) | At the top is the system organ class (SOC): Nervous system disorders | Tables count patients by SOC and PT
+x: "Bad headache", "head pain" and "headache since morning" become the PT Headache. The table shows: Nervous system disorders 14 patients, of them Headache 9, Dizziness 6. One patient can have both, so 9 + 6 is more than 14.
+u: Counting events in tables -> PT and SOC | Looking for a topic over several terms -> SMQ, a ready group of terms | Medicines -> WHODrug, not MedDRA | A new version comes -> use one version for the study, and note it
+# research-q-a-value-looks-wrong-after-database-lock-what-do-you-do
+w: Database lock means that the study data is closed. After it, nobody may change it without a formal process.
+y: After the lock, the results become known. If someone could still change data, nobody could trust the study.
+h: Do not change the value, also not in your program | Write down what you found, with subject, visit and value | Check which tables use it, and how much they change | Tell the lead statistician and data management | They decide: unlock, or document | If unlocked: correct at the source, lock again, run everything again | Ask why the checks did not find it
+x: Weight 700 kg, probably 70.0. The group has 240 people. The mean changes from 81.2 to 78.6 kg. The dose does not depend on weight, and the main result does not change. The team documents it and adds an analysis without this value.
+u: The main result is affected -> unlock is likely | Only a side table -> often documented | It concerns safety -> inform at once | You are not sure -> report it anyway, deciding is not your task alone
+# rwe-q-what-is-the-difference-between-rwd-and-rwe
+w: RWD means Real-World Data: information from normal care, not from a trial. RWE means Real-World Evidence: a conclusion that you draw from this data with a good method.
+y: The data was collected for bills or for treatment, not for research. So it has gaps, and the groups are not random. Without a method, it can lead to false conclusions.
+h: Start with a clear question | Choose a source: claims, patient records, registry | Check if it contains what you need | Define the group, the start date and the outcome | Compare similar people | Test how stable the result is | Report the limits | Only then call it evidence
+x: RWD: 2 million claims with codes, dates and prices. RWE: "Patients who started drug A had 12% fewer hospital stays in one year than similar patients who started drug B, 95% confidence interval 5% to 18%."
+u: Costs and prescriptions -> claims | Laboratory values and notes -> patient records | A rare disease -> registry | Proof that a new drug works -> usually a random trial, RWE adds to it
+o: RWD stands for Real-World Data and RWE for Real-World Evidence.
+# rwe-q-how-would-you-find-new-users-of-a-drug-in-claims-data
+w: A new user is a person who starts a drug and did not take it before. The washout period is the time before the start in which you check that there was no earlier use.
+y: People who have taken a drug for years are those who tolerate it. If you mix them with beginners, the drug looks safer than it is.
+h: Collect the codes of the drug (NDC) | Find the first fill for each person: the index date | Look at the 12 months before | Require: no earlier fill | Require: insured without a gap | Require a fitting diagnosis | Count how many people are left after each step
+x: 50,000 people have a fill. 38,000 were insured in the 12 months before. 21,000 of them had no earlier fill. 17,500 also have the diagnosis. One person has a first fill on March 3 but was insured only since January, so we cannot know, and we leave them out.
+u: A drug for a long illness -> 12 months of washout or more | A short treatment, such as an antibiotic -> shorter | Many people have gaps in insurance -> allow small gaps, for example 30 days, and say so | Free samples or cash -> not visible in claims, mention it as a limit
+o: A new user is someone who starts the drug and had no earlier use in a defined period.
+# rwe-q-how-do-you-compare-two-treatments-without-a-trial
+w: Without a trial, doctors choose the treatment. So the groups are different from the start. You must make them comparable with a method.
+y: Example: the stronger drug goes to more ill people. Then it looks as if the stronger drug makes people ill. This is called confounding by indication.
+h: Compare two active drugs, not drug against nothing | Take only new users | Start the clock for both at the first fill | Calculate the propensity score: the probability to get drug A, from age, illnesses and costs | Match or weight people with similar scores | Check the balance | Compare the outcome, for example with a Cox model | Change the rules and see if the result stays
+x: Before matching: mean age 68 and 59, heart disease 40% and 22%. After matching: 63 and 63, 30% and 31%. Hazard ratio 0.88 (0.80 to 0.97): about 12% lower risk. With a shorter follow-up time it is 0.90, so the result is stable.
+u: Balance is good (standardized difference below 0.1) -> continue | Balance is bad -> other variables, or weighting | An important reason is not in the data -> say it, and calculate how strong it would have to be (E-value) | You can still do a trial -> the trial is better
+# rwe-q-explain-icer-and-qaly-to-a-manager
+w: QALY means Quality-Adjusted Life Year: one year in full health. ICER means Incremental Cost-Effectiveness Ratio: the extra cost for one extra QALY.
+y: Medicines help in different ways: some give more time, some give a better life. QALY puts both on one scale, so a payer can compare.
+h: Give each state of health a value from 0 (dead) to 1 (full health) | Multiply it by the years | Do this for both treatments | Extra cost = cost of the new one minus the old one | Extra QALYs = new minus old | ICER = extra cost / extra QALYs | Compare it with a limit
+x: New: $45,000 and 3.2 QALYs. Old: $25,000 and 2.8 QALYs. ($45,000 - $25,000) / (3.2 - 2.8) = 20,000 / 0.4 = $50,000 for each QALY. If the payer accepts up to $100,000, this is good value.
+u: New is better and cheaper -> choose it, no ICER needed | New is worse and more expensive -> reject | Better but more expensive -> ICER | The assumptions are uncertain -> sensitivity analysis | Remember -> some countries and US programs limit the use of QALYs
+o: QALY stands for Quality-Adjusted Life Year, and ICER for Incremental Cost-Effectiveness Ratio.
+# lc-q-what-is-langchain-and-when-would-you-use-it
+w: LangChain is an open-source library for applications with language models. It has ready parts for prompts, models, document loading, search and tools. LangGraph, from the same team, controls longer flows with steps, loops and memory.
+y: Many AI applications need the same parts. With a library you do not write each connection yourself. But a library also adds a layer that you must understand when something fails.
+h: Choose a model connection | Write a prompt template with placeholders | Load documents and split them | Connect a retriever | Define tools as functions | Create an agent, or a graph with steps | Log each step, for example with LangSmith | Test with your own set
+x: A policy assistant: loader for PDF, splitter, vector store, retriever, prompt, model. With LangChain that is perhaps 40 lines. A script that summarizes one text needs 5 lines with the plain client of the provider, and LangChain would add nothing.
+u: One call to a model -> plain client | Search, tools and several models -> LangChain | Steps with loops, approval by a person, restart after a failure -> LangGraph | Mainly document search -> also look at LlamaIndex | You must control every detail -> your own small code
+# lc-q-how-does-natural-language-to-sql-work
+w: Text-to-SQL means that a model translates a question into a database query. Your program checks and runs the query and shows the result.
+y: Many people have questions but do not know SQL. They wait days for an analyst. But a wrong number that looks right is dangerous, so the checks are the main part.
+h: Find tables and definitions that fit the question | Build the prompt: question, tables, columns, examples | The model writes SQL | Your code checks it: one SELECT, allowed views, a limit | It runs with a read-only user | If there is an error, the model gets the message and tries once more | Show the result with the SQL
+x: "Which payer denied most last month?" Found: fact_claim, dim_payer, and the rule "denied means status = 'D'". SQL: SELECT p.name, COUNT(*) ... WHERE c.status = 'D' AND month ... GROUP BY p.name ORDER BY 2 DESC LIMIT 10. Result: Payer B, 412.
+u: 5 to 20 clean views -> works well | 800 raw tables -> build a semantic layer first | The question has two meanings -> ask back | A user asks to change data -> refuse, read-only | Official numbers -> use defined metrics
+o: Natural language to SQL means a language model turns a question into a database query.
+# lc-q-the-generated-sql-runs-but-the-answer-is-wrong-what-do-you-do
+w: The query is technically correct but answers another question. The database gives no error. So this kind of mistake is the most dangerous one.
+y: A user cannot see it. They see a number and use it. That is why you need a test set with known results.
+h: Write the correct SQL for the question | Compare the two: tables, join, filter, formula | Name the type of mistake | Join: add key descriptions or offer a joined view | Term: add the definition and an example | Filter: add a rule, such as "leave out cancelled orders" | Run all tests again
+x: Order 7 costs $100 and has 2 items. The model joins orders to items and sums the order amount: $200. The right way is to sum the item amounts, or not to join. You add the note "order_amount is for the whole order, never sum it after a join with items" and a view for revenue.
+u: Wrong join -> prepared view | Wrong term -> glossary and examples | Wrong period -> give today's date and the finance calendar | The same mistake after several fixes -> use a fixed metric for this question
+# lc-q-would-you-use-an-llm-or-a-semantic-layer-for-company-numbers
+w: An LLM understands language. A semantic layer defines numbers: which tables, which formula, which filters. They are partners, not opponents.
+y: If the model writes the formula for revenue each time, it can be different on Monday and Tuesday. For company numbers, that is not acceptable.
+h: Define metrics and dimensions once in the layer | The user asks a question | The LLM chooses metric, grouping, filter and period | It returns this as a small structure, not as SQL | The layer creates the SQL | The result is equal to the dashboard | Unknown metric: the system says so
+x: "How did we do in the north last quarter?" The LLM returns: metric net_revenue, filter region = North, period last quarter, compare with the quarter before. The layer writes the SQL. Result: $2.1 million, +4%, the same number as in Power BI.
+u: Official numbers -> semantic layer | Free exploration by analysts -> SQL from the model, with a note | A question that the layer cannot answer -> say so, and collect it for the next metric | Tools -> dbt semantic layer, Databricks metric views, Snowflake semantic views
+o: A semantic layer is one place that defines the company's metrics, and an LLM is the part that understands the question.

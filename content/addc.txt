@@ -1,0 +1,105 @@
+# databricks
+## C Liquid clustering|A|High
+s: Delta groups rows by the columns you choose, and you can change those columns later.
+t: You write CLUSTER BY (customer_id) on the table. New data is clustered when it is written or when OPTIMIZE runs. It replaces both partitioning and Z-ordering for most new tables. CLUSTER BY AUTO lets Databricks choose the columns for managed tables.
+e: Claims are filtered by payer today and by service date next year. With liquid clustering you change the columns. With partitions you would rewrite the whole table.
+w: For large tables with common filters, columns with many different values, or changing query patterns.
+m: Using it together with partitions or ZORDER on the same table. They cannot be combined.
+## C Tuning a slow job|A|High
+s: Read the Spark UI first, then fix the one biggest cause.
+t: Open the slowest stage. Large shuffle means a join or grouping moves too much data. One long task means skew. Spill means that tasks need more memory or more partitions. Many short tasks with much reading time mean small files. Photon helps with SQL and DataFrame work, but not with Python UDFs.
+e: A job takes 50 minutes. One task runs for 40 of them, because one payer has most of the rows. Splitting that key brings the job to 14 minutes.
+w: When a job misses its deadline or its cost grows.
+m: Making the cluster bigger first. A skewed task still runs on one core.
+# aws
+## C Design for failure with queues|A|High
+s: Put a queue between services, so a slow or broken service does not lose data.
+t: S3 sends an event to SQS, and Lambda reads from the queue. If Lambda fails, the message becomes visible again and is retried. After a set number of tries it goes to a dead-letter queue. Standard queues can deliver a message twice, so the work must be idempotent.
+e: 5,000 files arrive in one minute. The queue holds them, and Lambda processes 50 at a time. The database is not overloaded.
+w: For file events, uneven traffic, and calls to services that can fail.
+m: Setting a visibility timeout that is shorter than the processing time. The same message is then processed twice at the same moment.
+## C Table formats on S3: Iceberg|A|Medium
+s: Iceberg gives files in S3 the features of a database table: updates, transactions and time travel.
+t: Metadata files list which data files belong to each version. Athena, Glue, EMR, Redshift and Snowflake can work with the same table. You need regular maintenance: compact small files and expire old snapshots.
+e: A patient asks to correct a record. With plain Parquet you rewrite a folder yourself. With Iceberg you run UPDATE in Athena.
+w: When lake data changes, or when several engines share one table.
+m: Never expiring snapshots. Old files stay in S3, and the storage cost grows.
+# azure
+## C Private networking for data|A|High
+s: Keep data traffic away from the public internet with private endpoints and managed networks.
+t: A private endpoint gives a storage account or database an address inside your network. The ADF managed virtual network reaches it through a managed private endpoint, which the owner must approve. On-premises sources use a self-hosted runtime with outbound connections only.
+e: A hospital blocks public access to its data lake. ADF still loads it, because the runtime uses an approved private endpoint.
+w: For health, financial or personal data.
+m: Creating the endpoint but leaving public access open on the storage account.
+## C Deploying ADF through CI/CD|A|Medium
+s: Changes go from a Git branch to test and production without editing pipelines by hand.
+t: Developers work in feature branches and merge by pull request. A build creates ARM templates, and a release deploys them with different parameters for each environment. Stop the triggers before deployment and start them afterwards. Secrets stay in Key Vault.
+e: The test environment points to a test database, and production points to the real one. The pipeline itself is the same.
+w: As soon as more than one person works on ADF, or production matters.
+m: Changing production directly in the portal. The next deployment overwrites the change.
+# analyst
+## C Regression, explained simply|A|Medium
+s: Regression estimates how much one number changes when another number changes.
+t: Linear regression predicts an amount. Logistic regression predicts yes or no. A coefficient shows the effect of one factor while the others stay the same. R squared says how much of the variation the model explains.
+e: Response time = 6 minutes + 1.4 minutes per mile + 2 minutes in rush hour. A 5-mile trip in rush hour takes about 15 minutes.
+w: To separate several causes, or to make a simple forecast that people can understand.
+m: Reading a coefficient as proof of cause. Something you did not measure may explain both numbers.
+## C Finding the cause of a change|A|High
+s: Split a changed number into parts until one part explains most of the change.
+t: First check that the data is right. Then split by time, place, product and customer type. Compare volume, rate and mix: more customers, a different result per customer, or a different share of each group. Test the best explanation with a second source.
+e: Revenue falls 8%. Trips are stable, but the average payment falls. Splitting by payer shows that one payer pays 30% less since May 1, the date of a new contract.
+w: For each question that starts with "Why did this go up or down?"
+m: Stopping at the first explanation that sounds good.
+# fabric
+## C Capacity and cost control|A|High
+s: All work in Fabric shares one pool of compute, so you must plan and watch it.
+t: Capacity is measured in capacity units. Background jobs are smoothed over 24 hours, and interactive queries over a much shorter time. If use stays above the limit, Fabric first delays and then rejects requests. The Capacity Metrics app shows which item uses the most.
+e: A notebook that runs every 5 minutes uses 60% of the capacity. Running it each hour gives the reports enough room again.
+w: Before you move many teams to one capacity.
+m: Giving development, production and reporting the same small capacity.
+## C Direct Lake and what breaks it|A|High
+s: Direct Lake reads Delta files straight into memory, with no scheduled import.
+t: A refresh only points the model to the newest files, so it takes seconds. Speed depends on healthy files: not too many, well sorted, with V-Order. In some setups the model switches to DirectQuery when a table passes a limit or uses SQL views, and it then becomes slower.
+e: A sales model with 300 million rows opens in seconds. After a month of small appends it becomes slow, and OPTIMIZE repairs it.
+w: For large tables that already live in OneLake.
+m: Expecting every Import feature to work. Check calculated columns and views first.
+# clinicalr
+## C Validating a program|A|High
+s: Show that the program gives the right result, and leave proof that others can check.
+t: Important outputs are programmed twice by two people from the same specification. The results are compared by code, for example with diffdf in R or PROC COMPARE in SAS. Keep the log, the package versions and the reason for each difference.
+e: Two programmers create the adverse event table. One counts 48 people and the other 47. The comparison leads to one missing date and a clearer rule.
+w: For all outputs that support a submission or a decision.
+m: Copying the first program for the check. Both then contain the same mistake.
+## C Survival analysis in plain words|A|Medium
+s: It studies the time until an event, also for people who have not had the event yet.
+t: People who leave the study or finish without the event are censored. We know only that they had no event until then. The Kaplan-Meier curve shows the share without the event over time. The log-rank test compares two curves. The hazard ratio from a Cox model compares the risk.
+e: A hazard ratio of 0.70 means that the risk at any moment is about 30% lower with the drug, if this ratio stays stable over time.
+w: For time to death, relapse, first event or leaving the study.
+m: Removing censored people. This makes the result wrong, because their event-free time also counts.
+
+# excel
+## C LET and LAMBDA|A|Medium
+s: LET gives names to parts of a formula. LAMBDA turns a formula into your own function.
+t: LET makes long formulas easier to read and calculates each part only once. LAMBDA is saved under a name in the Name Manager and can then be used like SUM. Both need Microsoft 365 or a new Excel version.
+e: =LET(paid, SUM(Claims[Paid]), billed, SUM(Claims[Billed]), IF(billed=0, "none", paid/billed))
+w: For long formulas that appear many times.
+m: Building a very complex workbook with LAMBDA that no colleague can maintain.
+## C Data model and Power Pivot|A|Medium
+s: Load several tables, connect them by keys, and calculate with DAX inside Excel.
+t: The data is compressed in memory, so millions of rows are possible. You build relations as in Power BI, and one PivotTable can use fields of all tables. Distinct counts are possible too.
+e: Trips, claims and payers stay three tables. One PivotTable shows paid amount per payer and station.
+w: When lookups between large sheets make the file slow.
+m: Joining everything into one wide sheet with XLOOKUP.
+# sas
+## C Reading efficiently and hash objects|A|Medium
+s: Read fewer rows and columns, and use a lookup table in memory for joins.
+t: WHERE and KEEP on the SET statement reduce reading. An index helps for small parts of large datasets. A hash object loads a small table once and finds keys without sorting. Let the database do the work when data comes from Oracle or Snowflake.
+e: A join of 80 million claims with 5,000 codes runs without sorting the claims.
+w: When programs run for hours.
+m: Sorting a very large dataset only to look up a few codes.
+## C Quality control of SAS programs|A|High
+s: Prove that a program is right with a second program, a clean log and a comparison.
+t: Production and QC are written by two people from the same specification. PROC COMPARE shows differences in values and attributes. The log is searched for errors and risky notes. Versions of data and programs are recorded.
+e: PROC COMPARE reports "No unequal values were found" and the same number of rows. Both parts must be true.
+w: In clinical and risk teams.
+m: Reading only "no unequal values" and missing that rows exist in just one dataset.

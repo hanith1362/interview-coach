@@ -1,0 +1,108 @@
+# Tell me about yourself
+why: They want a short story: present, past, why this job. 60 to 90 seconds.
+eng: I'm a data ___ with ___ years of experience in ___. In my latest role at ___, I built ___, which led to ___. Before that, I worked on ___. I like this work because ___. I'm interested in this job because it needs ___, and that is what I do best.
+tip: Pick only what matches the job. End with why you want this one.
+q: What part of data work do you like most? || Name one step of the work and give one short example.
+q: Why do you want to change? || Speak about what you want to do next, not about what was bad.
+# Walk me through your resume
+why: They check your timeline and your reasons for changing.
+eng: I started as ___ at ___, where I learned ___. I moved to ___ because I wanted ___. There I was responsible for ___, and the result was ___. Now I'm looking for ___.
+tip: One achievement per role. Use the same titles as on your resume.
+q: Why did you leave your last job? || One short, positive reason. Do not blame anyone.
+q: Which role taught you the most? || Name one role and one thing that you still do because of it.
+# Explain a project you built
+why: The most common technical opener. They want the problem first, then the design.
+eng: The problem was that ___. I built ___, using ___ because ___. Data goes from ___ to ___. The hardest part was ___, and I solved it by ___. The result was ___. If I did it again, I would change ___.
+tip: Prepare a 30-second, a 1-minute and a 2-minute version. Say what you did and what the team did.
+q: What was your own part? || Say "I" for your work and "we" for the team. Name one thing that you built alone.
+q: What would you improve? || Name one real weak point and how you would correct it.
+# Describe a challenging project
+why: They want to see how you handle difficulty.
+eng: S: The situation was ___. T: I had to ___. A: I first tried ___, then ___. R: The result was ___, and I learned ___.
+tip: Name one real obstacle, not a long list.
+q: What would you do differently? || Name one real change. It shows that you learned something.
+q: How did you know that it worked? || Give a number that you can prove, or say what became better for the users.
+# Tell me about a production issue
+why: They look for calm, method and prevention.
+eng: S: One morning, ___ failed or showed wrong numbers. T: People needed ___ by ___. A: I told the users first, then checked ___, and found ___. I fixed it by ___. R: It was back by ___, and I added ___ so it can't happen again.
+tip: Always finish with the check you added afterwards.
+q: How did you make sure it did not come back? || Name one check or alert that you added.
+q: How did you inform people? || Say early what is wrong, who is affected and when the next update comes.
+# How do you handle tight deadlines?
+why: They want to hear about priorities and communication.
+eng: I first check what really has to be ready, because it's often less than the full request. I deliver the most important part first, and I tell people early if something won't fit. I don't skip validation, because a wrong number on time costs more later.
+tip: Add one example of your own.
+q: What if you cannot finish in time? || I say it as soon as I know, not on the last day. I offer a smaller version on time and the rest later.
+q: Do you work overtime? || If something important is broken, yes. If it happens every week, the plan is wrong, and I talk about it.
+# How do you prioritize tasks?
+why: They want a clear method.
+eng: I look at impact and urgency. Something broken that people depend on comes first, then work with a fixed date, then improvements. When two requests compete, I ask what decision each one supports, suggest an order, and let my manager confirm.
+tip: Mention a time when you politely said "not now".
+q: What if everything is urgent? || I ask what happens if each task waits one day. The answers usually show the order.
+q: How do you handle small requests? || I collect them and do them in one block, so they do not interrupt larger work.
+# Describe a conflict with a teammate
+why: They check respect, listening and focus on the result.
+eng: S: We disagreed about ___. T: We needed a decision by ___. A: I listened first, repeated their view, and we compared both options with ___. R: We chose ___, and we worked well together afterwards.
+tip: Pick a small, real story. Never blame.
+q: What did you learn? || For example: ask first how the other person sees it, before you defend your own idea.
+q: What if you still disagree? || I say my concern once, with facts. When the team decides, I support the decision.
+# Tell me about a mistake
+why: They want honesty and learning.
+eng: S: I ___. T: It affected ___. A: I told ___ right away, fixed it by ___, and checked ___. R: Since then I always ___.
+tip: Choose a real mistake with a clear lesson. Never say you have none.
+q: How did you find it? || Say if you found it yourself or if someone told you. Both are fine if you acted quickly.
+q: What changed in your work? || Name one check or habit that you still use.
+# How do you handle changing requirements?
+why: They want flexibility with control.
+eng: I expect some change, so I show a first version early, when changes are cheap. When something new comes up, I ask what decision it supports and explain what it means for the timeline. I write definitions down, so we notice when they really change.
+tip: Give one example from a dashboard or pipeline.
+q: When do you say no? || When a change breaks something that others use. Then I explain the effect and offer another way.
+q: How do you document changes? || In the ticket and in the model description, with the date and the person who asked.
+# Why should we hire you?
+why: Match three needs from the posting with three proofs.
+eng: You need someone who can ___, ___ and ___. I've done the first at ___, with the result that ___. For the second, I ___. And I ___. I can start being useful quickly because ___.
+tip: Change the needs for each posting.
+q: What makes you different from other candidates? || Name two strengths that are rare together, with proof.
+q: What will you need to learn here? || Your business terms and your setup. Then name one tool that you want to use more.
+# What are your strengths and weaknesses?
+why: They look for self-awareness and proof of improvement.
+eng: My strength is making data dependable: I check details that others may skip. A weakness is that I sometimes went deep into the technical solution before sharing progress. Now I show a rough version early and ask for feedback.
+tip: Choose a weakness that is true for you, and say what you do about it.
+q: Can you give an example of your strength? || Tell one short story with a result.
+q: How do you work on your weakness? || Name one habit that you changed, and since when.
+# Why this company?
+why: They want to see that you did your homework.
+eng: Three parts: something specific that the company does, how it connects to your experience, and what you want to learn there. For example: "You are working on ___. I have seen in my work with ___ that ___ matters, and I would like to work on that here."
+tip: Spend ten minutes on the company's site and the posting.
+q: What do you know about our data team? || Say only what you found on their site or in the posting. Then ask one question about it.
+q: Where else are you applying? || I am looking at data roles in a few companies. This one interests me because ___.
+# Explain your professional background
+why: They want the facts of your jobs in order. Keep it to one minute.
+eng: I have worked in ___ places. I started at ___ as a ___, where I ___. Then I moved to ___, where I worked on ___, and the result was ___. Now I am ___. So my path went from ___ to ___, and this role is the next step because ___.
+tip: Say which jobs were internships, university roles or full-time work.
+q: Which experience is closest to this job? || Choose one job and name two tasks from the posting that you did there.
+q: What do you do now? || Two real tasks and one result.
+# Describe a time you improved performance
+why: They want a measured problem, the cause, the change and the result.
+eng: S: At ___, the report or job ___ took ___. T: I had to make it faster without losing information. A: I measured the parts first and found that ___ was the slowest. I changed ___. R: The time went from ___ to ___.
+tip: Say how you measured it, before and after. If you do not remember, say how you would measure it.
+q: How did you find the slow part? || First I separate the parts: the query, the refresh and the visuals. Then I work on the slowest one.
+q: What did you try that did not work? || One honest failed attempt makes the story more believable.
+# How do you work with stakeholders?
+why: They check if you listen, ask good questions and keep people informed.
+eng: I start with the decision they want to make, not with the chart they ask for. I ask for an example, write the definition down and let them confirm it. For example, at ___, the word ___ had two meanings. Then I show an early version, because people give better feedback when they can see something. After that I give short updates, also when the news is bad.
+tip: Add one real conversation: who asked, what they first wanted, and what you delivered.
+q: What if a stakeholder does not trust your numbers? || I take one case that they know well and we follow it together from the source to the report.
+q: How do you talk to people who are not technical? || I use their words and one example. I say what the number means for their work, not how the query works.
+# How do you handle conflicting requirements?
+why: Two people want different things. They want to see a fair method.
+eng: First I check if it is a real conflict, because often two teams use one word for two things. If the needs are really different, I write down both, show what each option costs and which decision it supports, and bring the people together. If they cannot agree, the owner of the metric or my manager decides. I write down the decision and the reason. At ___, I did this when ___.
+tip: Add a real case.
+q: What if both people are more senior than you? || I do not choose a side. I show the facts and ask who owns the decision.
+q: Can you build both? || Sometimes yes, with two clear names. But two versions of one metric often make people trust neither.
+# Why are you interested in this role?
+why: They want to hear that you read the posting and that it fits your next step.
+eng: Three things interest me. First, the work: the posting mentions ___, and I have done similar work with ___. Second, the data: ___ is an area where correct data really matters. Third, the next step: I want to learn ___ from people with more experience.
+tip: Fill the blanks from the posting. Do not talk first about salary.
+q: Where do you want to be in three years? || I want to own an important part of a data platform, from the source to the report, and help newer colleagues.
+q: What would make you leave a job? || When there is nothing new to learn for a long time. That is why I ask what the first projects would be.

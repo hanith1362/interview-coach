@@ -1,0 +1,174 @@
+# quality
+v: Data quality vs data observability || Quality checks known rules. Observability watches behavior, such as volume and freshness, to find unknown problems. || Rules for keys and business logic. || Observability for many tables with little time.
+v: Data owner vs data steward || The owner decides and is responsible. The steward does the daily care. || Owner: head of billing. || Steward: billing data specialist.
+v: Validation vs verification || Validation asks if the data fits its use. Verification asks if it was copied correctly. || Validation with business rules. || Verification with counts and totals.
+v: Data catalog vs data dictionary || A dictionary lists columns and types. A catalog also has owners, lineage and access. || Dictionary for one database. || Catalog for the company.
+p: 300 alerts each morning || Nobody reads them. || Delete rules that never led to an action, group the rest by table, and send only critical ones as messages. || An alert that nobody acts on is noise.
+p: A silent unit change || Weights are suddenly 2.2 times higher. || A clinic changed from kg to pounds. Add a range check and store the unit in its own column. || Always store the unit.
+p: Private data in a shared file || A test file with real names is in a team folder. || Report it, remove the file, check who opened it, and create masked test data. || Test data needs the same rules as real data.
+k: B || What is data profiling? || Looking at counts, blanks, ranges and patterns of a new dataset before you use it.
+k: B || What is PII? || Information that can identify a person, such as name, email or address.
+k: I || What is master data management? || Creating one agreed record for shared things, such as customers or products.
+k: I || What tools check data quality? || dbt tests, Great Expectations, Soda, Lakeflow expectations and cloud tools. SQL alone is also enough to start.
+k: A || How do you measure data quality over time? || Share of passed checks per table, number of incidents, and time to fix.
+k: A || What is GDPR's right to erasure? || A person can ask to have their data deleted. You must find all copies, so lineage matters.
+tip: Give one real rule as an example, not only the names of the dimensions.|Say who gets the alert.|Connect quality to money or safety.
+# cdc
+v: CDC vs full load || CDC moves only changes. A full load moves everything. || CDC for large tables. || Full load for small ones.
+v: SCD Type 1 vs Type 2 || Type 1 overwrites. Type 2 keeps versions. || Type 1 for corrections. || Type 2 when old reports must not change.
+v: Debezium vs AWS DMS || Debezium is open source and sends log changes to Kafka. DMS is a managed AWS service. || Debezium for event streams. || DMS for moving databases into AWS.
+v: dbt snapshot vs MERGE by hand || Snapshots write Type 2 for you. MERGE gives full control. || Snapshot for normal cases. || MERGE for special rules or volume.
+p: The log was deleted too early || CDC was off for five days, but the log is kept for three. || Load the table again in full, start from the new position, and raise the log time. || Alert when the delay is half of the log time.
+p: Two current rows per customer || Revenue doubled for 300 customers. || Two loads ran at the same time. Repair the rows, allow only one run at a time, and add a unique test on current rows. || Test the dimension before the fact.
+p: Deleted rows are still in the warehouse || The source has 9,900 orders and the warehouse 10,000. || The load uses updated_at and never sees deletes. Compare keys each week, or change to log-based CDC. || A timestamp cannot show a deleted row.
+k: B || What is a business key? || The id that people use in the source, such as customer number. It stays the same over all versions.
+k: B || What is an initial load? || The first full copy, before only changes are loaded.
+k: I || What is a hash column used for? || One value for many columns. If the hash differs, something changed.
+k: I || What is a tombstone in Kafka? || A message with a key and an empty value. It means that the key was deleted.
+k: I || Should valid_to be NULL or 9999-12-31? || Both work. A far date makes joins simpler. Choose one and use it everywhere.
+k: A || What is SCD Type 6? || A mix of 1, 2 and 3: history rows plus a column with the current value in each row.
+k: A || What is bitemporal data? || It stores when a fact was true and when you learned it. Useful for audits and corrections.
+tip: Ask "should old reports change?" before you choose a type.|Mention deletes without being asked.|Use a dbt snapshot as your example if you built one.
+# streaming
+v: Structured Streaming vs Flink || Spark works in small batches. Flink handles each event at once. || Spark if you already use it and seconds are fine. || Flink for very low delay and complex event logic.
+v: Append vs update vs complete || Append: only finished rows. Update: changed rows. Complete: the full result. || Append for logs. || Update for live counts, complete for small tables.
+v: Tumbling vs sliding vs session window || Tumbling: no overlap. Sliding: overlapping. Session: ends after a pause. || Tumbling for counts per hour. || Sliding for moving averages, session for user visits.
+v: availableNow vs continuous running || availableNow works and stops. A continuous stream never stops. || availableNow for hourly data at low cost. || Continuous when minutes matter.
+p: The job dies each night || Memory grows for hours, then it crashes. || dropDuplicates has no watermark, so all ids stay in memory. Add a watermark, or use dropDuplicatesWithinWatermark. || State needs a limit.
+p: Reading everything again || After a deployment, the stream loads three months of data again. || The checkpoint path was changed. Go back to the old path, and protect it in the configuration. || The checkpoint is part of production data.
+p: Thousands of tiny files || The table gets slow after two weeks. || A trigger of 10 seconds writes small files. Use a longer trigger and OPTIMIZE. || Freshness has a price.
+k: B || What is a stream-static join? || A stream joined to a normal table, for example events with a customer table.
+k: B || Which sources can Spark stream from? || Kafka, files, Delta tables, and cloud services through connectors.
+k: I || What is a stream-stream join? || Two streams joined by key and time. Both need watermarks, so Spark can forget old rows.
+k: I || How do you test a streaming job? || Put the logic in a normal function, test it with small DataFrames, and run a short stream from test files.
+k: A || What does the RocksDB state store do? || It keeps large state on local disk and not only in memory.
+k: A || What is maxFilesPerTrigger? || It limits how many files one batch reads, so the first run does not become too big.
+tip: Say how fresh the data must be before you choose streaming.|Draw source, checkpoint and sink.|Explain exactly-once as "read again, write safely".
+# cloudwh
+v: Redshift vs Snowflake || Redshift needs more design (distribution, sort) and lives in AWS. Snowflake manages more for you and runs on three clouds. || Redshift for AWS teams with steady load. || Snowflake for less maintenance and many separate teams.
+v: Synapse vs Fabric || Synapse is an older Azure service with several parts. Fabric is the newer complete product. || Synapse for existing systems. || Fabric for new Microsoft projects.
+v: Redshift provisioned vs serverless || Provisioned: you choose nodes. Serverless: pay for use. || Provisioned for steady work. || Serverless for changing or small work.
+v: CTAS vs INSERT || CTAS creates a new table in parallel. INSERT adds to an existing one. || CTAS for large transformations in Synapse. || INSERT for small additions.
+p: One node is full || Disk space is 95% on one node and 40% on the others. || The key has one very common value. Choose another key or an even spread, and build the table again. || Check skew after the first load.
+p: The Synapse load is slow || 60 small files load in 2 hours. || The user has the smallest resource class. Use a loading user with more memory and larger files. || Loading needs its own workload group.
+p: Dashboards wait at 9 AM || Queries need 2 seconds but wait 30. || All users share one queue. Add short query acceleration or concurrency scaling, and move loads to another queue. || Separate waiting time from running time.
+k: B || What is columnar storage? || Values of one column are stored together, so a query reads only the columns it needs.
+k: B || What is massively parallel processing? || Many nodes work on parts of one query at the same time.
+k: I || What are the 60 distributions in Synapse? || A dedicated pool always splits a table into 60 parts, which are shared among the nodes.
+k: I || What is Redshift Spectrum? || It lets Redshift query files in S3 without loading them.
+k: I || What does ANALYZE do? || It updates statistics, so the optimizer can choose a good plan.
+k: A || What is a materialized view good for? || It stores the result of a heavy query and can refresh with only the changes.
+k: A || How do you find unused tables? || Read the query history or system views for the last 90 days.
+tip: Compare each idea with Snowflake if you know it better.|Say "data movement" when you talk about joins.|Mention that new Microsoft projects often choose Fabric.
+# excel
+v: Power Query vs formulas || Power Query cleans and combines. Formulas calculate live in cells. || Power Query for repeated imports. || Formulas for small calculations.
+v: Merge vs append in Power Query || Merge joins columns by a key. Append adds rows. || Merge for looking up payer names. || Append for twelve monthly files.
+v: PivotTable vs formulas report || A PivotTable is flexible. Formulas keep a fixed layout. || PivotTable for exploring. || Formulas for a report with a fixed form.
+v: Excel vs Power BI || Excel is free and flexible in each cell. Power BI is better for shared, refreshed dashboards. || Excel for own analysis. || Power BI for many readers.
+p: XLOOKUP finds nothing || The code is visible in both tables, but the result is #N/A. || One column stores numbers as text, or has spaces. Convert the type and use TRIM. || Check types before formulas.
+p: The file takes minutes to open || 60 MB and very slow. || Full-column formulas and old formatting. Move the data to Power Query and the data model, and remove empty formatted rows. || Load data, do not paste it.
+p: Dates are mixed up || March 4 becomes April 3 for some rows. || Two date formats are mixed. Set the source region in Power Query when you change the type. || Never guess date formats.
+k: B || What does $A$1 mean? || A fixed reference. It does not change when you copy the formula.
+k: B || How do you remove duplicates? || Data, Remove Duplicates, or in Power Query. Keep a copy of the original.
+k: B || What does IFERROR do? || It shows another value if a formula fails. Use it carefully, because it can hide real errors.
+k: I || What is unpivot? || It turns month columns into rows, so the data can be filtered and summarized.
+k: I || What are dynamic arrays? || Formulas such as FILTER, SORT and UNIQUE that fill several cells.
+k: A || What is the Excel data model? || Several related tables in memory, with DAX measures, for data larger than one sheet.
+tip: Expect a short task: lookup, conditional sum, PivotTable.|Say how you check your result.|Name one report that you made faster, with the number.
+# viz
+v: Bar vs line chart || Bars compare groups. Lines show change over time. || Bars for stations. || Lines for months.
+v: Dashboard vs report || A dashboard shows the state at a glance. A report explains in detail. || Dashboard for daily control. || Report for a monthly review.
+v: Leading vs lagging KPI || Leading changes before the result. Lagging shows the result. || Leading: open requests. || Lagging: revenue.
+v: Data analyst vs business analyst || The data analyst works mainly with data. The business analyst works mainly with processes and requirements. || Data analyst: finds why. || Business analyst: defines what should change.
+p: Nobody uses the dashboard || 12 pages, 3 views a month. || Talk to the users, keep one page with the numbers they act on, and send it each Monday. || Use is the measure of success.
+p: The chart caused panic || Costs "exploded", but the axis began at 95. || Start the bars at zero and add last year. || The design is part of the truth.
+p: Endless small requests || The team asks for a new number each day. || Group the requests, build one flexible table for self-service, and agree on two fixed days for special questions. || Find the common question behind many requests.
+k: B || What makes a good KPI? || A clear formula, a goal, an owner and an action.
+k: B || Why not use many colors? || Color should guide the eye to the message. Use grey for the rest.
+k: B || What is a requirement? || A clear statement of what the user needs and how you can check that it is done.
+k: I || What is a stakeholder analysis? || A list of people with influence or interest, and how to work with each.
+k: I || What is a user story? || "As a (role), I want (need), so that (benefit)", with rules for when it is done.
+k: I || What is a process map? || A drawing of steps, people and decisions. It shows waiting and double work.
+k: A || What is a cost-benefit analysis? || Compare all costs and gains over time in money, and show the assumptions.
+tip: Put the message in the chart title.|Tell which decision your work changed.|Bring one before-and-after example.
+# finance
+v: Revenue vs profit vs cash || Revenue is sales, profit is what remains after cost, cash is money in the bank. || Profit for performance. || Cash for survival.
+v: PD vs LGD vs EAD || Chance, share lost, amount owed. || PD from behavior. || LGD from security and collection, EAD from the limit and use.
+v: Application vs behavior score || Application score is used at the start. Behavior score uses the account's own history. || Application for new customers. || Behavior for limits and collections.
+v: Budget vs forecast || The budget is the plan and stays fixed. The forecast is the newest expectation. || Budget for the goal. || Forecast for steering.
+p: Default rate looks great during growth || It falls from 3% to 2.1% while loans double. || New loans are too young to fail. Compare vintages at the same age. || Growth hides risk.
+p: Totals do not match the ledger || The dashboard shows $4.1M and the ledger $4.3M. || Late postings after month-end are missing. Agree on a closing date and reload the open period. || Always reconcile with the ledger.
+p: Missing history treated as good || New customers get the best score. || Missing late days were filled with 0. Use a separate group for "no history". || Missing is information.
+k: B || What is EBITDA? || Profit before interest, taxes, depreciation and amortization.
+k: B || What is DTI? || Monthly debt payments divided by monthly income.
+k: B || What is credit utilization? || Used credit divided by the credit limit. Lower is usually better.
+k: I || What is a charge-off? || The lender no longer expects payment and books a loss. Collection can go on.
+k: I || What are IFRS 9 and CECL? || Accounting rules that ask lenders to book expected losses early.
+k: I || What is the Gini coefficient in credit scoring? || 2 x AUC - 1. It shows how well the score separates good and bad customers.
+k: A || What is a stress test? || You recalculate losses for a bad economy, for example high unemployment.
+k: A || What is AML analytics? || Finding patterns of money laundering, such as many small payments just below a limit.
+tip: Learn five terms well and give an example for each.|Always say if a number is per month or per year.|A public loan dataset is a good first project for this field.
+# sas
+v: WHERE vs IF || WHERE filters before the row is read. IF filters inside the step. || WHERE for existing variables, it is quicker. || IF for new variables.
+v: PROC MEANS vs PROC FREQ || MEANS for numbers, FREQ for categories. || MEANS for age. || FREQ for sex and severity.
+v: KEEP option vs KEEP statement || The option on SET limits what is read. The statement limits what is written. || Option for speed. || Statement for the final columns.
+v: SAS vs R || SAS is licensed and long trusted. R is free and has more new methods. || SAS in many clinical teams. || R for graphics and new packages.
+p: Rows disappeared || The merge has 40 rows less. || The keys have different lengths, so some ids were cut. Set the length before the merge. || Check lengths and counts.
+p: Wrong patients in a group || Patients with missing age are in "under 18". || A missing number is smaller than any number. Add: if not missing(age). || Handle missing values first.
+p: A macro variable does not work || The title shows &study. || Single quotes stop it. Use double quotes. || Quotes matter in macros.
+k: B || How do you write a missing number? || With a dot. Text missing is a blank in quotes.
+k: B || What does PROC SORT with NODUPKEY do? || It keeps one row per BY key and deletes the others.
+k: B || What is a LIBNAME? || A short name that points to a folder or database.
+k: I || What is the difference between INPUT and PUT? || INPUT turns text into numbers. PUT turns numbers into text.
+k: I || What does CALL SYMPUTX do? || It saves a value from a DATA step in a macro variable.
+k: I || What are SAS dates? || Numbers: days since January 1, 1960. A format shows them as a date.
+k: A || What is a hash object? || A lookup table in memory inside the DATA step. It joins without sorting.
+tip: Say your real level: study, course or work.|Read a log aloud once before the interview.|Explain the same task in SAS, SQL and R.
+# research
+v: SDTM vs CDASH || CDASH is for collecting. SDTM is for organizing. || CDASH on forms. || SDTM in datasets.
+v: Efficacy vs safety || Efficacy asks if it works. Safety asks if it harms. || Efficacy: change in blood pressure. || Safety: adverse events and labs.
+v: Adverse event vs serious adverse event || Serious means death, danger to life, hospital stay, lasting harm or similar. || Mild headache: not serious. || Hospital stay: serious.
+v: Trial vs observational study || In a trial, the plan assigns the treatment. In an observational study, normal care decides. || Trial for proof. || Observational for normal life and rare effects.
+p: Visit dates outside the window || 12% of visits are too early or late. || Follow the plan: use the visit window for the analysis, keep the real date, and tell data management. || Do not move dates.
+p: Two terms for one drug || "Aspirin" and "ASA" are counted separately. || Code medicines with WHODrug and count the coded name. || Count codes, not free text.
+p: Late lab data || Lab files arrive two weeks before lock and do not match visits. || Check ids and dates with the lab early, and run test transfers at the start of the study. || Test each transfer before you need it.
+k: B || What is informed consent? || The patient agrees in writing after a clear explanation, before any study step.
+k: B || What is an IRB? || A committee that checks if a study is ethical and safe for people.
+k: B || What is GCP? || Good Clinical Practice, the international rules for running trials.
+k: I || What is a primary endpoint? || The main result that the study was planned to measure.
+k: I || What is an edit check? || An automatic rule in the EDC system, such as "diastolic must be lower than systolic".
+k: I || What is 21 CFR Part 11? || US rules for electronic records and signatures: access, audit trail and validation.
+k: A || What is a DSMB? || An independent group that looks at safety data during a trial and can advise to stop it.
+tip: Follow one number from the form to the table.|Be honest that this is study knowledge if you have not worked on a trial.|Learn the difference between planned and actual treatment.
+# rwe
+v: RWE vs clinical trial || A trial controls conditions. RWE shows normal care. || Trial for approval. || RWE for long-term, rare or cost questions.
+v: Claims vs EHR || Claims are wide and about billing. EHR is deep and about care. || Claims for cost and use. || EHR for lab results.
+v: Prevalence vs incidence || Prevalence: all who have it now. Incidence: new cases in a period. || Prevalence for planning. || Incidence for risk.
+v: Cost-effectiveness vs budget impact || One asks if it is worth the price. The other asks if the payer can afford it. || Cost-effectiveness per patient. || Budget impact for the whole plan.
+p: The new drug looks harmful || More deaths in the treated group. || Doctors gave it to the sickest patients. Compare with an active comparator and use propensity scores. || Ask why the patient got the drug.
+p: Patients disappear || 20% have no claims after month 8. || They changed insurance. End their follow-up on that date. || No data is not the same as no event.
+p: Too many diabetics || The count is twice the expected number. || One code can come from a test to rule it out. Ask for two outpatient codes on different days or one inpatient code. || Validate your code list.
+k: B || What does HEOR stand for? || Health economics and outcomes research.
+k: B || What is an index date? || Day zero for each patient, for example the first fill of a drug.
+k: B || What is adherence? || How well a patient takes the medicine. A common measure is PDC, the share of days covered.
+k: I || What is the Charlson index? || A score of other diseases, used to describe how ill a patient is.
+k: I || What are ICD-10, NDC and CPT used for? || Diagnoses, drugs and procedures. They define the cohort and the outcomes.
+k: I || What is a Markov model? || Patients move between health states in steps, with a chance, cost and quality for each.
+k: A || What is target trial emulation? || You write down the trial you would like to run and then copy its design with real-world data.
+tip: Always say the index date and follow-up.|Name one limit of claims data early.|SQL with window functions is the daily tool here.
+# lc
+v: LangChain vs LlamaIndex || LangChain is broad. LlamaIndex focuses on documents and retrieval. || LangChain for mixed apps. || LlamaIndex for search over documents.
+v: Free SQL vs semantic layer || Free SQL can answer anything, also wrongly. A semantic layer answers less, but correctly. || Free SQL for analysts. || Semantic layer for official numbers.
+v: Genie vs Cortex Analyst || Genie works on Databricks data. Cortex Analyst works on Snowflake with semantic models. || Choose the one next to your data. || Both need good definitions.
+v: Chain vs graph || A chain is a straight line. A graph has branches and loops. || Chain for simple steps. || Graph for retries and approval.
+p: The query costs $90 || A user asks for "all events", and the model reads the full table. || Allow only views with a date filter, estimate the size first, and set a limit. || Put limits in the database.
+p: Two meanings of "patient" || Counts differ between questions. || Define the term, add synonyms, and show the definition in the answer. || Words need owners too.
+p: An update broke the app || After an upgrade, the import fails. || Fix the versions in requirements.txt, and upgrade with tests. || Frameworks change quickly.
+k: B || What is a prompt template? || A text with places for variables, so each request has the same structure.
+k: B || What is a document loader? || A part that reads files or pages and turns them into text with metadata.
+k: I || What is LangSmith? || A service to trace, test and monitor LLM apps.
+k: I || How do you give a model the schema? || Table name, purpose, columns with meaning, keys, sample values and typical joins.
+k: I || What is few-shot SQL? || You add some questions with correct SQL. Choose the ones that are most similar to the new question.
+k: A || How do you handle unclear questions? || Ask back when a term, time range or filter is missing, or show the assumption clearly.
+k: A || How do you stop SQL injection here? || Read-only account, allowed views only, a parser that accepts one SELECT, and rights of the signed-in user.
+tip: Show the flow from question to checked SQL.|Say that definitions beat bigger models.|Name only the frameworks that you really used.

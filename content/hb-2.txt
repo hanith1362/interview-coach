@@ -1,0 +1,228 @@
+# snowflake
+made: In 2012, three database experts wanted a warehouse that was born in the cloud. In older systems, the night load and the morning reports shared one machine. Snowflake separated the data from the computers that work on it.
+who: Companies whose teams work mainly with SQL: finance, retail, healthcare, media.
+alt: Databricks: for Spark, streams and machine learning | BigQuery: for companies on Google Cloud | Redshift: for companies deep in AWS
+know: sql, modeling, databases
+like: A library. The books are in one large store room (storage). Each team rents its own reading room with its own staff (warehouse). The front desk knows where each book is (cloud services). || In a library, one book is with one reader. In Snowflake, all rooms can read the same data at the same time.
+l3: Tables are stored as immutable, columnar micro-partitions with min and max values, distinct counts and more in the metadata. The optimizer prunes them before a warehouse reads anything, and joins can prune again at runtime. DML writes new micro-partitions, and Time Travel keeps the old ones. A multi-cluster warehouse adds clusters when queries wait. Clustering keys, search optimization and materialized views are paid ways to read less.
+biz: Healthcare || Claims from several systems arrive as files. Snowpipe loads them, dbt builds models, and analysts see denied claims the same morning.
+biz: Retail || A shop shares live stock numbers with its suppliers through data sharing. No file is sent.
+biz: Finance || The month-end team starts its own large warehouse for three hours. The other teams notice nothing.
+ba: One warehouse for everybody || Loads, dashboards and analysts share one Large warehouse. At 9 AM all wait. || LOAD_WH (Small), BI_WH (Medium, up to 3 clusters), ANALYST_WH (Small), each stops after 60 seconds || Nobody waits for another team, and each cost has an owner.
+adv: Search optimization || Clustering helps ranges. For finding a few rows by an id or a text, the search optimization service builds its own access path. It costs storage and compute, so test it on the real queries.
+adv: Iceberg tables || Snowflake can work with Apache Iceberg tables in your own cloud storage. Other engines can read the same files. You win openness and lose some comfort.
+adv: Zero-copy and CI || Clone production for each pull request, run the models in the clone, compare, and drop it. Only changed data costs storage.
+c: ALTER WAREHOUSE wh SET WAREHOUSE_SIZE = 'LARGE' || Change the size at any time
+c: QUALIFY ROW_NUMBER() OVER (...) = 1 || Filter window results directly
+c: SELECT * FROM t AT (OFFSET => -3600) || The table one hour ago
+c: CREATE TABLE b CLONE a || Copy without copying data
+c: SHOW GRANTS TO ROLE analyst || What may this role do?
+c: SYSTEM$CLUSTERING_INFORMATION('t', '(day)') || How well is the table ordered?
+doc: Snowflake: key concepts and architecture | https://docs.snowflake.com/en/user-guide/intro-key-concepts
+doc: Snowflake: micro-partitions | https://docs.snowflake.com/en/user-guide/tables-clustering-micropartitions
+@map Snowflake architecture | You > Cloud services > Load warehouse & Report warehouse > Storage | One storage, many separate computers.
+@n You || A person, a BI tool or a job. || Sends SQL with a role. || Rights depend on the role, not only on the person. || Connects to the cloud services layer. || A missing right gives an error that sounds like "object does not exist". || I always check which role and which warehouse I am using.
+@n Cloud services || The brain, run by Snowflake. || Logs you in, checks rights, plans the query and keeps the metadata. || Many warehouses need one common truth. || Tells the warehouse which micro-partitions to read. || Snowflake runs it on several machines. You do nothing. || Some questions, such as a row count, are answered from metadata without a warehouse.
+@n Load warehouse || Computers for loading. || Runs COPY, MERGE and dbt. || Loading must not slow down reports. || Reads and writes the storage layer. || If a machine fails, Snowflake replaces it. The query may run again. || I choose the size by the work, and it stops by itself.
+@n Report warehouse || Computers for dashboards. || Runs many short queries. || Many users at 9 AM need more clusters, not a larger size. || Reads storage and keeps files in its local cache. || When it stops, its cache is lost, and the first queries are slower. || I scale up for heavy queries and out for many users.
+@n Storage || Compressed files in S3, Azure or Google storage. || Holds micro-partitions of all tables. || One copy for everyone. || Is read by all warehouses at the same time. || The cloud provider keeps several copies. Time Travel helps against your own mistakes. || Storage and compute grow and cost separately.
+@cmp Pruning: good order and bad order | Ordered by day: File 1: Jan 1-2 > File 2: Jan 3-4 > File 3: Jan 5-6 (read) > Result: 1 of 3 files | Mixed days: File 1: Jan 1-6 (read) > File 2: Jan 1-6 (read) > File 3: Jan 1-6 (read) > Result: 3 of 3 files || You ask for January 5. On the left, the smallest and largest values show that only file 3 can contain it. On the right, each file could contain it, so all are read. Data that is loaded day by day is usually already in a good order.
+@tree How do I load? | Do I need rows within seconds, without files? -> Snowpipe Streaming | Do files arrive all day? -> Snowpipe | Do files arrive once a day or hour? -> COPY INTO with a task or Airflow | Is it only a small table that I type in? -> INSERT or a CSV upload || Snowpipe is billed per GB, and COPY uses your warehouse time. Files of about 100 to 250 MB compressed are a good size for COPY.
+# dbt
+made: Around 2016, analysts wrote long SQL files that nobody could test or understand. The team of Fishtown Analytics, now dbt Labs, brought the habits of software developers to SQL: small parts, Git, tests and documentation.
+who: Analytics engineers and data engineers who transform data inside a warehouse.
+alt: Stored procedures: old, but hard to test | SQLMesh: similar idea with virtual environments | Dataform: for BigQuery | Spark declarative pipelines: inside Databricks
+know: sql, modeling, linuxgit
+like: A cookbook where each recipe can use other recipes: "take the sauce from page 12". dbt knows that the sauce must be ready first. || A cookbook does not check the taste. You must write the tests yourself.
+l3: dbt parses the project into a manifest, resolves ref() and source() into a graph, compiles Jinja into SQL for the target platform and runs it with several threads. The state of the last production run allows slim CI and deferral. Incremental strategies (append, merge, delete+insert, insert_overwrite, microbatch) differ in cost and in how they treat late data. In 2025, dbt Labs introduced the Fusion engine, written in Rust, which understands SQL itself and not only text.
+biz: E-commerce || "Active customer" is defined in one model. Marketing and finance both use it, so both show the same number.
+biz: Healthcare || Tests check each morning that every claim belongs to a known payer.
+biz: Banking || Snapshots keep each change of a customer's risk class for the auditors.
+ba: The same rule in ten reports || Each report has its own CASE for "region". Three of them are wrong. || One model dim_region with a test. All reports read it. || You change the rule one time, and the test protects it.
+adv: Model contracts || A contract fixes names and types of a model's columns. If somebody changes them, the build fails before users notice.
+adv: Microbatch || For very large event tables, dbt can process one time period after the other, for example day by day. If one day fails, only this day is repeated.
+adv: Semantic layer || Metrics such as revenue are defined next to the models. BI tools and AI assistants then ask for the metric and do not write their own SQL.
+c: dbt build --select fct_orders+ || Run and test this model and all after it
+c: dbt build --select state:modified+ --defer --state prod || Only what changed
+c: dbt run --full-refresh -s fct_orders || Build an incremental table again
+c: dbt retry || Continue after the failed step
+c: dbt docs generate || Create the documentation
+c: {{ ref('stg_orders') }} / {{ source('shop','orders') }} || Point to a model or a raw table
+doc: dbt documentation | https://docs.getdbt.com/docs/introduction
+@map What happens in dbt build | Project files > Parse > Compile > Warehouse > Tests > Reports | dbt sends SQL. The warehouse does the work.
+@n Project files || SQL and YAML in Git. || Describe models, tests and sources. || Code can be reviewed and undone. || dbt reads all of them at the start. || A mistake in YAML stops the run early. || One model is one SELECT with one clear purpose.
+@n Parse || dbt reads the project. || Finds every ref() and builds the graph. || The order must come from the code and not from a list. || Gives the graph to the next step. || A missing model gives an error here. || ref() gives me the order and the lineage for free.
+@n Compile || Jinja becomes plain SQL. || Fills in table names and conditions. || The same code must work in development and production. || Writes files to target/compiled. || Wrong Jinja gives wrong SQL. || When something is strange, I read the compiled SQL first.
+@n Warehouse || Snowflake, BigQuery, Databricks and others. || Creates views and tables. || The data is already there and the computers are strong. || Receives SQL from dbt over a connection. || A failed model stops the models after it. || dbt has no compute of its own.
+@n Tests || Queries that look for bad rows. || Check keys, values and rules. || A green build should mean good data. || Run after each model. || With severity error, everything after this model stops. || Tests of form do not prove meaning, so I also test business rules.
+@n Reports || Power BI, Tableau or a notebook. || Read only the marts. || Users need simple, stable tables. || Can be listed as exposures in dbt. || They show old data if the build stopped. || I tell report owners before I change a mart.
+@tree Which materialization? | Is it small or used by few models? -> view | Is it slow or read by many people? -> table | Is it very large and only a part is new each day? -> incremental | Is it a small step that nobody should query? -> ephemeral || Start simple. Many teams make everything incremental on the first day and then fight with late rows for no reason.
+# databricks
+made: The people who created Spark founded Databricks in 2013. First it was a place to run Spark without pain. Later they added Delta Lake, so that a data lake could also do the work of a warehouse.
+who: Companies with large data, streams or machine learning: banks, factories, media and healthcare companies.
+alt: Snowflake: for mostly SQL work | Microsoft Fabric: for companies around Power BI | EMR or Dataproc: Spark with more own work
+know: spark, delta, sql
+like: A large workshop. It has machines (compute), a storage room (Delta tables), a porter with keys (Unity Catalog) and a plan on the wall (Jobs). || In a workshop, machines stand there all day. Here you should start them for the work and stop them after it.
+l3: The control plane holds the workspace, job definitions and Unity Catalog. Compute runs in your account (classic) or in the Databricks account (serverless). Photon is a C++ engine that runs parts of the query plan on columns. Predictive optimization runs OPTIMIZE, VACUUM and ANALYZE for managed tables by itself. Lakeflow covers loading (Connect), pipelines and jobs.
+biz: Manufacturing || Sensor data arrives as a stream. Silver tables remove wrong values, and a model warns before a machine breaks.
+biz: Banking || One platform builds the fraud features, trains the model and keeps a full history of who changed what.
+biz: Media || Billions of views are cleaned each night, and analysts ask questions with SQL on the same tables.
+ba: Nightly job on an all-purpose cluster || The cluster runs 24 hours and costs the higher rate || Job compute or serverless: starts for the job, runs 40 minutes, ends || You pay only for the work and at the lower job rate.
+adv: AUTO CDC || In a declarative pipeline, AUTO CDC INTO applies change events by key and sequence and can keep Type 2 history. You do not write the MERGE yourself.
+adv: Lakehouse Federation || Unity Catalog can show tables of PostgreSQL, SQL Server or Snowflake. You query them without a copy. Good for small lookups, not for heavy daily work.
+adv: Bundles || Jobs and pipelines are described in files and deployed to development and production in the same way. Nobody clicks a job together in production.
+c: catalog.schema.table || Three names for each table
+c: spark.readStream.format("cloudFiles") || Auto Loader
+c: DESCRIBE HISTORY t || All changes of a table
+c: OPTIMIZE t || Put small files together
+c: CREATE TABLE t (...) CLUSTER BY (day) || Liquid clustering
+c: databricks bundle deploy -t prod || Release
+doc: Databricks documentation | https://docs.databricks.com/
+@map Databricks platform | Users > Control plane > Unity Catalog > Job compute & SQL warehouse > Delta tables | Tap each part to see its job.
+@n Users || Engineers, analysts and data scientists. || Write notebooks, SQL and jobs. || Different people need the same data. || Work in the web page or with an IDE. || - || We all use the same tables, so there are no private copies.
+@n Control plane || The part that Databricks runs. || Web page, job plans, notebooks, cluster manager. || Somebody must organize the work. || Starts compute and gives it tasks. || You cannot start new work, but your data is safe in storage. || The control plane organizes. The data is processed in the compute plane.
+@n Unity Catalog || The office for order and rights. || Knows all tables, files, models and who may use them. || Rights in each tool separately would be a mess. || Every query asks it first. || Without rights, the query is refused. || I give rights to groups: USE CATALOG, USE SCHEMA and SELECT.
+@n Job compute || Machines for planned work. || Runs Spark for one job and ends. || It is cheaper than a cluster that waits. || Reads and writes Delta tables. || Lost workers are replaced, and a failed task is tried again. || Production jobs run on job or serverless compute.
+@n SQL warehouse || Compute for SQL and dashboards. || Answers many short queries with the Photon engine. || Analysts want speed and no settings. || Reads the same Delta tables. || It can add clusters if many people ask. || Analysts and engineers work on one copy with different compute.
+@n Delta tables || Files with a transaction log in your cloud storage. || Hold Bronze, Silver and Gold. || Data must be open and safe. || Are used by all compute. || Time travel and UNDROP help after mistakes. || The storage is mine, and the format is open.
+@map Medallion architecture | Sources > Bronze > Silver > Gold > BI & ML | Data becomes more valuable in each step.
+@n Sources || Files, databases and streams. || Give data in every form. || - || Are read by Auto Loader or connectors. || Late or missing files. || I ask how each source marks new and deleted rows.
+@n Bronze || The raw copy. || Adds file name and load time, changes nothing else. || You can always start again from here. || Feeds Silver. || If it is wrong, load the file again. || I never correct values in Bronze.
+@n Silver || Clean tables. || Right types, one row for each key, bad rows out. || Many teams need the same clean data. || Reads new rows from Bronze and merges. || It can be built again from Bronze. || Here I remove duplicates and check rules.
+@n Gold || Tables for a business question. || Totals, facts and dimensions. || Users should not have to join ten tables. || Is read by BI and ML. || It can be built again from Silver. || Gold speaks the language of the business.
+@n BI || Dashboards. || Show numbers. || - || Read only Gold. || They show the last good version. || Reports never read Bronze.
+@n ML || Models. || Learn from Silver and Gold. || Models need detail and not only totals. || Read the same tables with versions. || I can use time travel to repeat a training. || Data scientists often need Silver, because Gold has lost the details.
+# delta
+made: Data lakes were cheap but unsafe. A failed job left half of its files, and two writers destroyed each other's work. In 2019, Databricks made Delta Lake open source to bring transactions to files.
+who: Everyone on Databricks and Fabric, and many Spark users elsewhere.
+alt: Apache Iceberg: many engines, strong in open catalogs | Apache Hudi: strong for many small updates | Plain Parquet: for files that never change
+know: spark, formats, databases
+like: A warehouse with a diary at the door. Boxes are never opened. If something changes, a new box comes in, and the diary says which boxes count today. || You cannot throw boxes away when you like. If the old boxes are gone (VACUUM), the old pages of the diary are useless.
+l3: Each commit is a JSON file with add and remove actions, and periodic checkpoints in Parquet. Writers use optimistic concurrency: they read a snapshot, write files, and try to create the next log file. If another writer was faster, conflict rules decide if the commit can continue. Deletion vectors mark rows as deleted without rewriting a file. Row tracking and change data feed give changes to readers.
+biz: Healthcare || A patient asks for deletion of the data. DELETE removes the rows, and VACUUM later removes the old files.
+biz: Banking || An auditor asks: what did this table look like on March 31? Time travel shows it, if the old files are kept long enough.
+biz: Retail || Prices are corrected all day while reports are running. Each report sees one complete version.
+ba: Update 1% of the rows || Without deletion vectors: every file with one changed row is written again || With deletion vectors: old rows are marked, only new rows are written || Less writing now, and a small extra step while reading. OPTIMIZE cleans it up later.
+adv: Change data feed || When it is on, you can read which rows were inserted, updated or deleted between two versions. The next table then processes only changes.
+adv: UniForm || Delta can also write Iceberg metadata for the same data files. Other engines can then read the table as Iceberg.
+adv: Constraints || CHECK and NOT NULL are enforced when you write. Primary and foreign keys in Unity Catalog are information for people and the optimizer and are not enforced.
+c: SELECT * FROM t VERSION AS OF 12 || Old version
+c: RESTORE TABLE t TO VERSION AS OF 12 || Go back
+c: MERGE INTO t USING s ON ... || Update and insert
+c: OPTIMIZE t; VACUUM t || Fewer files, then delete old ones
+c: ALTER TABLE t CLUSTER BY (day, payer) || Change the clustering
+c: SELECT * FROM table_changes('t', 5, 9) || Changes between versions
+doc: Delta Lake documentation | https://docs.delta.io/
+@map Inside a Delta table | Writer > Data files > Transaction log > Checkpoint > Reader | The log decides which files are the table.
+@n Writer || A job that adds or changes data. || Writes new files first, then one entry in the log. || Readers must not see half-finished work. || Creates files and the next log version. || If it dies before the log entry, its files are ignored. || The commit is one small file, so it is all or nothing.
+@n Data files || Parquet files. || Hold the rows and are never changed. || Files that never change are safe to read at any time. || Are listed in the log with min and max values. || A file deleted by hand breaks the table. || An update means a new file, not a changed one.
+@n Transaction log || The folder _delta_log. || Lists added and removed files for each version. || It turns a folder into a table. || Every reader and writer looks here first. || If it is lost, the table is only a pile of files. || Time travel, transactions and history all come from the log.
+@n Checkpoint || A summary of the log. || Saves the current list of files. || Nobody wants to read ten thousand small log files. || Is made from the log after some commits. || It can be made again from the log. || Checkpoints keep opening a table fast.
+@n Reader || A query. || Reads the log, chooses files and reads only those. || It must see one clear version. || Uses min and max values to skip files. || It is not disturbed by a writer. || A reader works on a snapshot, also while someone writes.
+@time One table over a day | Version 0, 08:00: The table is created with 2 files | Version 1, 09:00: New rows, 1 file added | Version 2, 10:00: A wrong UPDATE, 1 file out and 1 file in | Version 3, 10:15: RESTORE to version 1, the right data is back | Version 4, 23:00: OPTIMIZE makes 1 large file out of 3 || Nothing was lost at 10:00, because the old file was still there. RESTORE is itself a new version, so also the mistake stays visible in the history. After VACUUM, versions that need deleted files can no longer be read.
+# aws
+made: Amazon had built computers and storage for its own shop. In 2006 it began to rent them to everyone. Companies no longer had to buy servers for the busiest day of the year.
+who: Companies of all sizes. In data, S3 is the base of many lakes, also for Snowflake and Databricks.
+alt: Azure: strong with Microsoft tools | Google Cloud: strong with BigQuery | Own data center: for special rules or stable, large load
+know: network, security, linuxgit
+like: Renting tools and rooms by the hour. You need a big hall for one evening, not for a year. || If you forget to give back the room, you pay for the whole year.
+l3: Design around failure: regions contain several availability zones, and managed services spread data over them. Access is decided by the union of policies with explicit deny first: organization rules, permission boundaries, identity and resource policies, and KMS key policies. Lake Formation adds table, column and row rights on top of the Glue catalog. Data transfer between zones, regions and through NAT is a hidden part of many bills.
+biz: Insurance || Partners upload claims to S3. An event starts the check, Glue cleans the file, and Athena answers questions.
+biz: Data centers || Kinesis takes sensor values, Lambda finds alarms, and the raw data goes to S3.
+biz: Retail || On Black Friday the load is ten times higher for one day. The services grow and shrink by themselves.
+ba: Ask a question on one year of logs || Athena on CSV: reads 1 TB || Athena on Parquet with partitions: reads about 5 GB || The price per question falls with the amount that is read. The numbers are an example.
+adv: Lake Formation || Rights on databases, tables, columns and rows for the whole lake. It is easier to check than long bucket policies.
+adv: Step Functions with error rules || Each step can have its own retry and catch rules. A Map state processes many files at the same time.
+adv: Private access || Gateway endpoints for S3 and interface endpoints for other services keep traffic inside the AWS network and can save NAT costs.
+c: aws s3 ls s3://bucket/prefix/ --recursive --summarize || List files with sizes
+c: aws sts get-caller-identity || Which role am I?
+c: arn:aws:s3:::bucket/prefix/* || Name of objects in a policy
+c: MSCK REPAIR TABLE t || Find new partitions (or use partition projection)
+c: COPY t FROM 's3://...' IAM_ROLE '...' FORMAT PARQUET || Load Redshift
+doc: AWS: data engineering and analytics services | https://docs.aws.amazon.com/whitepapers/latest/big-data-analytics-options/welcome.html
+doc: Amazon Athena user guide | https://docs.aws.amazon.com/athena/latest/ug/what-is.html
+@map A data pipeline on AWS | Partner > S3 landing > EventBridge and SQS > Glue job > S3 clean > Athena & Redshift | One file from arrival to answer.
+@n Partner || Another company. || Uploads a file each night. || - || Writes with a role to one folder only. || No file. An alarm at 6 AM must tell you. || The partner can write to one prefix and read nothing.
+@n S3 landing || A bucket area for raw files. || Keeps the files as they came. || It is cheap and very durable. || Sends an event for each new file. || Data is stored in several places. The bigger risk is a wrong delete, so I use versioning. || I never change files here.
+@n EventBridge and SQS || Event router and queue. || Pass the message on and keep it until someone has done the work. || The next step may be busy or down. || Start the Glue job through a small function or a workflow. || After some failures, the message goes to a dead-letter queue. || The queue makes the pipeline patient.
+@n Glue job || Spark without servers. || Checks, cleans and writes Parquet or Iceberg. || Files can be too large for a small function. || Reads landing with a role and writes the clean area. || It is tried again. The job replaces the day, so nothing is double. || I use Lambda for a small check and Glue for real transformation.
+@n S3 clean || Area for good data. || Holds partitioned tables. || Many tools can read the same files. || Is described in the Glue Data Catalog. || It can be built again from landing. || Partitions and Parquet keep the queries cheap.
+@n Athena || SQL directly on S3. || Answers questions and costs by bytes read. || Good for questions now and then. || Uses the catalog and the files. || A badly written query reads everything, so set a limit in the workgroup. || I check how many bytes each query scans.
+@n Redshift || The warehouse. || Serves dashboards with steady load. || Many users need fast answers. || Loads with COPY or reads S3 through Spectrum. || Snapshots bring it back. || Athena for some questions, Redshift for many.
+# azure
+made: Companies had SQL Server and SSIS in their own building and wanted to move to the cloud. Azure Data Factory, released in 2015, moves data between old and new systems without servers to look after.
+who: Companies that already use Microsoft products: insurance, public sector, healthcare, industry.
+alt: Fabric Data Factory: the newer version inside Microsoft Fabric | Airflow: if many systems are not from Microsoft | Fivetran: ready connectors with little work
+know: etl, sql
+like: A logistics company. It has trucks (integration runtime), addresses (linked services), packages (datasets) and a route plan (pipeline). || It moves the boxes, but it does not repair what is inside. Heavy work belongs to Databricks, SQL or a data flow.
+l3: A pipeline run is a set of activity runs with dependencies on success, failure, completion or skipped. If a branch handles the failure and ends well, the whole pipeline counts as successful. So add a Fail activity after logging when it must stay red. Tumbling window triggers are stateful and know their window, so they fit backfills. For CI/CD, publish creates ARM templates, and parameters change per environment. Microsoft says that ADF stays fully supported, while new features are built in Fabric Data Factory (checked December 2026).
+biz: Insurance || Each night 180 tables come from SQL Server in the own building. One pipeline with a control table does it.
+biz: Manufacturing || SAP orders and sensor files meet in the lake, and Databricks calculates the use of each machine.
+biz: Healthcare || A partner puts files on SFTP. A storage event starts the check, and a manager gets a message if a file is missing.
+ba: One pipeline per table || 180 pipelines. A new rule means 180 changes. || 1 pipeline + 1 control table with 180 rows || A new table is one new row.
+adv: Private networks || Managed virtual networks and private endpoints keep traffic away from the public internet. The self-hosted runtime opens only outgoing connections.
+adv: Data flows || Mapping data flows run on Spark that ADF starts. They fit medium transformations without code. For small tables the start time is longer than the work.
+adv: Moving to Fabric || Existing factories can be shown inside a Fabric workspace, and Microsoft offers an upgrade path. There is no fixed end date for ADF (checked December 2026).
+c: @pipeline().parameters.day || Value given at the start
+c: @activity('Lookup1').output.firstRow.last_value || Result of a step
+c: @item().table_name || Current row in ForEach
+c: @concat('raw/', item().name, '/', formatDateTime(utcNow(),'yyyy-MM-dd')) || Build a path
+c: @trigger().outputs.windowStartTime || Window of a tumbling trigger
+doc: Azure Data Factory documentation | https://learn.microsoft.com/en-us/azure/data-factory/
+@map An incremental load in Data Factory | Trigger > Lookup > ForEach > Copy activity > ADLS or SQL > Update watermark | The order of the last two steps is important.
+@n Trigger || The start signal. || Starts the pipeline by time, window or file. || Nobody should press a button at night. || Gives the window or the file name to the pipeline. || If it is stopped, nothing runs and no error appears. Watch for missing runs. || A tumbling window trigger knows its time window, so I can repeat an old one.
+@n Lookup || A step that reads a small table. || Gets the list of tables and the old watermarks. || The pipeline should not have fixed names inside. || Gives rows to ForEach. || An empty list means that nothing is loaded. || The control table drives the pipeline.
+@n ForEach || A loop. || Does the same steps for each table, some at the same time. || One design serves many tables. || Gives one row at a time to the inner steps. || Others continue, and I collect the errors for the end. || I limit how many run together, to protect the source.
+@n Copy activity || The truck. || Reads from the source and writes to the target. || Moving data is the main work of ADF. || Uses linked services and an integration runtime. || It tries again. The details show if reading or writing is slow. || I look at the copy details before I change anything.
+@n ADLS or SQL || The target. || Keeps the new data. || Other tools continue from here. || Is written by the copy step, then merged. || Half files can exist, so I write to a new folder for each run. || I load to staging and merge by key.
+@n Update watermark || The last step. || Saves the new upper time. || The next run must know where to continue. || Writes to the control table. || If this fails, the next run reads the same rows again. No harm with a merge. || I update the watermark only after the data is safe.
+# fabric
+made: Microsoft had many separate data products. Customers had to connect and pay for each. In 2023, Microsoft introduced Fabric to put them on one storage with one bill.
+who: Companies that use Power BI and Microsoft 365.
+alt: Databricks: stronger for heavy Spark work | Snowflake: strong SQL warehouse on all clouds | Separate Azure services: more control, more parts
+know: powerbi, sql, delta
+like: An office building where all departments share one archive (OneLake) and one electricity bill (capacity). || If one department uses all the electricity, the lights go down for everyone.
+l3: All engines write Delta tables with V-Order, a layout that helps the Power BI engine. Direct Lake loads columns from Delta files on demand into the engine's memory. Capacity use is measured in capacity units and smoothed over time. When too much is used in advance, first interactive and then background work is slowed or refused. Mirroring keeps a near real-time copy of databases such as Azure SQL or Snowflake in OneLake.
+biz: Retail || Sales data lands in a lakehouse, and the store report reads it with Direct Lake a few minutes later.
+biz: Public sector || A small team uses pipelines, SQL and Power BI in one place, without a server administrator.
+biz: Manufacturing || Real-Time Intelligence shows machine events on a live page, and the history goes to the lakehouse.
+ba: Refresh a large report || Import: copy 40 million rows every hour, 25 minutes || Direct Lake: no copy, the model reads the new Delta version || The report is fresh faster, and the refresh no longer uses hours of capacity. The numbers are an example.
+adv: Domains and workspaces || Use one workspace for each area and stage. Domains group them for large companies. Rights start at the workspace.
+adv: Deployment || Git integration saves items as files, and deployment pipelines move them from development to test and production.
+adv: Shortcuts and mirroring || A shortcut points to data in another place. Mirroring keeps a copy up to date. Choose the shortcut if the data is already Delta or Iceberg.
+c: Files/ and Tables/ || Two areas of a lakehouse
+c: df.write.mode("overwrite").saveAsTable("silver_orders") || Save a table from Spark
+c: notebookutils.fs.ls("Files/") || List files in a notebook
+c: SELECT * FROM lakehouse.dbo.silver_orders || Read with SQL
+c: Capacity Metrics app || Who uses the capacity?
+doc: Microsoft Fabric documentation | https://learn.microsoft.com/en-us/fabric/
+@map Fabric with one copy of data | Sources > Data Factory > OneLake > Spark & SQL > Semantic model > Power BI | All tools work on the same storage.
+@n Sources || Databases, files and apps. || Give data. || - || Are reached by connectors, shortcuts or mirroring. || Old data. The report must show the time of the last load. || I check first if a shortcut is enough, before I copy anything.
+@n Data Factory || Pipelines and dataflows. || Bring data in and start steps in order. || Someone must organize the loading. || Writes to OneLake. || The run is marked as failed, and I get an alert. || Many ideas are the same as in Azure Data Factory.
+@n OneLake || One storage for the company. || Keeps tables in the open Delta format. || Copies cost money and become different. || Is read by every engine. || Azure storage keeps copies of the data. || One copy, many engines.
+@n Spark || Notebooks and jobs. || Cleans large data with Python. || Some work is hard in SQL. || Reads and writes Delta tables. || A failed job can run again. || Engineers use Spark for Bronze and Silver.
+@n SQL || Warehouse and SQL endpoint. || Models and queries with T-SQL. || Many people know SQL. || Reads the same tables. || Transactions protect the warehouse tables. || SQL people can work in Gold without Python.
+@n Semantic model || Names, relationships and measures. || Gives one definition for each number. || Reports must agree. || Reads OneLake with Direct Lake. || If a rule for Direct Lake is broken, some models fall back to slower queries. || I put measures here and not in each report.
+@n Power BI || Reports and apps. || Shows the numbers to people. || - || Asks the semantic model. || It is slow if the capacity is full. || If a report is slow, I also check the capacity and not only the DAX.
+# cloudwh
+made: Teradata and others built warehouses with many machines side by side long before the cloud. Amazon brought this idea to the cloud with Redshift in 2012. Microsoft followed with SQL Data Warehouse, now Synapse.
+who: Companies that built their warehouse between 2013 and 2020 and still use it, often with very large tables.
+alt: Snowflake: no distribution keys to choose | BigQuery: no servers at all | Fabric Warehouse: the newer way from Microsoft
+know: sql, databases, distributed
+like: A supermarket with ten checkouts. If all customers go to one checkout, nine cashiers have nothing to do. || Customers can change to another line. Rows stay on the node that the key has chosen, until you change the design.
+l3: The leader or control node compiles the plan, and compute nodes work on slices or distributions. Rows are placed by a hash of the key. Joins on the key are co-located, others need a broadcast or redistribution. Zone maps or columnstore segments skip blocks if the data is sorted. RA3 nodes and Redshift Serverless separate storage from compute, so the old rule "more data means more nodes" is weaker today.
+biz: Telecommunications || Call records are distributed by customer, so all calls of a customer are on one node with the customer row.
+biz: Retail || A replicated product table is on every node. The join with sales needs no network.
+biz: Finance || Month-end queries get their own queue, so daily dashboards stay fast.
+ba: Join sales with customers || Sales by date, customers by id: rows move between all nodes || Both by customer_id: each node joins its own rows || The plan changes from DS_BCAST or DS_DIST to DS_DIST_NONE in Redshift.
+adv: Materialized views || Results of heavy queries are saved and updated. Redshift can use them by itself for a matching query.
+adv: Workload management || Priorities, queues and limits protect short queries. A rule can stop a query that runs longer than an hour.
+adv: Data sharing || One Redshift cluster can read live data of another. Load and reports can then use separate clusters.
+c: DISTSTYLE KEY DISTKEY(customer_id) SORTKEY(day) || Design of a Redshift table
+c: WITH (DISTRIBUTION = HASH(customer_id), CLUSTERED COLUMNSTORE INDEX) || Same idea in Synapse
+c: ANALYZE t; VACUUM t || Statistics and order (Redshift)
+c: EXPLAIN SELECT ... || Look for DS_BCAST and DS_DIST
+c: DBCC PDW_SHOWSPACEUSED('t') || Rows for each distribution (Synapse)
+doc: Amazon Redshift: data distribution | https://docs.aws.amazon.com/redshift/latest/dg/t_Distributing_data.html
+@cmp A join with and without moving data | Different keys: Node 1: orders of many customers > Network: rows travel > Node 2: finds the partner > Slow | Same key: Node 1: orders and customer 7 > Join: on the spot > Fast || On the left, an order and its customer can be on different machines. One of them must travel. On the right, both tables use customer_id as the key, so partners already live together.
+@tree Which distribution? | Is the table small and joined often? -> Copy to every node (ALL, REPLICATE) | Is it large and joined with another large table? -> Same join key on both | Is it only staging? -> EVEN or ROUND_ROBIN | Not sure, and it is Redshift? -> AUTO || Then check the balance: count the rows on each node. If the largest has far more than the average, choose another key.

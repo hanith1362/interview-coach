@@ -1,0 +1,245 @@
+# foundations | What a data engineer really does
+## Why this job exists
+A company creates data all day. A customer buys something, a driver starts a trip, a machine sends its temperature. This data is born in many systems, and those systems were built to do their own work, not to answer questions. The shop system can sell a shoe very fast. It cannot easily tell you how shoe sales changed over three years.
+Data engineers close this gap. They bring the data together, clean it, and deliver it in a form that people can trust. If they do it well, nobody notices. If they do it badly, every report and every model is wrong.
+## The five steps of every data system
+> Create: apps, machines, people > Collect: files, APIs, streams > Store: lake or warehouse > Transform: clean, join, calculate > Serve: reports, models, apps
+Almost every tool belongs to one of these steps. Kafka and Data Factory collect. S3 and Snowflake store. Spark and dbt transform. Power BI serves. When you hear a new tool name in an interview, ask yourself first: which step does it help with?
+## Follow one order through the system
+1. At 10:02, Maria buys shoes for 80 dollars. The shop database saves one row.
+2. At night, a job reads all new rows and saves them as a file in cloud storage. Nothing is changed. This is the raw copy.
+3. A second job checks the rows. The amount is a number, the date is valid, and the order is not there twice.
+4. A third job connects the order with the customer and the product, and changes euros to dollars.
+5. In the morning, a dashboard shows sales by region. Maria's order is now 80 dollars inside one number.
+If the number is wrong, you go back through the same steps. This is why each step keeps its result.
+## The most important idea: safe to run again
+Pipelines fail. A network breaks, a password expires, a server restarts. So every pipeline will run twice one day. If it only adds rows, the second run doubles your sales. If it replaces the rows of that day, the second run changes nothing. This is called idempotent.
+```sql!
+CREATE TABLE sales (day DATE, order_id INT, amount INT);
+-- the bad way: run it twice and count
+INSERT INTO sales VALUES ('2026-01-05', 1, 80), ('2026-01-05', 2, 40);
+INSERT INTO sales VALUES ('2026-01-05', 1, 80), ('2026-01-05', 2, 40);
+SELECT 'add only' AS way, COUNT(*) AS row_count, SUM(amount) AS total FROM sales;
+```
+```sql!
+-- the safe way: remove the day, then load it again
+DELETE FROM sales WHERE day = '2026-01-05';
+INSERT INTO sales VALUES ('2026-01-05', 1, 80), ('2026-01-05', 2, 40);
+DELETE FROM sales WHERE day = '2026-01-05';
+INSERT INTO sales VALUES ('2026-01-05', 1, 80), ('2026-01-05', 2, 40);
+SELECT 'replace the day' AS way, COUNT(*) AS row_count, SUM(amount) AS total FROM sales;
+```
+In real work, put the delete and the insert into one transaction. Then nobody sees an empty day in between.
+## Agreements with other teams
+A data contract is a written agreement between the team that sends data and the team that uses it. It says which columns exist, which can be empty, which values are allowed, and when the data arrives. Without it, someone renames a column on Friday, and your pipeline breaks on Saturday.
+## Choices you will always have to make
+| Question | Option 1 | Option 2 | How to decide |
+| How fresh? | Batch, every night | Streaming, in seconds | How fast will someone act on it? |
+| Which format? | JSON, easy to read | Parquet, small and fast | JSON for exchange, Parquet for analysis |
+| When to check the structure? | When writing | When reading | Free in the raw area, strict after it |
+| Which size of tool? | One machine with SQL or pandas | A Spark cluster | Start small. Grow when you must |
+## What people do wrong at the beginning
+- They choose a big tool for small data. For 10,000 rows a day, a script and a database are enough.
+- They check the data only at the end. Then a bad file has already reached the reports.
+- They think "the job is green, so everything is fine". A job that loads zero rows is also green.
+- They keep SQL on a laptop and not in Git. Then nobody knows who changed what.
+## When the dashboard shows zero
+1. Look at the job log. Did it run, and for which date?
+2. Look at the source. Did it send anything?
+3. Count the rows after each step. Find the first step with zero.
+4. Look at the filter in this step. A common reason is a date in another format.
+5. Check if the data went to another table or another environment.
+= A data engineer is not paid for moving data. A data engineer is paid so that people can trust it. Safe reruns, checks and logs are the core of the job.
+
+# sql | SQL from the inside
+## Why SQL is different from other languages
+In most languages you say how to do something: open the file, go through each row, add the number. In SQL you say what you want, and the database finds the way. This is why the same query can take one second or one hour. The database decides the way, and you must learn to help it.
+## What happens after you press Run
+> Parse: is the text correct? > Bind: do the tables and columns exist? > Optimize: compare possible ways > Execute: read, join, group, sort > Return: send the rows
+The optimizer is the interesting part. It knows some facts about each table, for example how many rows it has and how many different values a column has. These facts are called statistics. With them, it estimates the cost of several ways and takes the cheapest. If the statistics are old, the estimate is wrong, and the way is bad.
+## The order of the steps inside a query
+You write SELECT first, but it runs late. Knowing the real order explains most beginner errors.
+| Step | What it does | What follows from it |
+| FROM and JOIN | Brings the tables together | A bad join multiplies rows here, before everything else |
+| WHERE | Removes rows | It cannot use COUNT or SUM |
+| GROUP BY | Makes groups | After this, single rows are gone |
+| HAVING | Removes groups | Here you can use COUNT and SUM |
+| SELECT | Calculates columns | New names exist only from here |
+| Window functions | Compare rows with each other | You cannot filter them in WHERE |
+| ORDER BY, LIMIT | Sorts and cuts | It can use the new names |
+## Joins, with real rows
+```sql!
+CREATE TABLE customers (id INT, name TEXT);
+INSERT INTO customers VALUES (1, 'Ana'), (2, 'Ben'), (3, 'Cleo');
+CREATE TABLE orders (order_id INT, customer_id INT, amount INT);
+INSERT INTO orders VALUES (10, 1, 50), (11, 1, 30), (12, 2, 20);
+CREATE TABLE payments (order_id INT, paid INT);
+INSERT INTO payments VALUES (10, 25), (10, 25), (11, 30);
+SELECT c.name, o.order_id, o.amount
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+ORDER BY c.id, o.order_id;
+```
+Cleo has no order, but the left join keeps her. Ana has two orders, so she appears two times. This is normal. A join gives one row for each pair that matches.
+Now the dangerous case. Order 10 was paid in two parts. If you join the payments and add up the order amounts, order 10 is counted twice.
+```sql!
+SELECT 'wrong' AS way, SUM(o.amount) AS total
+FROM orders o LEFT JOIN payments p ON p.order_id = o.order_id
+UNION ALL
+SELECT 'right', SUM(o.amount)
+FROM orders o
+LEFT JOIN (SELECT order_id, SUM(paid) AS paid FROM payments GROUP BY order_id) p
+  ON p.order_id = o.order_id;
+```
+The rule: before each join, say aloud what one row means in both tables. If the right side can have several rows, make it one row first.
+## Window functions, slowly
+GROUP BY makes one row out of many. A window function keeps all rows and adds a number that was calculated from their neighbors. You read it like this: "for each customer, sorted by date, do something".
+```sql!
+CREATE TABLE visits (customer TEXT, day DATE, amount INT);
+INSERT INTO visits VALUES ('Ana', '2026-01-01', 10), ('Ana', '2026-01-04', 30),
+ ('Ana', '2026-01-09', 20), ('Ben', '2026-01-02', 40), ('Ben', '2026-01-03', 5);
+SELECT customer, day, amount,
+       ROW_NUMBER() OVER (PARTITION BY customer ORDER BY day) AS visit_no,
+       SUM(amount) OVER (PARTITION BY customer ORDER BY day) AS running_total,
+       day - LAG(day) OVER (PARTITION BY customer ORDER BY day) AS days_since_last
+FROM visits ORDER BY customer, day;
+```
+- PARTITION BY says where a new group starts. Ben starts again with 1.
+- ORDER BY says in which order the rows are counted.
+- LAG looks one row back. The first visit has nothing before it, so it is empty.
+## NULL, the value that is not a value
+NULL means "unknown". Is unknown equal to 5? Unknown. Is unknown equal to unknown? Also unknown. A WHERE filter keeps only rows that are true, so these rows disappear. Use IS NULL to find them and COALESCE to replace them. COUNT(column) skips NULL, and COUNT(*) does not.
+## How to make a query faster
+1. Look at the plan with EXPLAIN. Find the step that reads or produces the most rows.
+2. Read less: only the needed columns, and a filter on the date or partition column.
+3. Keep the filter column free. Write `day >= '2026-01-01'` and not `YEAR(day) = 2026`.
+4. Make tables smaller before you join them.
+5. Update the statistics if the estimated rows are far from the real rows.
+6. Only then think about an index, clustering or a bigger machine.
+## Common mistakes
+- SELECT * in a pipeline. A new column in the source can then break the target.
+- DISTINCT to hide double rows. Find out why they are there.
+- NOT IN with a list that contains NULL. The result is empty. Use NOT EXISTS.
+- A filter on the right table in WHERE after a LEFT JOIN. This turns it into an inner join. Put the filter into ON.
+- BETWEEN with timestamps. The last day ends at midnight, so most of it is missing.
+= SQL rows follow a fixed order: join, filter, group, filter groups, calculate, sort. If you know what one row means at each step, you will avoid most wrong numbers.
+
+# sqlpatterns | Six SQL patterns that solve most interview tasks
+## Why patterns help
+Interview tasks look different, but they repeat the same few ideas. If you recognize the idea, you can start to write after one minute. Say the name of the pattern aloud. It shows the interviewer how you think.
+## 1. Keep the newest row
+You see it when the task says "latest", "current" or "remove duplicates".
+```sql!
+CREATE TABLE status (id INT, state TEXT, changed DATE);
+INSERT INTO status VALUES (1,'new','2026-01-01'),(1,'paid','2026-01-03'),(2,'new','2026-01-02');
+SELECT id, state FROM (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY changed DESC) AS rn FROM status
+) t WHERE rn = 1 ORDER BY id;
+```
+## 2. The top N in each group
+You see it when the task says "second highest", "top three per department". The question is always: what happens with equal values? ROW_NUMBER gives each row its own number. RANK gives equal rows the same number and leaves a gap. DENSE_RANK leaves no gap.
+```sql!
+CREATE TABLE emp (name TEXT, dept TEXT, pay INT);
+INSERT INTO emp VALUES ('Ana','IT',90),('Ben','IT',90),('Cleo','IT',80),('Dan','HR',60),('Eva','HR',50);
+SELECT dept, name, pay,
+  ROW_NUMBER() OVER w AS row_no, RANK() OVER w AS rank_no, DENSE_RANK() OVER w AS dense_no
+FROM emp WINDOW w AS (PARTITION BY dept ORDER BY pay DESC) ORDER BY dept, pay DESC, name;
+```
+For "the second highest salary", use DENSE_RANK = 2. In IT this gives Cleo with 80.
+## 3. Running total and moving average
+```sql!
+CREATE TABLE daily (day DATE, sales INT);
+INSERT INTO daily VALUES ('2026-01-01',10),('2026-01-02',20),('2026-01-03',60),('2026-01-04',30);
+SELECT day, sales,
+  SUM(sales) OVER (ORDER BY day) AS running_total,
+  ROUND(AVG(sales) OVER (ORDER BY day ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 1) AS avg_3_days
+FROM daily ORDER BY day;
+```
+ROWS BETWEEN 2 PRECEDING AND CURRENT ROW means this row and the two before it. If days are missing, "three rows" is not "three days". Then first build a full calendar.
+## 4. Missing days
+A table cannot show what is not there. So you make a list of all days and look for days without a partner.
+```sql!
+CREATE TABLE loads (day DATE);
+INSERT INTO loads VALUES ('2026-01-01'),('2026-01-02'),('2026-01-05');
+WITH RECURSIVE cal(day) AS (
+  SELECT DATE '2026-01-01' UNION ALL SELECT day + 1 FROM cal WHERE day < '2026-01-05')
+SELECT cal.day AS missing_day FROM cal LEFT JOIN loads l ON l.day = cal.day
+WHERE l.day IS NULL ORDER BY 1;
+```
+## 5. Sessions: when does a new visit begin?
+The task says "a new session starts after 30 minutes without a click". It has three steps: look back, mark a new start, and add up the marks.
+```sql!
+CREATE TABLE clicks (usr TEXT, ts TIMESTAMP);
+INSERT INTO clicks VALUES ('Ana','2026-01-01 10:00'),('Ana','2026-01-01 10:10'),
+ ('Ana','2026-01-01 11:30'),('Ana','2026-01-01 11:35');
+WITH a AS (SELECT *, LAG(ts) OVER (PARTITION BY usr ORDER BY ts) AS before FROM clicks),
+     b AS (SELECT *, CASE WHEN before IS NULL OR ts - before > INTERVAL 30 MINUTE THEN 1 ELSE 0 END AS is_new FROM a)
+SELECT usr, strftime(ts, '%H:%M') AS click, is_new,
+  SUM(is_new) OVER (PARTITION BY usr ORDER BY ts) AS session_no
+FROM b ORDER BY ts;
+```
+The sum grows by one at each new start. So all clicks of one visit get the same number.
+## 6. Funnel: how many people reach each step
+```sql!
+CREATE TABLE ev (usr INT, step TEXT);
+INSERT INTO ev VALUES (1,'view'),(1,'cart'),(1,'pay'),(2,'view'),(2,'cart'),(3,'view'),(4,'view');
+SELECT COUNT(DISTINCT CASE WHEN step='view' THEN usr END) AS viewed,
+       COUNT(DISTINCT CASE WHEN step='cart' THEN usr END) AS in_cart,
+       COUNT(DISTINCT CASE WHEN step='pay'  THEN usr END) AS paid
+FROM ev;
+```
+## Which words point to which pattern
+| Words in the task | Pattern |
+| latest, current, duplicates | ROW_NUMBER and keep 1 |
+| second highest, top three | DENSE_RANK or ROW_NUMBER |
+| cumulative, last 7 days | SUM or AVG with a window |
+| missing, gaps, every day | Calendar and LEFT JOIN |
+| session, visit, inactive | LAG, mark, running sum |
+| conversion, drop off | COUNT DISTINCT with CASE |
+| compared with last year | LAG or a join to the year before |
+= Before you write code, ask three things: What is one row? What happens with equal values? Can there be empty values? These questions often count as much as the query.
+
+# databases | Databases from the inside
+## Two kinds of work
+A shop system does many small things: save this order, change this address. It must be fast and correct for one row. This is called OLTP. An analyst asks: what was the average order in each country in five years? This reads millions of rows but only two or three columns. This is called OLAP. One system can hardly be the best at both, so companies use two.
+## Rows or columns on the disk
+Imagine a table with name, city and amount. A row store writes: Ana, Rome, 50, Ben, Oslo, 20. A column store writes: Ana, Ben, then Rome, Oslo, then 50, 20.
+| | Row store | Column store |
+| Example | PostgreSQL, MySQL, SQL Server | Snowflake, BigQuery, Redshift, Parquet files |
+| Read one full order | Very fast, everything is together | Slow, it collects from many places |
+| Sum one column over all rows | Slow, it reads everything | Very fast, it reads only this column |
+| Size on disk | Larger | Smaller, similar values are together and compress well |
+## What an index does
+Without an index, the database reads every row to find one customer. An index is like the register at the end of a book. It is a sorted list with a pointer to the place in the table. The usual form is a B-tree. It has a few levels, and at each level the database goes left or right. So it finds one row in a hundred million with only a few steps.
+```sql
+-- one index for a common question: orders of one customer, newest first
+CREATE INDEX idx_orders_customer_day ON orders (customer_id, order_day DESC);
+```
+The order of columns matters. This index helps for customer_id, and for customer_id with order_day. It does not help much for order_day alone. Think of a phone book: sorted by last name, then first name. You cannot find all people named Ana quickly.
+- Good: columns in filters and joins that have many different values.
+- Not good: very small tables, or columns with only two values.
+- The price: each insert must also update every index.
+## ACID in plain words
+- **Atomic:** all steps happen, or none. Money leaves one account and arrives at the other, or nothing happens.
+- **Consistent:** the rules are always true, for example "a balance is not below zero".
+- **Isolated:** two people work at the same time and do not see half-finished work.
+- **Durable:** after "saved", the data survives a power failure. The database first writes the change into a log.
+## Deadlocks
+Job 1 holds row A and waits for row B. Job 2 holds row B and waits for row A. Both would wait forever. The database notices this and stops one of them. You prevent it when all jobs touch tables and rows in the same order, and when transactions are short. The stopped job should simply try again.
+## How a table becomes a warehouse table
+The operational database splits data into many tables, so that each fact is stored once. This is called normalization, and it protects against contradictions. For reports, so many joins are difficult and slow. So the warehouse uses a star: one table with events in the middle, and descriptions around it.
+## When another kind of database is better
+| Kind | Examples | Good for | Not good for |
+| Key and value | Redis, DynamoDB | One lookup in milliseconds | Questions over all data |
+| Documents | MongoDB | Objects with changing fields | Many joins |
+| Wide column | Cassandra | Very many writes, known questions | New questions later |
+| Graph | Neo4j | Relations, such as fraud rings | Simple totals |
+| Vector | pgvector, Pinecone | Similar meaning | Exact sums |
+"We need scale" is not enough as a reason for NoSQL. PostgreSQL can handle a lot. A better reason is: we always ask by key, the fields change often, and we do not need joins.
+## When the database is suddenly slow
+1. Is it working or waiting? Look for locks and for long transactions.
+2. Which query uses the most time in total? Often it is a small query that runs a million times.
+3. Look at the plan. A full scan on a large table is the first suspect.
+4. Did the data grow, or are the statistics old?
+5. Are there too many connections? Use a connection pool.
+= Row stores are for doing business, column stores are for understanding it. An index buys faster reading with slower writing.

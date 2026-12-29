@@ -1,0 +1,338 @@
+# aws | AWS for data, one file from start to end
+## Think in jobs, not in names
+AWS has more than two hundred services. For data work you need about twelve. Learn what job each one does. Then the names are easy to remember, and you can also understand Azure and Google.
+| Job | AWS | Azure | Google Cloud |
+| Store files | S3 | ADLS Gen2 | Cloud Storage |
+| Spark without servers | Glue | Synapse or Fabric Spark | Dataproc Serverless |
+| SQL on files | Athena | Synapse serverless | BigQuery external tables |
+| Warehouse | Redshift | Synapse, Fabric Warehouse | BigQuery |
+| Stream | Kinesis, MSK | Event Hubs | Pub/Sub |
+| Small functions | Lambda | Functions | Cloud Run functions |
+| Order of steps | Step Functions, MWAA | Data Factory | Workflows, Composer |
+| Rights | IAM | Entra ID and RBAC | IAM |
+## Follow one file
+> S3 landing: partner puts claims.csv > EventBridge: "a new file is here" > Lambda: checks name and header > Glue: cleans, writes Parquet > Data Catalog: the table is known > Athena or Redshift: people ask questions
+1. The file arrives in `landing/`. A partner may write only there and read nothing.
+2. An event starts a small Lambda function. It checks the first line. A wrong file goes to `quarantine/`, and you get a message.
+3. Glue reads the good file with Spark, sets types, removes duplicates and writes Parquet to `clean/day=2026-01-05/`.
+4. The table in the Data Catalog knows this folder. Athena can read it at once.
+5. If a step fails, the event goes to a dead-letter queue, and an alarm calls you.
+## S3: simple, but with details
+S3 is not a disk with folders. It is a very large list of names and objects. `clean/day=2026-01-05/part-1.parquet` is one long name. Good habits:
+- One bucket or prefix for each area: landing, clean, curated.
+- Partition by a column that people use in filters, usually the date.
+- Files of 128 MB to 1 GB. A million tiny files are slow and cost requests.
+- Lifecycle rules: after 90 days move old raw files to a cheaper class.
+- Switch on versioning for important data, and block public access.
+## Athena: you pay for what you read
+```sql
+CREATE EXTERNAL TABLE claims (claim_id string, paid decimal(12,2))
+PARTITIONED BY (day date)
+STORED AS PARQUET
+LOCATION 's3://my-lake/clean/claims/'
+TBLPROPERTIES ('projection.enabled'='true', 'projection.day.type'='date',
+  'projection.day.range'='2024-01-01,NOW', 'projection.day.format'='yyyy-MM-dd');
+
+SELECT SUM(paid) FROM claims WHERE day = DATE '2026-01-05';
+```
+Suppose the table has 1 TB of CSV for one year. A question for one day on CSV reads 1 TB. With Parquet it may be 200 GB, and only the needed column maybe 20 GB. With partitions you read one day of this. The cost falls to a tiny part.
+## IAM: who may do what
+A policy is a list: allow or deny, which action, which resource. A role is a hat that a service puts on. A Glue job puts on the hat "read landing, write clean" and gets rights that end after a short time. There is no password to steal.
+```json
+{"Effect": "Allow", "Action": ["s3:GetObject"], "Resource": "arn:aws:s3:::my-lake/landing/*"}
+```
+A deny always wins. If access fails, check three places: the role, the bucket policy, and the key that encrypts the data (KMS).
+## Which service for the transformation?
+| | Lambda | Glue | EMR | Redshift SQL |
+| Size | Small, up to 15 minutes | Medium to large | Very large | Data that is already inside |
+| Work for you | Almost none | Little | More, you choose the cluster | Only SQL |
+| Choose it when | One file, one check | Normal Spark jobs | Special settings or lower price at large scale | The team knows SQL |
+## Redshift in one minute
+Redshift spreads a table over nodes. The distribution key decides which node gets a row. Large tables that you join should use the same key. The sort key decides the order on disk, so blocks can be skipped. New tables can use AUTO, and Redshift learns from your queries.
+## Table formats on S3
+With Apache Iceberg on S3 you get updates, transactions and time travel on files. Athena, Glue, EMR and Redshift can use the same Iceberg table. In interviews it is a good answer to "how do you update rows in a data lake?".
+## A Glue job fails at night
+1. Read the error in CloudWatch Logs.
+2. "Access denied": check role, bucket policy and KMS.
+3. "Out of memory": many small files or one very big key. Group the files or repartition.
+4. No new data: job bookmarks remember what was read. After a change they can skip files.
+5. Fix it and run the same day again. The job must replace that day.
+## Common mistakes
+- Access keys in code or in Git.
+- A NAT gateway that carries terabytes to S3. Use an S3 gateway endpoint. It is free.
+- One role with all rights for every job.
+- No tags. Then nobody knows who creates the cost.
+= Learn the path of one file through AWS. If you can say what happens at each step and what happens when it fails, you can answer most AWS questions.
+
+# gcp | Google Cloud and BigQuery
+## Why learn it if you use another cloud
+Many companies ask for "AWS, Azure or GCP". If you know one, you can learn the others quickly. BigQuery is also a good example of a warehouse without any servers that you manage.
+## What makes BigQuery special
+There is no warehouse to start and no size to choose. You send a query, and Google finds thousands of workers for some seconds. Storage and compute are separate, and the data is stored by column.
+> Your SQL > Plan: divided into stages > Slots: many small workers read columns > Shuffle: exchange in memory > Result: also saved for 24 hours
+A slot is one unit of computing. In the on-demand model you pay for the bytes that you read. In the capacity model you pay for slots per hour.
+## The most important habit: read less
+```sql
+CREATE TABLE shop.orders (
+  order_id INT64, customer_id INT64, amount NUMERIC, order_ts TIMESTAMP)
+PARTITION BY DATE(order_ts)
+CLUSTER BY customer_id
+OPTIONS (require_partition_filter = TRUE);
+
+SELECT customer_id, SUM(amount) AS total
+FROM shop.orders
+WHERE order_ts >= '2026-01-05' AND order_ts < '2026-01-06'
+GROUP BY customer_id;
+```
+- The partition filter means that only one day is read.
+- CLUSTER BY sorts inside the day, so a filter on customer_id reads less.
+- `require_partition_filter` stops people from reading everything by mistake.
+- LIMIT 10 does not make a query cheaper. BigQuery reads the columns first.
+Before you run a query, the editor shows how many bytes it will read. Look at this number.
+## Nested data instead of joins
+In BigQuery, one row can contain a list. An order and its items can be one row. This saves a join.
+```sql
+SELECT order_id, item.name, item.qty
+FROM shop.orders_nested, UNNEST(items) AS item;
+```
+## The other tools
+| Tool | Job |
+| Pub/Sub | Messages, similar to Kafka but fully managed |
+| Dataflow | Batch and stream with Apache Beam |
+| Dataproc | Spark clusters |
+| Cloud Composer | Airflow as a service |
+| Dataform | SQL models, similar to dbt |
+| Vertex AI | Machine learning and AI models |
+## BigQuery, Snowflake and Redshift
+| | BigQuery | Snowflake | Redshift |
+| Compute | Slots, no servers | Warehouses that you size | Nodes or serverless |
+| You pay for | Bytes read or slots | Seconds of a warehouse | Node hours or used compute |
+| Runs on | Google Cloud | AWS, Azure, Google | AWS |
+| A good fit | Little administration, events, Google tools | SQL teams, sharing, several clouds | Companies deep in AWS |
+In an interview, do not say that one is the best. Ask about the cloud they use, the skills of the team and the kind of work.
+## A query costs too much
+1. Look into INFORMATION_SCHEMA.JOBS for the queries with the most bytes.
+2. Remove SELECT *.
+3. Add partitions and clustering to the largest tables.
+4. Build a small summary table for dashboards that ask the same question all day.
+5. Set a limit for bytes per query and per user.
+## If you have not used it at work
+Say it openly: "I have not used BigQuery in a job. I know Snowflake, and the main ideas are the same: separate storage, columns, and reading less. The difference that I would watch is the price by bytes read."
+= In BigQuery, speed comes for free and cost does not. Partition, cluster and select only what you need.
+
+# azure | Azure and Data Factory, step by step
+## The usual picture in a company with Azure
+> Sources: SQL Server, SAP, files > Data Factory: moves the data > ADLS Gen2: stores the files > Databricks, Synapse or Fabric: transforms > Power BI: shows > Entra ID and Key Vault: people, rights, secrets
+Data Factory is the transport company. It is good at moving data and at starting work in the right order. It is not made for complicated calculations. For these it calls Databricks, SQL or a data flow.
+## The words you must know
+| Word | Meaning | Compare it with |
+| Pipeline | The plan | A recipe |
+| Activity | One step | "Cut the onions" |
+| Linked service | How to connect to a system | The key of a house |
+| Dataset | One table or file there | A drawer in the house |
+| Integration runtime | The computer that does the work | The truck |
+| Trigger | What starts the plan | The alarm clock |
+## Three kinds of trucks
+- **Azure integration runtime:** in the cloud, for cloud sources.
+- **Self-hosted:** a program on a machine inside the company network. It opens the way to an on-premises SQL Server without opening the firewall from outside.
+- **Azure-SSIS:** runs old SSIS packages.
+## Build an incremental load, step by step
+1. Make a control table: table name, watermark column, last value.
+2. **Lookup** activity: read the last value, for example 2026-01-05 10:00.
+3. **Lookup** activity: read the newest value in the source, for example 11:00.
+4. **Copy** activity: read rows after 10:00 and up to 11:00, and write a Parquet file.
+5. **Stored procedure** activity: merge the file into the table and save 11:00 as the new last value.
+```sql
+-- the query in the copy activity, built by an expression
+SELECT * FROM dbo.Orders
+WHERE UpdatedAt >  '@{activity('GetOld').output.firstRow.last_value}'
+  AND UpdatedAt <= '@{activity('GetNew').output.firstRow.new_value}'
+```
+ADF finds errors in such expressions only when the pipeline runs, so use Debug before you publish. Step 5 must come last. If the copy fails, the old value stays, and the next run takes the same rows again.
+## One pipeline for a hundred tables
+Put the table names into the control table. A Lookup reads the list, and a ForEach goes through it. Inside, everything uses parameters such as `@item().table_name`. For a new table you add one row and change no pipeline.
+- ForEach runs 20 at the same time by default, and up to 50.
+- If one table fails, the others should continue. Write the error to a log, and at the end check if there were any.
+## Secrets and rights
+A managed identity is an account that belongs to the Data Factory itself. You give it rights on the storage account, and no password is needed. If a system needs a password, store it in Key Vault. The linked service reads it from there.
+## Which trigger
+| Trigger | Starts | Special |
+| Schedule | At a time | Simple |
+| Tumbling window | For each time window, also in the past | Knows its window, can wait for another window |
+| Storage event | When a file arrives or is deleted | Good for partner files |
+## From development to production
+Connect the development factory to Git. You work in a branch, make a pull request, and publish. A release pipeline then brings the templates to test and production, with other parameters for each. Nobody changes production by hand.
+## A copy that was fast is slow today
+1. Open the copy details. You see the time for queue, reading and writing.
+2. Long queue: the self-hosted machine is busy. Add a node.
+3. Slow reading: a missing index on the watermark column, or other work on the source. Try partitioned reading.
+4. Slow writing: the target has a small service level or many indexes.
+5. Much more data than usual: check the watermark. Perhaps it was reset.
+## ADF, Fabric or Databricks
+Data Factory still exists and is still supported. New Microsoft features go mainly to Fabric. If a company starts new and lives in Power BI, Fabric is natural. If it does heavy Spark work, Databricks fits. If it only needs to move data, ADF is enough.
+## Common mistakes
+- One pipeline for each table, made by copying.
+- Failure paths that make the pipeline look green.
+- Test and production use the same linked service.
+- Data flows for small tables. They start a Spark cluster each time.
+= Data Factory is about order and movement. Control tables, watermarks and clear failure paths show that you have really worked with it.
+
+# fabric | Microsoft Fabric without the marketing
+## What it is
+Before, a company bought Data Factory, Synapse, Spark and Power BI separately and connected them. Fabric puts them into one product with one bill and one storage, OneLake. Think of OneDrive, but for company data.
+> Data Factory: bring data > OneLake: one copy in Delta format > Spark, SQL, KQL: work on the same copy > Semantic model: metrics > Power BI: reports
+## One copy, many engines
+All tables are Delta tables in OneLake. A Spark notebook writes a table, and the SQL side can read it without a copy. A shortcut is a link to data in another place, such as S3 or another workspace. It looks like a folder, but the data stays where it is.
+## Lakehouse or warehouse
+| | Lakehouse | Warehouse |
+| Write with | Spark, pipelines, dataflows | T-SQL |
+| Read with | Spark and SQL | SQL (and Spark can read it) |
+| Holds | Files and tables | Tables |
+| Transactions over several tables | No | Yes |
+| Team | Engineers with Python | SQL people |
+Many companies use both: a lakehouse for Bronze and Silver, a warehouse for Gold.
+## Direct Lake: why it is interesting
+Power BI had two ways. Import copies the data into memory. It is fast, but you must refresh. DirectQuery asks the source each time. It is fresh, but slow. Direct Lake loads the needed columns directly from the Delta files into memory. There is no copy job, and it is almost as fast as import.
+It has limits. Tables must not be larger than your capacity allows. Some versions fall back to DirectQuery when a rule is broken, for example with SQL views. Then a report is suddenly slow, and this is the first thing to check.
+## A small job in a Fabric notebook
+```python
+from pyspark.sql import functions as F
+raw = spark.read.option("header", True).csv("Files/landing/claims/2026-01-05/")
+clean = (raw.withColumn("paid", F.col("paid").cast("decimal(12,2)"))
+            .filter("claim_id IS NOT NULL")
+            .dropDuplicates(["claim_id"]))
+clean.write.mode("overwrite").saveAsTable("silver_claims")   # small table: replace all
+```
+"Files" is the area for raw files, and "Tables" is the area for Delta tables. After saveAsTable, you can use the table in SQL and Power BI.
+## Capacity: how you pay
+You buy a capacity, for example F64, and all work in Fabric uses it. A big job may use more than your share for a short time (bursting). Fabric then spreads this use over the next hours (smoothing). If you use too much for a long time, it slows down new work and finally refuses it (throttling). The Capacity Metrics app shows who used it.
+- With F64 or larger, people can read reports without their own Pro license.
+- You can pause a capacity in the development area at night.
+## From Power BI and ADF to Fabric
+1. Start with one report that has a slow or expensive refresh.
+2. Bring its tables to a lakehouse, or make a shortcut to them.
+3. Build a Direct Lake model and compare every number.
+4. Compare time and cost for two weeks.
+5. Only then move the next one.
+## Common mistakes
+- One workspace for everything. Use separate ones for development, test and production.
+- No rules for who may create items. After a year there are 400 lakehouses.
+- Heavy Spark jobs in the same capacity as the reports of the managers.
+= Fabric is one storage with many tools. Its strength is less copying, and its risk is one shared capacity.
+
+# cloudwh | Redshift and Synapse: how big warehouses divide work
+## Many machines, one table
+A table with two billion rows is too large for one machine. So these systems use many nodes, and each holds a part. This is called massively parallel processing. A query is fast when all nodes have the same amount of work and do not need to talk to each other. Your table design decides this.
+## How a row finds its place
+| Style | Redshift | Synapse | Use it for |
+| By a key | DISTSTYLE KEY | HASH(column) | Large facts and large dimensions with the same join key |
+| A copy on each node | ALL | REPLICATE | Small dimensions |
+| One after the other | EVEN | ROUND_ROBIN | Staging tables, no clear key |
+| Automatic | AUTO | not available | A good start in Redshift |
+Suppose fact_claim and dim_member both use member_id. All rows of member 7 are on node 3 in both tables. The join needs no network. If one table uses another key, rows must travel, and you see a "broadcast" or "redistribute" step in the plan.
+## A bad key, shown with numbers
+```py!
+from collections import Counter
+rows = [("IL", i) for i in range(900)] + [("WI", i) for i in range(900, 1000)]   # (state, member_id)
+nodes = 4
+by_state  = Counter({"IL": 0, "WI": 1}[s] for s, m in rows)
+by_member = Counter(m % nodes for s, m in rows)
+print("by state :", [by_state.get(n, 0) for n in range(nodes)])
+print("by member:", [by_member.get(n, 0) for n in range(nodes)])
+```
+With the state as key, one node has 900 rows and two have nothing. The query waits for this node. A good key has many different values, is not empty, and is used in joins.
+## Order on the disk
+In Redshift, the sort key puts similar values together. A filter on the date can then skip most blocks. In Synapse, a columnstore index does a similar job. It works best with groups of about one million rows, so avoid many small loads.
+## Loading
+```sql
+COPY claims FROM 's3://my-lake/clean/claims/day=2026-01-05/'
+IAM_ROLE 'arn:aws:iam::123456789012:role/redshift-load' FORMAT AS PARQUET;
+```
+COPY uses all nodes at the same time. A single INSERT for each row is slow in every warehouse of this kind. Load into staging, then delete and insert, or MERGE, in one transaction.
+## Too many users at the same time
+Work is put into queues. Give short dashboard queries their own place, so that they do not wait behind a long load. In Redshift this is workload management (WLM). It can also add clusters for busy times. In Synapse you use workload groups.
+## A slow query
+1. Did it wait in a queue? Then change the workload, not the SQL.
+2. Look at the plan for data movement between nodes.
+3. Check skew: does one node have many more rows?
+4. Update statistics with ANALYZE or UPDATE STATISTICS.
+5. In Redshift, check if VACUUM has sorted the new rows.
+## Moving to a newer platform
+Many companies now move to Snowflake, Databricks or Fabric. Distribution keys then disappear, because these systems manage it by themselves. Do it in this order: list what is used, delete what is not, convert the SQL, load both systems for some weeks, and compare counts and totals each day.
+## Common mistakes
+- A distribution key that is a date. Then one day, and usually the newest, is on one node.
+- Copying a large dimension to each node.
+- Changing the design without looking at the real queries.
+= In these systems, the enemy is moving data between nodes. Put rows that belong together on the same node.
+
+# linuxgit | Linux, Git, Docker and Terraform for data people
+## Why a data engineer needs them
+Your code does not run on your laptop. It runs on a Linux machine, comes from Git, often lives in a container, and uses cloud resources that someone described as code. You do not have to be an expert. You must be able to find a problem.
+## Twelve commands that solve most problems
+```bash
+ls -lh /data            # which files are here, and how large
+df -h                   # is the disk full? (a very common reason)
+free -h                 # how much memory is left
+top                     # which process uses the CPU
+head -5 file.csv        # the first lines
+wc -l file.csv          # how many lines
+grep -i "error" job.log | tail -20          # the last 20 errors
+cut -d',' -f3 file.csv | sort | uniq -c | sort -rn | head    # most frequent values of column 3
+find /data -name "*.csv" -mtime -1          # files from the last day
+chmod +x run.sh         # allow to run the script
+ps aux | grep python    # is my job still running?
+curl -I https://api.example.com/health      # does the service answer?
+```
+The line with cut, sort and uniq is a small GROUP BY. It works on files that are too large for Excel.
+## A safe shell script
+```bash
+#!/usr/bin/env bash
+set -euo pipefail       # stop at an error, at an empty variable, and inside a pipe
+day="${1:?give a date, for example 2026-01-05}"
+python load.py --day "$day" > "logs/load_$day.log" 2>&1
+echo "done $day"
+```
+Without the first line of settings, a script continues after an error and ends with "done".
+## Git in daily work
+> main: always works > branch: your change > commit: a small step > pull request: others look > tests: run by themselves > merge: goes live
+```bash
+git switch -c fix-late-claims     # a new branch
+git add models/fct_claims.sql
+git commit -m "Read three days again to catch late claims"
+git push -u origin fix-late-claims
+```
+- A conflict means that two people changed the same lines. Open the file, choose the right text, and commit.
+- `git revert` makes a new commit that undoes an old one. It is safe on main. `git reset --hard` throws work away.
+- A password in Git stays in the history, also after you delete the line. Change the password at once.
+## Docker: the same everywhere
+"It works on my machine" is not enough. An image contains the system, Python, the packages and your code. A container is a running image.
+```docker
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+CMD ["python", "load.py"]
+```
+Copy requirements.txt first. Docker keeps each step. If only your code changes, it does not install all packages again.
+## Terraform: the cloud as text
+If you click a bucket together, nobody knows later how it was made. With Terraform you write it down.
+```hcl
+resource "aws_s3_bucket" "raw" {
+  bucket = "my-company-raw"
+  tags   = { team = "data", env = "prod" }
+}
+```
+`terraform plan` shows what will change. `terraform apply` does it. Read the plan carefully, above all the word "destroy". Terraform remembers the current state in a state file. Keep it in shared storage, not on a laptop.
+## CI/CD in one picture
+1. You push a branch.
+2. A machine checks the format, runs the tests and builds the changed models in a test place.
+3. A colleague agrees, and you merge.
+4. The same machine brings the change to production.
+5. If something is wrong, you go back to the last version.
+## Common mistakes
+- Working directly on main.
+- Huge pull requests. Nobody can check 3,000 lines.
+- Secrets in .env files that are in Git.
+- `latest` as a version of an image. It changes without a warning.
+= These tools have one purpose: another person must be able to run, understand and undo your work.

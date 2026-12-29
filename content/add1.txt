@@ -1,0 +1,219 @@
+# sql
+v: ROW_NUMBER vs RANK vs DENSE_RANK || ROW_NUMBER gives 1,2,3,4. RANK gives 1,2,2,4. DENSE_RANK gives 1,2,2,3. || ROW_NUMBER to keep exactly one row, as in dedup. || DENSE_RANK for "second highest", RANK for competition-style places.
+v: UNION vs UNION ALL || UNION removes duplicate rows, which costs a sort or hash. UNION ALL keeps everything. || UNION only when duplicates are possible and unwanted. || UNION ALL in every other case.
+v: CTE vs temp table || A CTE is a named step inside one query. A temp table is stored for the session. || CTE for readable logic used once. || Temp table when several statements reuse a heavy result.
+v: View vs materialized view || A view saves the query. A materialized view saves the result and must be refreshed. || View for light logic and always-current data. || Materialized view for heavy queries that are read often.
+v: IN vs EXISTS || IN compares with a list. EXISTS checks if a match is found and stops. NOT IN fails when the list contains NULL. || IN for short, fixed lists. || EXISTS and NOT EXISTS for subqueries.
+v: MERGE vs INSERT OVERWRITE || MERGE changes matching rows. INSERT OVERWRITE replaces a whole partition or table. || MERGE when few rows change across many dates. || Overwrite when most of one partition changes.
+v: SCD Type 1 vs Type 2 || Type 1 overwrites the value. Type 2 adds a new row with valid dates. || Type 1 for corrections. || Type 2 when old reports must keep the old value.
+p: The daily load ran twice || A scheduler retry inserted yesterday's 40,000 rows again, and revenue doubled on the dashboard. || Confirm with a count by load id, delete the second batch, and tell the report users. Then replace the plain INSERT with delete-and-insert for that date, or a MERGE on the key. || Every load must be safe to run twice. Add a uniqueness test that runs before publishing.
+p: A join made totals too high || After adding a payer table to a report, total billed grew by 12%. || Check the row count before and after the join. The payer table had two rows for some codes, because old versions were never closed. Join only to the current version, and test that the code is unique. || Check uniqueness on the join key before you join, not after someone complains.
+p: Source and warehouse do not match || Finance sees 1,204 claims for a day, the warehouse shows 1,198. || Compare counts by hour, then compare keys with a FULL OUTER JOIN. The 6 missing rows were changed after the extract. Re-read the last 3 days on each run. || Use an overlap window and an automatic reconciliation.
+k: B || What is the difference between a primary key and a unique key? || Both stop duplicates. A primary key cannot be NULL and there is one per table. A unique key can allow NULL, and there can be several.
+k: B || What does COUNT(*) do differently from COUNT(column)? || COUNT(*) counts rows. COUNT(column) skips rows where that column is NULL. COUNT(DISTINCT column) counts different values.
+k: B || What is a foreign key? || A column that points to a key in another table. It protects against orphan rows. Many cloud warehouses accept it but do not enforce it, so you test it instead.
+k: B || What is the difference between CHAR and VARCHAR? || CHAR has a fixed length and pads with spaces. VARCHAR stores only the length used.
+k: I || What is a correlated subquery? || A subquery that uses a value from the outer row, so in theory it runs once per row. A join or window function is often faster.
+k: I || How do you find the nth highest salary? || Rank with DENSE_RANK ordered by salary descending, then keep rank = n. It handles ties correctly.
+k: I || What is the difference between a clustered and a nonclustered index? || A clustered index is the table's own order, so there is only one. A nonclustered index is a separate structure that points to the rows.
+k: I || What does COALESCE do, and how is it different from NULLIF? || COALESCE returns the first value that is not NULL. NULLIF(a, b) returns NULL when both are equal, and is used to avoid dividing by zero.
+k: I || What are ACID properties? || Atomic: all or nothing. Consistent: rules stay true. Isolated: transactions do not disturb each other. Durable: committed data survives a crash.
+k: A || What is the difference between isolation levels? || Read uncommitted can see unsaved data. Read committed cannot. Repeatable read keeps rows you read unchanged. Serializable behaves as if transactions ran one by one. Stricter levels mean more waiting.
+k: A || How do you find and fix a deadlock? || Two transactions each wait for the other. Read the deadlock report, make both update tables in the same order, keep transactions short, and retry the one that was stopped.
+k: A || Why can statistics make a query slow? || The optimizer estimates row counts from statistics. If they are old, it may choose a nested loop for millions of rows. Update them and compare estimated with actual rows.
+tip: Say the grain of each table before you write a join.|Think aloud: first the simple version, then the better one.|Ask how ties, NULLs and duplicates should be handled. Interviewers like that question.|Finish by saying how you would check the result.
+
+# python
+v: List vs tuple || A list can change. A tuple cannot, and can be a dictionary key. || List for a growing collection. || Tuple for a fixed record.
+v: List vs generator || A list holds everything in memory. A generator makes one item at a time and can be read only once. || List when you need it several times or by position. || Generator for large files and streams.
+v: Threads vs processes || Threads share memory and wait on I/O well. Processes use several cores but copy data. || Threads for API calls and downloads. || Processes for heavy calculations.
+v: Shallow copy vs deep copy || A shallow copy shares the inner objects. A deep copy duplicates everything. || Shallow for flat data. || Deep for nested lists or dicts you will change.
+v: pandas vs PySpark || pandas works on one machine and runs at once. PySpark spreads work over a cluster and waits until a result is needed. || pandas up to a few gigabytes. || PySpark when data does not fit on one machine.
+v: == vs is || == compares values. "is" checks if both names point to the same object. || == nearly always. || "is" for None, True and False.
+v: @staticmethod vs @classmethod || A static method gets no automatic argument. A class method gets the class, so it can create objects. || Static for a helper that belongs with the class. || Class method for constructors such as Config.from_file().
+p: The job is killed at night || A script that reads a CSV ran for months, then the server stopped it because memory was full. || The file grew from 1 GB to 9 GB. Read it in chunks, load only 6 of 70 columns, and set data types. Memory falls to under 500 MB. || Log file size and row count on every run, so growth is visible before it hurts.
+p: An API started to return errors || At 9 AM a vendor API began answering 429, and the script stopped after 200 of 5,000 records. || Respect the Retry-After header, wait longer after each attempt, and save the last finished page. Rerunning continues from there. || Plan for limits from the first day: timeout, retry, resume.
+p: Silent data loss || Reports were missing 3% of rows, and no job had failed. || A bare "except: pass" skipped rows with a new date format. Catch the exact error, write the row to a quarantine table, and stop the job if more than 1% are bad. || A green job is not proof. Count what goes in and what comes out.
+k: B || What are Python's main built-in data types? || int, float, bool, str, list, tuple, dict, set and None. Lists, dicts and sets can be changed in place.
+k: B || What is the difference between append and extend? || append adds one item, even if it is a list. extend adds each item of another collection.
+k: B || What are *args and **kwargs? || They collect extra positional arguments into a tuple, and extra named arguments into a dictionary.
+k: B || What is PEP 8? || The common style guide for Python: naming, spacing and line length. Tools such as Ruff or Black apply it for you.
+k: I || What does the "with" statement do? || It opens a resource and always closes it, even after an error. Files and database connections are typical uses.
+k: I || What is the difference between loc and iloc in pandas? || loc selects by label, iloc by position. loc includes the end of a range, iloc does not.
+k: I || How do you handle missing data in pandas? || Find it with isna().sum(), then decide by column: drop, fill with a value, or keep and flag. Write down why.
+k: I || What is a virtual environment? || A separate folder of packages for one project, so versions do not conflict. A lock file makes it repeatable.
+k: I || What does if __name__ == "__main__" mean? || That code runs only when the file is started directly, not when it is imported by another file or a test.
+k: A || What is the difference between __new__ and __init__? || __new__ creates the object, __init__ fills it. You rarely need __new__, except for immutable types or singletons.
+k: A || How does Python manage memory? || Each object counts its references and is freed at zero. A garbage collector finds groups that only point to each other.
+k: A || How would you make a slow pandas job faster? || Measure first. Then use column operations instead of apply, smaller types, fewer columns, and Parquet instead of CSV. If it still does not fit, use DuckDB, Polars or Spark.
+tip: Explain your approach in one sentence before the code.|Mention edge cases yourself: empty input, None, duplicates.|State the time and memory cost at the end.|For data roles, connect each answer to a file, an API or a pipeline.
+
+# pyspark
+v: select vs withColumn || select builds all columns in one step. Each withColumn adds another step to the plan. || select for many columns. || withColumn for one or two.
+v: dropDuplicates vs row_number || dropDuplicates keeps any one row. row_number keeps the row you choose. || dropDuplicates for exact copies. || row_number for "latest record per key".
+v: collect vs take vs show || collect brings all rows to the driver. take(n) brings n rows. show prints a few. || take or show to look at data. || collect only for small results.
+v: UDF vs pandas UDF vs built-in || Built-in runs inside Spark. A pandas UDF works on batches. A plain UDF works row by row in Python. || Built-in first. || pandas UDF when no function exists.
+v: groupByKey vs reduceByKey || groupByKey sends every value over the network. reduceByKey combines on each machine first. || Neither, if DataFrames can do it. || reduceByKey for RDD totals.
+v: union vs unionByName || union matches columns by position. unionByName matches by name. || Almost never union on its own. || unionByName, with allowMissingColumns when schemas differ.
+p: Columns were silently swapped || After adding a new source, city names appeared in the state column. || Someone used union, and the new source had its columns in another order. Use unionByName and compare the schemas before writing. || Position-based code is fragile. Add a schema check.
+p: The driver ran out of memory || A report job failed after a developer added toPandas() on 60 million rows. || Aggregate in Spark first, then convert the 500 result rows. For exports, write files instead of collecting. || Large data should never pass through the driver.
+p: Half of the numbers became null || After a source change, the amount column was 50% null, but the job succeeded. || Amounts now contained commas, so the cast returned null. Clean the text before the cast, and fail when the null rate jumps. || Count nulls before and after each cast.
+k: B || What is a SparkSession? || The entry point to Spark. You use it to read data, run SQL and change settings. In Databricks it already exists as "spark".
+k: B || How do you rename a column? || withColumnRenamed("old", "new"), or select with alias for several at once.
+k: B || How do you read a table with SQL in PySpark? || spark.table("name") or spark.sql("SELECT ..."). Both return a DataFrame and use the same optimizer.
+k: I || What is the difference between cache and persist? || cache uses the default storage level. persist lets you choose, for example disk only.
+k: I || How do you add a row number to every row? || Use row_number over a window. monotonically_increasing_id is fast and unique, but it has gaps and is not in sequence.
+k: I || How do you handle a column that contains JSON text? || from_json with a schema, then select the fields. Rows that do not match become null, so count them.
+k: I || What does explode do? || It makes one row per element of an array. explode_outer also keeps rows with an empty array.
+k: I || How do you write only one day of data again? || Set partition overwrite mode to dynamic, or use replaceWhere on Delta, and write with mode overwrite.
+k: A || How do you join two large tables efficiently? || Filter and select first, check for skew, put both on the same key, let AQE adjust partitions, and consider bucketing or clustering if the join is repeated daily.
+k: A || Why does the same count give different results? || Something is not deterministic: rand, a window without a tie-breaker, limit without order, or a source that changes between two reads.
+k: A || How do you debug a job that has no error, only wrong numbers? || Take one key with a wrong result and follow it through each step with a filter. Compare counts and sums before and after each join.
+tip: Say "transformation" and "action" correctly. It is the most common warm-up.|Always mention the shuffle when you talk about joins or groupBy.|Prefer built-in functions out loud: "I would first check pyspark.sql.functions."
+
+# spark
+v: Spark vs Hadoop MapReduce || MapReduce writes to disk after each step. Spark keeps data in memory where possible and plans the whole job. || MapReduce only in old systems. || Spark for new batch and streaming work.
+v: Repartition vs coalesce || repartition shuffles everything and gives even sizes. coalesce only merges partitions. || repartition to increase or balance. || coalesce to reduce files before writing.
+v: Broadcast join vs sort-merge join || Broadcast copies the small table to each worker. Sort-merge shuffles and sorts both sides. || Broadcast when one side is small. || Sort-merge for two large tables.
+v: Cache vs checkpoint || Cache keeps data for reuse and can be recalculated. A checkpoint saves it to reliable storage and cuts the history. || Cache for a table used several times. || Checkpoint for streams and very long plans.
+v: Client mode vs cluster mode || In client mode the driver runs where you start the job. In cluster mode it runs inside the cluster. || Client for notebooks and exploring. || Cluster for production, because your laptop can disconnect.
+v: Batch vs Structured Streaming || Batch processes a fixed set. Streaming processes new data in small batches and remembers its position. || Batch for daily reports. || Streaming for minutes or seconds.
+v: Partitioning vs bucketing || Partitioning makes folders by value. Bucketing splits by hash into a fixed number of files. || Partitioning for low-variety filter columns such as date. || Bucketing for repeated joins on one key.
+p: One task runs for an hour || A nightly join finishes 199 tasks in 2 minutes and one in 60. || In the Spark UI, one task reads 30 GB. The key is an empty customer id. Handle those rows separately, since they match nothing, and add them back at the end. || Look at the data before changing the cluster.
+p: 80,000 tiny files || Queries on a table became slower every week. || A stream wrote a file for each partition every minute. Merge the files, write less often, and set a target file size. || Reading is slowed by the number of files, not only by their total size.
+p: The stream fell behind || After a marketing campaign, the delay grew from 1 minute to 3 hours. || Input tripled. Add executors up to the partition count, limit records per batch so each one finishes, and simplify the write step. || Alert on delay, not only on failure.
+k: B || Why is Spark fast? || It works in memory, processes data in parallel, reads only needed columns, and optimizes the whole plan before running.
+k: B || What is a partition? || A slice of the data that one task processes. More partitions mean more parallel work, up to the number of cores.
+k: B || What is lineage? || The record of steps that produced a dataset. Spark uses it to rebuild lost partitions.
+k: I || What is the difference between a job, a stage and a task? || An action starts a job. The job is cut into stages at each shuffle. A stage has one task per partition.
+k: I || What is speculative execution? || Spark starts a second copy of a very slow task and keeps the first result. It helps with a slow machine, not with skewed data.
+k: I || What are accumulators and broadcast variables? || Accumulators add up values from tasks, for counters. Broadcast variables give every executor a read-only copy.
+k: I || What does predicate pushdown mean? || The filter is sent to the source, so fewer rows are read. It works with Parquet, Delta and many databases, but not when a function hides the column.
+k: I || How is executor memory divided? || Part for execution (joins, sorts), part for storage (cache), which can borrow from each other, plus user memory and overhead for Python.
+k: A || What is dynamic allocation? || Spark adds executors when tasks wait and removes idle ones. It saves money on shared clusters.
+k: A || What is the difference between event time and processing time? || Event time is when it happened. Processing time is when Spark saw it. Windows should use event time, with a watermark for late data.
+k: A || What are the output modes in streaming? || Append writes only final new rows, update writes changed rows, complete writes the whole result each time.
+tip: Tell the story of one job: action, stages, shuffle, result.|When asked about tuning, start with "I look at the Spark UI".|Never answer a performance question with only "add more memory".
+
+# databricks
+v: Databricks vs Snowflake || Databricks started with Spark, files and Python. Snowflake started as a managed SQL warehouse. Today they overlap a lot. || Databricks for heavy Spark, streaming and machine learning. || Snowflake for SQL teams and many BI users with little administration.
+v: Unity Catalog vs Hive metastore || Hive metastore belongs to one workspace and has basic permissions. Unity Catalog works across workspaces, with row and column security, lineage and audit. || Hive metastore only in old workspaces. || Unity Catalog for everything new.
+v: All-purpose vs job compute || All-purpose stays on for people. Job compute starts for one job and ends with it, at a lower price. || All-purpose for exploring. || Job compute for schedules.
+v: Auto Loader vs COPY INTO || Auto Loader is a stream that finds new files at large scale and adapts to schema changes. COPY INTO is one simple SQL command. || Auto Loader for continuous arrival or millions of files. || COPY INTO for occasional loads.
+v: Streaming table vs materialized view || A streaming table processes each new row once. A materialized view always shows the correct result of its query. || Streaming table for ingestion and cleaning. || Materialized view for aggregates and joins.
+v: Managed vs external table || Databricks controls the files of a managed table and deletes them with it. An external table leaves your files in place. || Managed by default, with automatic maintenance. || External when other tools own the files.
+v: Lakeflow Jobs vs Airflow || Jobs schedules work inside Databricks. Airflow coordinates many systems. || Jobs when everything is in Databricks. || Airflow when several platforms must run in order.
+p: The pipeline stopped after a schema change || At night a vendor added a field, and the Auto Loader stream failed once. || That is expected: it saves the new schema and works on the next start. Set a retry on the job. Silver selects known columns, so reports are not affected. || Let Bronze accept change, and keep Silver strict.
+p: An analyst can see patient names || A new analyst group got access to the whole catalog. || Remove the grant, give access only to the Gold schema, and mask name and birth date with a column mask. Check the audit log for who read the table. || Give access by group and by need, and review it regularly.
+p: The bill doubled || Costs rose with no new projects. || The billing tables show a test cluster running for 26 days. Stop it, set auto-termination in a policy, and tag each cluster with an owner. || Prevent it with policies, because reminders do not work.
+k: B || What is a Databricks notebook? || A web page with code cells in Python, SQL, Scala or R. It is good for exploring. Production code should be in Git and run as a job.
+k: B || What is DBFS? || An older file layer over cloud storage. For new work, use Unity Catalog volumes and tables.
+k: B || What are widgets? || Input fields in a notebook that pass parameters, such as a run date.
+k: I || What is Photon? || Databricks' fast engine written in C++. It speeds up SQL and DataFrame work, but not Python UDFs.
+k: I || What are secret scopes? || A safe place for passwords and keys. Code reads them by name, and they are hidden in the output.
+k: I || What is a Delta Live Tables expectation? || A quality rule on a table. It can warn, drop the row, or stop the update. The product is now called Lakeflow Declarative Pipelines.
+k: I || How do you pass a value from one task to another? || Use task values in Lakeflow Jobs, or write it to a table. Notebooks can also return a value.
+k: I || What are Databricks Asset Bundles? || Files that describe jobs, pipelines and settings, so they can be reviewed in Git and deployed to dev and production.
+k: A || How do you share data with another company? || Delta Sharing gives read access without copying. They do not need Databricks.
+k: A || What is predictive optimization? || Databricks runs OPTIMIZE, VACUUM and statistics on managed tables when they are useful.
+k: A || How do you move from a Hive metastore to Unity Catalog? || List tables and permissions, create catalogs, upgrade external tables by syncing metadata, copy managed ones, change code to three-level names, and test before switching.
+tip: Use the current names and mention the old ones: Lakeflow, formerly Delta Live Tables and Workflows.|Explain what each layer decides, not only bronze, silver, gold.|Mention cost and access control without being asked.
+
+# delta
+v: Delta Lake vs Parquet || Parquet is a file format. Delta adds a log with transactions, updates and history. || Parquet for a simple export. || Delta for tables that change.
+v: Delta Lake vs Apache Iceberg || Both add transactions to files. Delta uses a commit log, Iceberg uses a tree of metadata files. Engines now support both widely. || Delta in Databricks-centered teams. || Iceberg when many different engines share the tables.
+v: OPTIMIZE vs VACUUM || OPTIMIZE merges small files to make reads faster. VACUUM deletes old files to save space. || OPTIMIZE after many small writes. || VACUUM on a schedule, keeping 7 days or more.
+v: Z-ordering vs liquid clustering || Z-ordering is reapplied during OPTIMIZE and works beside fixed partitions. Liquid clustering is incremental, and the keys can change. || Z-order on older tables. || Liquid clustering for new tables.
+v: Partitioning vs liquid clustering || Partitioning creates folders and suits few distinct values. Clustering handles many distinct values and uneven data. || Partitioning for very large tables that are always handled by date. || Clustering in most other cases.
+v: Time travel vs backup || Time travel reads old versions while their files still exist. A backup is a separate copy. || Time travel for quick mistakes. || Backup or a deep clone for disasters and long retention.
+v: Change Data Feed vs time travel || The feed lists each changed row and its type. Time travel shows the whole table at one moment. || Feed for updating other tables. || Time travel for comparing or restoring.
+p: VACUUM broke a long report || A report that reads for 9 hours failed with "file not found". || Someone ran VACUUM with zero retention, which removed files still in use. Restore the default of 7 days and never disable the safety check. || Retention must be longer than your longest query.
+p: Two jobs collide || Two merges into the same table fail with a concurrent change error. || Both rewrite the same files. Add the partition or cluster column to the merge condition, run them one after the other, or enable row-level concurrency. || Design writes so they touch different files.
+p: A patient asked to be deleted || The rows were deleted, but old files still contain them. || Run DELETE, then wait for retention and run VACUUM. Do the same in Bronze and in copies. Record what was done. || DELETE alone is not enough for privacy rules.
+k: B || What is stored in _delta_log? || One JSON file for each commit, listing files added and removed, plus the schema and table settings. Checkpoint files summarize them for speed.
+k: B || Can you update a single row in Delta? || Yes, with UPDATE or MERGE. Delta writes new files or marks the row with a deletion vector.
+k: B || How do you see the history of a table? || DESCRIBE HISTORY shows version, time, user, operation and metrics.
+k: I || What is optimistic concurrency? || Writers assume there is no conflict. At commit, Delta checks if another writer changed the same data. If so, one retries or fails.
+k: I || What is data skipping? || Delta keeps min and max values per file and skips files that cannot match the filter. It works best when data is clustered.
+k: I || What is the small-file problem? || Thousands of tiny files take longer to list and open than to read. Fix with OPTIMIZE, optimized writes and less frequent commits.
+k: I || What is the difference between a shallow and a deep clone? || A shallow clone points to the original files. A deep clone copies the data too.
+k: A || What are deletion vectors? || Small files that mark rows as deleted, so the data file is not rewritten at once. Reads apply them, and OPTIMIZE later cleans up.
+k: A || How do you handle schema changes in a MERGE? || Use WITH SCHEMA EVOLUTION for planned new columns. Otherwise select columns by name, so changes stay under control.
+k: A || Why might MERGE create duplicates? || Two merges insert the same new key at the same time, or the key contains NULL, which never matches. Clean the key and avoid parallel inserts.
+tip: Name the transaction log in your first sentence about ACID.|Always mention the effect of VACUUM on time travel.|When asked how to speed up MERGE, talk about files scanned.
+
+# kafka
+v: Kafka vs a message queue || A queue removes a message after it is handled. Kafka keeps it, so others can read it and it can be replayed. || Queue (SQS, RabbitMQ) for simple tasks. || Kafka for event streams with several consumers.
+v: Kafka vs Kinesis || Kafka is open source with a large ecosystem. Kinesis is an AWS service with less to manage. || Kafka for many clouds and tools, or Kafka Connect. || Kinesis for AWS-only teams.
+v: At least once vs exactly once || At least once may repeat a message. Exactly once needs transactions or an idempotent target. || At least once plus a merge in most pipelines. || Exactly once inside Kafka-to-Kafka processing.
+v: Kafka Connect vs custom code || Connect moves data with ready connectors and settings. Custom code gives full control. || Connect for databases, S3 and Snowflake. || Custom code for unusual APIs or logic.
+v: Avro vs JSON || Avro is compact and has a schema. JSON is readable but larger and has no fixed schema. || Avro with a registry in production. || JSON for small or early projects.
+v: ZooKeeper vs KRaft || ZooKeeper was a separate system for cluster metadata. KRaft builds this into Kafka. Kafka 4 runs without ZooKeeper. || ZooKeeper only in old clusters. || KRaft for all new ones.
+p: Messages arrive out of order || A trip shows "completed" before "started". || The producer sent no key, so events went to different partitions. Use trip_id as the key, and sort by event time in the consumer. || Order exists only inside a partition.
+p: One bad message blocks everything || A consumer crashes on the same message again and again. || Send messages that cannot be read to a dead-letter topic with the error, continue, and raise an alert. || One broken event should never stop the stream.
+p: Data is lost after a long outage || The consumer was down for 4 days, and retention is 3 days. || Reload the missing period from the source. Then raise retention to 7 days, store raw events in a lake, and alert when lag passes one day. || Retention must cover your longest realistic outage.
+k: B || What is a broker? || A Kafka server. A cluster has several, and partitions are spread over them.
+k: B || What is an offset? || The number of a message inside a partition. Consumers save it to know where to continue.
+k: B || What is a consumer group? || Consumers that share the work of one topic. Each partition goes to one member of the group.
+k: I || What does acks=all mean? || The producer waits until all in-sync copies have the message. It is safer and a little slower.
+k: I || What is a rebalance? || Kafka reassigns partitions when a consumer joins or leaves. Processing pauses for a short time.
+k: I || What is log compaction? || Kafka keeps only the newest message for each key. It is useful for current state, such as customer profiles.
+k: I || What happens when there are more consumers than partitions? || The extra consumers have nothing to do.
+k: I || How do you choose a message key? || Choose the thing whose events must stay in order, with enough different values to spread the load.
+k: A || What is the idempotent producer? || Kafka gives each producer an id and numbers its messages, so a retry is not stored twice.
+k: A || How do you increase partitions safely? || You can add but not remove them. New messages with the same key may go to another partition, so order across the change is not guaranteed.
+k: A || How do you secure Kafka? || Encrypt with TLS, log in with SASL, and give each application permission only for its topics.
+tip: Say openly when Kafka is not needed. It shows judgment.|Connect duplicates with idempotent writes in the same answer.|Kafka is asked less often than SQL and Python, so learn the basics well and move on.
+
+# snowflake
+v: Snowflake vs a traditional database || A traditional database has fixed hardware and indexes. Snowflake separates storage and compute and manages files for you. || Traditional for applications with many small writes. || Snowflake for analytics.
+v: Snowflake vs Redshift || Snowflake runs on three clouds with independent warehouses. Redshift is deep in AWS and has distribution and sort keys. || Redshift for AWS-only teams that already use it. || Snowflake for less tuning and many separate workloads.
+v: Scale up vs scale out || Up makes a warehouse bigger. Out adds clusters of the same size. || Up for one heavy query. || Out for many users at the same time.
+v: Snowpipe vs COPY INTO || COPY runs when you call it and uses your warehouse. Snowpipe loads files as they arrive and is billed per GB. || COPY for scheduled batches. || Snowpipe for files during the day.
+v: Streams and tasks vs Dynamic Tables || With streams and tasks you write the merge yourself. With Dynamic Tables you write the query and the freshness. || Streams and tasks for full control, such as custom deletes. || Dynamic Tables for simple chains.
+v: Permanent vs transient vs temporary table || Permanent has Time Travel and Fail-safe. Transient has up to 1 day and no Fail-safe. Temporary ends with the session. || Permanent for real data. || Transient for staging, temporary for one session.
+v: Clustering key vs search optimization || Clustering orders data for range filters. Search optimization helps find a few rows by exact value. || Clustering for date ranges on huge tables. || Search optimization for looking up one id.
+v: Internal vs external stage || Internal stores files in Snowflake. External points to S3, Azure or Google storage. || Internal for quick uploads. || External for a data lake.
+p: Queries wait at 9 AM || Dashboards take 3 minutes each morning, but are fast later. || Query history shows queue time, not slow queries. Set the BI warehouse to multi-cluster, up to 3, and move the dbt job to its own warehouse. || Queueing needs more clusters, not a bigger size.
+p: Someone dropped the claims table || A developer ran DROP TABLE in production. || UNDROP TABLE brings it back in seconds. Then remove the drop right from that role. || Time Travel solves the accident. Permissions prevent the next one.
+p: Files were loaded, but rows are missing || Snowpipe shows success, and yet a day has fewer rows. || COPY_HISTORY shows errors skipped, because ON_ERROR was SKIP_FILE. Fix the file, load it again, and alert when errors_seen is above zero. || Loading success and complete data are two different things.
+k: B || What is a virtual warehouse? || A group of compute that runs queries. It has a size, can be paused, and is billed per second while running.
+k: B || What data formats can Snowflake load? || CSV, JSON, Avro, ORC, Parquet and XML. Semi-structured data goes into a VARIANT column.
+k: B || How do you query JSON in Snowflake? || Use a path such as data:patient.age::INT, and LATERAL FLATTEN to turn arrays into rows.
+k: B || What are Snowflake editions? || Standard, Enterprise, Business Critical and Virtual Private. Multi-cluster warehouses and 90-day Time Travel need Enterprise. HIPAA data needs Business Critical with a signed agreement.
+k: I || What is a zero-copy clone? || A copy that shares the same storage until something changes. It is ideal for testing with production data.
+k: I || What is the difference between a role and a user? || Permissions are given to roles. Users receive roles. Roles can include other roles.
+k: I || What is a resource monitor? || A credit limit with warnings. It can also stop a warehouse.
+k: I || What is QUALIFY? || A filter on window functions, so you do not need an outer query.
+k: I || What is a VARIANT column? || A column that stores JSON-like data with no fixed schema. Snowflake still stores common fields in columns for speed.
+k: A || What is secure data sharing? || Another account reads your live data without a copy. You control what is visible through secure views.
+k: A || Can Snowflake use Iceberg tables? || Yes. Data stays in open files in your storage, and other engines can read the same tables.
+k: A || What is spilling, and how do you fix it? || The query needs more memory than the warehouse has and writes to disk. Reduce the data, split the query, or use a larger size.
+tip: Draw the three layers and explain why the separation helps.|Give a cost answer before you are asked.|Say "there are no indexes on standard tables, pruning does that work".
+
+# dbt
+v: dbt Core vs dbt platform || Core is the free command-line tool. The platform (formerly dbt Cloud) adds scheduling, a web editor, CI and hosted docs. || Core with your own scheduler. || Platform for a quick start and less setup.
+v: Table vs incremental || A table is rebuilt every run. An incremental model processes only new or changed rows. || Table while the rebuild is quick. || Incremental when it is too slow or costly.
+v: Snapshot vs incremental model || A snapshot keeps every version of a row. An incremental model keeps the current one. || Snapshot for history. || Incremental for speed.
+v: Seed vs source || A seed is a small CSV inside the project. A source is a raw table loaded by another tool. || Seed for short code lists. || Source for all real data.
+v: Generic vs singular test || A generic test is reusable from YAML. A singular test is one SQL file for one rule. || Generic for keys and allowed values. || Singular for special business rules.
+v: Data test vs unit test || A data test checks real rows after building. A unit test checks logic with invented rows before building. || Data tests on every model. || Unit tests for complex calculations.
+v: Ephemeral vs view || Ephemeral is copied into the next query and cannot be queried. A view exists in the warehouse. || Ephemeral for tiny shared steps. || View when you may need to look at it.
+v: dbt vs stored procedures || dbt gives order, tests, docs and Git from SELECT statements. Procedures allow loops and any command. || dbt for transformations. || Procedures for administration tasks.
+p: The model works in dev but fails in production || A model runs for the developer and fails at night. || It uses a table name written by hand that exists only in dev. Replace it with ref(), and let CI build the model in a clean schema. || Hard-coded names are the most common cause.
+p: Numbers changed for last month || Finance sees a different April total than last week. || An incremental model was changed without a full refresh, so old and new logic are mixed. Run a full refresh and compare before and after. || When logic changes, plan the rebuild and tell users.
+p: 60 test alerts every morning || The team has stopped reading them. || Fix or remove the noisy tests, use warnings for small problems and errors only for important ones, and give each test an owner. || Ten useful tests are better than 500 ignored ones.
+k: B || What is a dbt model? || One SELECT statement in one file. dbt creates a table or view from it.
+k: B || What does ref() do? || It points to another model. dbt uses it to build in the right order and choose the right schema.
+k: B || What is the difference between dbt run and dbt build? || run builds models only. build runs models, tests, seeds and snapshots together in order.
+k: B || What is in dbt_project.yml? || Project name, folder paths, default materializations and variables.
+k: B || Where are the connection details? || In profiles.yml, outside the repository, or in environment variables.
+k: I || What does {{ this }} mean? || The table that the current model builds. It is used in incremental filters.
+k: I || What are tags for? || They group models, so you can run only some of them, for example the hourly ones.
+k: I || How do you run one model and everything after it? || dbt build --select my_model+. A plus sign in front selects everything before it.
+k: I || What is source freshness? || A check that raw data arrived recently, with limits for warning and error.
+k: I || How do you handle deleted rows in a snapshot? || Set hard_deletes to invalidate, which closes the row, or to new_record, which adds a row that marks the deletion.
+k: A || What is the microbatch strategy? || dbt splits a large event table into time periods and processes each one separately. Failed periods can be repeated alone.
+k: A || What are model contracts? || A fixed list of columns and types. The build fails when the output does not match, which protects users of the model.
+k: A || What is dbt Mesh? || Several dbt projects that refer to each other's public models, so large teams can work separately.
+tip: Describe your layers with one real example each.|If you talk about incremental models, mention late data and deletes.|Tests are a favorite topic. Prepare one story in which a test caught something, or missed it.

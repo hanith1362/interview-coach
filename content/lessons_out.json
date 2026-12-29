@@ -1,0 +1,591 @@
+{
+"218971e71e15": {
+"c": [
+"way",
+"row_count",
+"total"
+],
+"r": [
+[
+"add only",
+"4",
+"240"
+]
+]
+},
+"23e2c835722f": {
+"c": [
+"way",
+"row_count",
+"total"
+],
+"r": [
+[
+"replace the day",
+"2",
+"120"
+]
+]
+},
+"e97c2f79d46d": {
+"c": [
+"name",
+"order_id",
+"amount"
+],
+"r": [
+[
+"Ana",
+"10",
+"50"
+],
+[
+"Ana",
+"11",
+"30"
+],
+[
+"Ben",
+"12",
+"20"
+],
+[
+"Cleo",
+"",
+""
+]
+]
+},
+"dba94d87ca33": {
+"c": [
+"way",
+"total"
+],
+"r": [
+[
+"wrong",
+"150"
+],
+[
+"right",
+"100"
+]
+]
+},
+"24e9406c6d1a": {
+"c": [
+"customer",
+"day",
+"amount",
+"visit_no",
+"running_total",
+"days_since_last"
+],
+"r": [
+[
+"Ana",
+"2026-01-01",
+"10",
+"1",
+"10",
+""
+],
+[
+"Ana",
+"2026-01-04",
+"30",
+"2",
+"40",
+"3"
+],
+[
+"Ana",
+"2026-01-09",
+"20",
+"3",
+"60",
+"5"
+],
+[
+"Ben",
+"2026-01-02",
+"40",
+"1",
+"40",
+""
+],
+[
+"Ben",
+"2026-01-03",
+"5",
+"2",
+"45",
+"1"
+]
+]
+},
+"bf4e55cbbe9a": {
+"c": [
+"id",
+"state"
+],
+"r": [
+[
+"1",
+"paid"
+],
+[
+"2",
+"new"
+]
+]
+},
+"2dfe51693f9f": {
+"c": [
+"dept",
+"name",
+"pay",
+"row_no",
+"rank_no",
+"dense_no"
+],
+"r": [
+[
+"HR",
+"Dan",
+"60",
+"1",
+"1",
+"1"
+],
+[
+"HR",
+"Eva",
+"50",
+"2",
+"2",
+"2"
+],
+[
+"IT",
+"Ana",
+"90",
+"1",
+"1",
+"1"
+],
+[
+"IT",
+"Ben",
+"90",
+"2",
+"1",
+"1"
+],
+[
+"IT",
+"Cleo",
+"80",
+"3",
+"3",
+"2"
+]
+]
+},
+"d57ee819b95b": {
+"c": [
+"day",
+"sales",
+"running_total",
+"avg_3_days"
+],
+"r": [
+[
+"2026-01-01",
+"10",
+"10",
+"10"
+],
+[
+"2026-01-02",
+"20",
+"30",
+"15"
+],
+[
+"2026-01-03",
+"60",
+"90",
+"30"
+],
+[
+"2026-01-04",
+"30",
+"120",
+"36.7"
+]
+]
+},
+"330a77ac54f4": {
+"c": [
+"missing_day"
+],
+"r": [
+[
+"2026-01-03"
+],
+[
+"2026-01-04"
+]
+]
+},
+"841d890a6e84": {
+"c": [
+"usr",
+"click",
+"is_new",
+"session_no"
+],
+"r": [
+[
+"Ana",
+"10:00",
+"1",
+"1"
+],
+[
+"Ana",
+"10:10",
+"0",
+"1"
+],
+[
+"Ana",
+"11:30",
+"1",
+"2"
+],
+[
+"Ana",
+"11:35",
+"0",
+"2"
+]
+]
+},
+"342084159cdc": {
+"c": [
+"viewed",
+"in_cart",
+"paid"
+],
+"r": [
+[
+"4",
+"2",
+"1"
+]
+]
+},
+"89e1c1a3821d": {
+"t": "the set is more than 1000 times faster: True"
+},
+"1cea7f70d838": {
+"t": "80.0"
+},
+"1b087de42d5c": {
+"t": "bad row -> ['begin', 'rollback', 'close']"
+},
+"9abc3e49cc55": {
+"t": " id  usd\n  1 50.0\n  2 22.0\nbad rows: 1"
+},
+"9b3e5a23ace1": {
+"t": "+--------+------+-----+\n|   payer|claims| paid|\n+--------+------+-----+\n|BlueCare|     1|90.00|\n|  Medico|     2|40.00|\n+--------+------+-----+"
+},
+"167b46d78b62": {
+"t": "+--------+----+\n|order_id|item|\n+--------+----+\n|       1| pen|\n|       1|book|\n+--------+----+\n\n+--------+----+\n|order_id|item|\n+--------+----+\n|       1| pen|\n|       1|book|\n|       2|NULL|\n+--------+----+"
+},
+"0d514104537a": {
+"t": "+----+-----+\n|city|count|\n+----+-----+\n|Lima|  333|\n|Oslo|  333|\n|Rome|  334|\n+----+-----+\n\nbroadcast join used: True"
+},
+"2c15c268fcec": {
+"t": "+-----+------+\n|start|events|\n+-----+------+\n|10:00|     3|\n|10:10|     1|\n+-----+------+"
+},
+"0f00653012cd": {
+"t": "0 ['trip7 started', 'trip7 arrived', 'trip7 finished']\n1 []\n2 ['trip8 started', 'trip8 finished']"
+},
+"cdaff2cc7196": {
+"c": [
+"id",
+"amount"
+],
+"r": [
+[
+"1",
+"50"
+],
+[
+"2",
+"25"
+],
+[
+"3",
+"70"
+]
+]
+},
+"f33036a28335": {
+"t": "stop: id is filled, id is unique, amount is not minus"
+},
+"f7c94c035a08": {
+"c": [
+"region",
+"trips",
+"miles",
+"avg_minutes"
+],
+"r": [
+[
+"Denver",
+"2",
+"20",
+"25"
+],
+[
+"Chicago",
+"1",
+"5",
+"25"
+]
+]
+},
+"991b920cb80b": {
+"t": "7 {'city': 'Chicago', 'seq': 3, 'deleted': False}\n8 {'city': None, 'seq': 4, 'deleted': True}"
+},
+"9d0af935a21d": {
+"c": [
+"id",
+"city",
+"valid_from",
+"valid_to",
+"is_current"
+],
+"r": [
+[
+"7",
+"Denver",
+"2025-01-01",
+"2026-01-05",
+"no"
+],
+[
+"7",
+"Chicago",
+"2026-01-05",
+"9999-12-31",
+"yes"
+],
+[
+"9",
+"Oslo",
+"2025-01-01",
+"9999-12-31",
+"yes"
+],
+[
+"10",
+"Lima",
+"2026-01-05",
+"9999-12-31",
+"yes"
+]
+]
+},
+"ccbdd665939b": {
+"c": [
+"check_name",
+"bad"
+],
+"r": [
+[
+"empty id",
+"1"
+],
+[
+"double id",
+"1"
+],
+[
+"unknown state",
+"1"
+],
+[
+"paid more than billed",
+"2"
+]
+]
+},
+"1a6ce973eff4": {
+"t": "normal: 94,177 to 106,157. today: 12,000. alert: True"
+},
+"5ff5b69cb5c6": {
+"t": "10 GB a day, 3.6 TB a year, 116 events per second on average\nplan for a peak of about 1,157 per second"
+},
+"24691ad1ac40": {
+"t": "now       [('c', 30), ('a', 10), ('b', 25)]\nversion 0 [('a', 10), ('b', 20), ('c', 30)]"
+},
+"b668443fa27b": {
+"t": "by state : [900, 100, 0, 0]\nby member: [250, 250, 250, 250]"
+},
+"7adf08c4bcaa": {
+"t": "always no  accuracy 0.83  recall 0.00  precision 0.00\nmodel      accuracy 0.72  recall 0.68  precision 0.34"
+},
+"68e364b25b9a": {
+"t": "step   0: w=0.00 b=0.00 loss=82.0000\nstep  10: w=3.22 b=1.38 loss=0.1302\nstep 100: w=3.01 b=1.96 loss=0.0006\nstep 400: w=3.00 b=2.00 loss=0.0000"
+},
+"a2f00494c8bc": {
+"t": "step 1 uses get_claim {'claim_id': 'C7'}\nClaim C7 was refused. Reason: missing date."
+},
+"d5d3902d6f93": {
+"t": "How much time off do I get?\n0.98  You have 25 vacation days a year.\n0.44  Travel costs are paid within 30 days.\n0.15  Reset your password on the login page."
+},
+"db6f1ea2d47b": {
+"t": "ok                                         SELECT COUNT(*) FROM v_orders\nrefused: salaries is not allowed           SELECT * FROM salaries\nrefused: more than one statement           SELECT 1; DROP TABLE v_orders\nrefused: only SELECT                       DELETE FROM v_orders"
+},
+"6a644ef861dc": {
+"t": "same world    0.0\nprices +20%   0.75"
+},
+"42c08e0f785e": {
+"c": [
+"row_count",
+"ids",
+"no_amount",
+"first_day",
+"last_day",
+"smallest",
+"largest"
+],
+"r": [
+[
+"6",
+"5",
+"1",
+"2026-01-01",
+"2026-01-03",
+"40",
+"9000"
+]
+]
+},
+"1c824b839507": {
+"c": [
+"hospital",
+"severity",
+"healed_percent"
+],
+"r": [
+[
+"A",
+"ALL",
+"72.5"
+],
+[
+"B",
+"ALL",
+"88.8"
+],
+[
+"A",
+"light",
+"95"
+],
+[
+"B",
+"light",
+"92"
+],
+[
+"A",
+"severe",
+"70"
+],
+[
+"B",
+"severe",
+"60"
+]
+]
+},
+"33fbc73199fa": {
+"t": "average of the averages 3.50, spread 0.31\nwithin two spreads: 95.2%"
+},
+"1a27d144f02b": {
+"t": "old 5.00%, new 6.25%, p-value 0.015\nthe real difference is probably between 0.24% and 2.26%"
+},
+"6d0378b2291d": {
+"t": "total variance  450.0\nbecause of volume 1000.0\nbecause of price  -550.0"
+},
+"4f38062cfc41": {
+"t": "{'zip3': '606', 'age': '90+', 'year': 2026, 'diagnosis': 'I10'}"
+},
+"f059e77de19b": {
+"t": "2026-01-07 -1\n2026-01-08 1\n2026-01-10 3"
+},
+"048d314d62bd": {
+"t": "bought A or B                     52,300\nno purchase in the year before    21,450   41% stay\ninsured all year                  15,900   74% stay\nhas the diagnosis                 12,780   80% stay\n18 years or older                 12,610   99% stay"
+},
+"2b185dc4a95d": {
+"t": "30,000 dollars more for 0.6 more healthy years\nICER: 50,000 dollars for one healthy year"
+},
+"86ef6ba27551": {
+"t": "raw: 10 GB a day\nParquet: about 2 GB a day, 0.7 TB a year\nrate: 579 rows per second on average"
+},
+"d641045286cb": {
+"c": [
+"name",
+"balance"
+],
+"r": [
+[
+"Friend",
+"50"
+],
+[
+"You",
+"500"
+]
+]
+},
+"6f0989dd2962": {
+"c": [
+"all_rows",
+"needed_rows",
+"percent_needed"
+],
+"r": [
+[
+"100000",
+"274",
+"0.27"
+]
+]
+},
+"baac83d92a91": {
+"t": "from 4 to 5 servers: 79% of the keys move"
+},
+"1efb0f6c1d52": {
+"t": "250 rows, 250 different, 7 calls"
+},
+"55bc7edc402a": {
+"t": "JSON      9.09 MB\nCSV       2.89 MB\nParquet   1.08 MB"
+},
+"acb3d967fb25": {
+"t": "{\"ts\": \"2026-01-05T02:14:07Z\", \"event\": \"load_finished\", \"run_id\": \"r-881\", \"table\": \"orders\", \"rows_in\": 4120, \"rows_bad\": 3, \"seconds\": 41}\n{\"ts\": \"2026-01-05T02:14:07Z\", \"event\": \"check_failed\", \"run_id\": \"r-881\", \"table\": \"orders\", \"check\": \"unique_id\", \"bad\": 2}"
+},
+"5e278a5e4322": {
+"t": "guessed from the simple hash: 555-1234\nwith a secret key: 374f5dcdc99e9986 ..."
+},
+"6761baf24fc2": {
+"t": "A (1, ['Is return shipping free?', \"What is the CEO's salary?\"])\nB (3, [])"
+}
+}

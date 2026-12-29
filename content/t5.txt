@@ -1,0 +1,958 @@
+# quality|Data Quality and Governance|Foundations
+what: Data quality means that data is right for its use. Data governance is the set of rules and people that keep it right, safe and understood.
+why: Wrong data leads to wrong decisions, and people stop using reports they do not trust.
+how: Each important dataset has an owner, clear definitions and automatic checks. Problems create an alert, someone fixes the cause, and the result is measured over time.
+core: Dimensions of quality|Automatic checks|Data owner and steward|Catalog and glossary|Lineage|Access rules|Retention|Data contracts
+terms: Completeness = nothing is missing|Validity = the value has the right form|Accuracy = the value matches reality|Timeliness = the data is fresh enough|Lineage = the path from source to report|Steward = the person who cares for the data daily|Master data = the shared core data, such as customers|Data contract = an agreement between producer and user
+pros: People trust the numbers|Problems are found early|Audits are easier
+cons: Needs time from the business, not only from IT|Too many checks create noise
+uses: Finance reports, patient data, customer data, regulated industries, AI training data.
+flow: Define: owner, rules > Check: at load > Quarantine: bad rows > Alert: owner > Fix: cause > Measure: trend
+## C The six dimensions|B|High
+s: Completeness, uniqueness, validity, consistency, accuracy and timeliness.
+t: Five of them can be checked with rules inside your own data. Accuracy needs a comparison with the real world or a trusted source.
+e: A birth date of 1890-01-01 is complete and valid as a date, but it is probably not accurate.
+w: To structure any question about data quality.
+m: Saying "data quality" when you mean only NULL checks.
+## C Where to put checks|I|High
+s: Check at the entrance, after transformation, and before people see the data.
+t: At the entrance: file present, columns, row count. After transformation: unique keys, valid references, totals. Before publishing: compare with the normal range and with the source. Critical checks stop the load. Others only warn.
+e: A file with 40% fewer rows than usual stops before it reaches the report.
+w: When you design a pipeline.
+m: Checking only the final table. You then see the problem but not its place.
+## C Severity and alerts|I|High
+s: Not every problem should stop the pipeline.
+t: Use three levels: stop, warn, and record. Send each alert to one owner with the table, the rule, the number of bad rows and a sample without private data. Review noisy rules each month.
+e: A missing claim id stops the load. A missing phone number is only counted.
+w: When a team ignores alerts because there are too many.
+m: Sending all alerts to a channel that nobody owns.
+## C Owner, steward and catalog|B|Medium
+s: The owner decides, the steward cares for the data, and the catalog tells everyone what exists.
+t: The owner is usually a business leader. The steward writes definitions and follows problems. The catalog holds descriptions, lineage, tags such as PII, and who may ask for access.
+e: Finance owns "net revenue". Its definition is in the glossary, and each report links to it.
+w: For governance questions.
+m: Buying a catalog tool before anyone owns the data.
+## C Access, retention and audit|A|High
+s: Give the least access, delete on time, and be able to prove both.
+t: Classify the data, give rights to roles and not to persons, mask sensitive columns, log access, and review rights regularly. Keep data only as long as the rule or law needs. Deleting must include backups and copies.
+e: Analysts see age groups. Only two roles see birth dates, and each access is logged.
+w: In healthcare, banking and insurance.
+m: Copying production data with real names to a test system.
+## Q B|How do you ensure data quality in a pipeline?
+s: Define rules with the business, check at each step, separate bad rows, alert the owner, and compare with the source.
+b: Data can be wrong in many ways: missing, double, too old, impossible, or different from the source. You cannot look at it by hand each day. So you write rules, and the pipeline checks them each time. A rule needs a limit, a reaction and an owner. Without an owner, nobody repairs anything.
+t: Start from the most important tables. Automate the rules with dbt tests, SQL or a quality tool. Keep a history of results.
+e: For claims: unique claim id, paid not above billed, service date not in the future, total equal to the source.
+v: I start by asking what would hurt the business most if it were wrong. For those tables I write rules together with the users. In the pipeline, I check the file when it arrives, then keys and references after the transformation, and totals before I publish. Bad rows go to a quarantine table with a reason. A critical problem stops the load, a small one only gives a warning. I also store the results, so we can see if quality gets better or worse.
+f: What do you do with bad rows? Keep them with the reason, tell the source team, and load them again after the fix.
+m: Fixing the data silently in the pipeline. The source never learns about the error.
+i: Checks at several points, an owner and a visible result.
+g1: Which dimensions do you know? || Complete, unique, valid, accurate, consistent and on time.
+g2: What do you measure over time? || The share of passed checks, the time until an error is found, and the time until it is fixed.
+ex: quality-x-many-checks-in-one-query
+## Q I|A user says the report is wrong. What do you do?
+s: Take it seriously, compare definitions, follow the lineage back, find the cause, fix it and add a check.
+b: When a user says that a number is wrong, trust is already in danger. Sometimes there is an error. Sometimes the filter is different, or the user has another definition in mind. So you do not defend the report. You look at one example together and follow it back to the source.
+t: Ask for one exact example. Compare the number at each layer: report, mart, staging, source. The first layer that differs shows the place.
+e: The report shows 412 trips and the user counts 430. The report leaves out cancelled trips.
+v: I ask for one concrete number, the date, and where they got the other value. Often both numbers are correct and the definitions are different. If not, I go back step by step: report, mart, staging, source. The first place where the number changes is where the problem is. I tell the user early what I know, fix the cause, load the affected days again, and add a test so it can't come back quietly.
+f: What if you cannot fix it today? Put a note on the report, so nobody decides with a wrong number.
+m: Defending the report before checking.
+i: Take it seriously, reproduce it, find the source, tell people.
+g1: What do you ask? || Which number, which filter, which time, and what they expected.
+g2: How do you close it? || I explain the reason, correct it, and add a check so that it does not come back.
+## Q I|What is the difference between data governance and data management?
+s: Governance decides the rules. Management does the daily work.
+b: Governance decides the rules: who owns the data, who may see it, what a word means, how long we keep it. Management does the daily work: loading, storing, backing up and repairing. It is like traffic. Governance writes the traffic rules, and management builds and repairs the roads.
+t: Governance: who owns the data, who may use it, what it means. Management: pipelines, storage, backups and quality checks that follow these rules.
+e: Governance says that patient data is kept for a fixed time. Management runs the job that deletes it.
+v: I'd say governance is the "who and why", and management is the "how". Governance sets owners, definitions, access rules and retention. Data management puts that into practice with pipelines, security and checks. As an engineer, I work mostly on the management side, but I need clear decisions from governance, for example who approves access.
+f: How do you start with no governance at all? Take one important domain, name an owner, write ten definitions, and add checks.
+m: Describing governance only as security.
+i: Rules and owners against daily work.
+g1: What is a data steward? || A person from the business who knows the meaning of the data and decides on definitions.
+g2: What is lineage? || The path of a value from the source to the report. It shows what a change will break.
+## Q A|How would you build a data quality framework for 200 tables?
+s: Rank tables by importance, use standard rules from metadata, store results in one place, and give each alert an owner.
+b: For three tables you can write each check by hand. For 200 tables you would copy the same code again and again. So you put the rules in a table: which column, which check, which limit. One program reads this table, runs all checks, and saves the results in one place.
+t: Do not write 200 scripts. Keep rules in a table: table, column, rule, limit, severity, owner. One job runs them and writes the results. Add anomaly checks for volume and freshness.
+e: 20 critical tables get full rules in month one. The others get only freshness and row count.
+v: I'd first rank the tables, because twenty of them probably matter most. Every table gets two basic checks: is it fresh, and is the number of rows normal? The critical ones also get key, reference and business rules. The rules live in a config table, not in code, so adding a rule is adding a row. All results go to one table with a dashboard. Each table has an owner who gets the alert. After a few months, I'd look at which rules only create noise and remove them.
+f: How do you choose limits? From the history, for example outside the normal range of the same weekday.
+m: Starting with a tool and not with owners.
+i: Rules in a table, one engine, results saved, alerts with levels.
+g1: Where do you start? || With the most important tables and four checks: fresh, row count, unique key and no empty key.
+g2: How do you avoid too many alerts? || Two levels. Only problems that harm users wake someone up.
+ex: quality-x-is-today-s-row-count-normal
+
+# cdc|CDC and Slowly Changing Dimensions|Foundations
+what: Change data capture (CDC) finds what was inserted, updated or deleted in a source. Slowly changing dimensions (SCD) decide how the warehouse stores these changes.
+why: Reading a full table each day is slow, and overwriting old values destroys history.
+how: CDC delivers a list of changes in order. The load applies them by key: overwrite the row, or close the old version and add a new one.
+core: Change events|Business key|Order column|Delete handling|SCD types|Valid from and valid to|Current flag|Surrogate key
+terms: Log-based CDC = reads the database log|Tombstone = a message that says "deleted"|Snapshot = a full copy at one time|SCD Type 1 = overwrite|SCD Type 2 = new row per version|SCD Type 3 = extra column for the old value|Effective date = when a version became true|Initial load = the first full copy
+pros: Small, quick loads|Full history|Deletes are seen
+cons: More complex than a full reload|Order and duplicates need care
+uses: Customer and payer history, replication to a warehouse, audit, machine learning features.
+flow: Source database: log > CDC tool: Debezium, DMS > Kafka or files > Staging: dedup, order > MERGE > History table: Type 2
+## C Three ways to find changes|B|High
+s: Compare by timestamp, compare by snapshot, or read the database log.
+t: Timestamp: simple, but misses deletes and rows with a wrong date. Snapshot compare: finds everything between two runs, but reads the full table. Log-based: complete and quick, but needs access to the log.
+e: SQL Server CDC, Debezium and AWS DMS read the log.
+w: When you choose an ingestion method.
+m: Using updated_at and forgetting that deleted rows disappear without a trace.
+## C SCD types 0, 1, 2, 3|B|High
+s: Keep forever, overwrite, add a row, or add a column.
+t: Type 0 never changes, such as the first signup date. Type 1 keeps only the new value. Type 2 keeps all versions with dates. Type 3 keeps the last old value in a second column. You can mix types in one table.
+e: Phone number: Type 1. City: Type 2, because reports by city should keep the old truth.
+w: In nearly every data engineer interview.
+m: Making every column Type 2. The table grows, and nobody uses the history.
+## C Loading a Type 2 dimension|I|High
+s: Close the changed row, then insert the new version.
+t: Join staging to the current rows by business key. Compare the tracked columns, for example with a hash. For changed rows, set valid_to and is_current = false. Then insert new and changed rows with a new surrogate key. Do both steps in one transaction.
+e: Customer 7 moves on June 10. The old row ends on June 10, and the new row starts on June 10.
+w: With MERGE, dbt snapshots, or AUTO CDC in Databricks.
+m: Comparing with <> only. NULL needs special care, for example IS DISTINCT FROM.
+## C Order, duplicates and late events|A|High
+s: Apply only the newest event per key, and never let an old event overwrite a new one.
+t: Use a sequence such as the log position, not the clock. Keep the last event per key in each batch. In the MERGE, update only if the incoming sequence is higher. For late events in Type 2, you may have to split an existing period.
+e: "Updated" arrives before "created" because two partitions were read at different speed. The sequence number shows the real order.
+w: For streaming CDC.
+m: Ordering by arrival time.
+## C Deletes|I|High
+s: Decide with the business if a deleted row disappears, is marked, or ends its history.
+t: Soft delete: set is_deleted = true. In Type 2: close the current row. A hard delete may be needed by privacy law, also in the raw layer and in backups.
+e: A cancelled order stays in the table with a flag, so last month's report does not change.
+w: Each time a source can delete.
+m: Loading only inserts and updates.
+## Q B|What is the difference between SCD Type 1 and Type 2?
+s: Type 1 overwrites and has no history. Type 2 adds a new row and keeps all versions.
+b: A dimension describes things that change slowly, such as a customer's city. With Type 1 you replace the old value. The table is simple, but history is lost. With Type 2 you keep the old row with an end date and add a new row. The table is larger, but old reports stay right.
+t: Ask the business one question: should old reports change when this value changes? Yes means Type 1, no means Type 2.
+e: A spelling mistake in a name: Type 1. A customer's sales region: Type 2.
+v: With Type 1, I simply overwrite the old value, so I only know the present. That's right for corrections, for example a spelling mistake. With Type 2, I close the old row with an end date and add a new row, so I can see what was true on any day. To decide, I ask the business whether old reports should change when the value changes. A dbt snapshot is a simple way to build Type 2.
+f: How do facts find the right version? Join on the business key and the event date between valid_from and valid_to, and store the surrogate key in the fact.
+m: Forgetting to say how the fact table joins to the right version.
+i: Overwrite against keep history, and when each is right.
+g1: Which attributes get Type 1? || Corrections, such as a typing mistake in a name.
+g2: What is Type 3? || An extra column with the previous value. It keeps only one step of history.
+ex: cdc-x-load-a-type-2-dimension-in-two-steps
+## Q I|How would you set up CDC from SQL Server to Snowflake?
+s: Turn on CDC or change tracking, export changes, load to staging, and MERGE by key and sequence.
+b: Change data capture reads the changes from the database log. The database writes this log anyway, so the extra work for it is small. First you copy the full table once. After that you receive only inserts, updates and deletes, and you apply them to your copy in the warehouse.
+t: First a full load, then changes from the log position of that load. Tools: Azure Data Factory, AWS DMS, Debezium with Kafka, or a ready connector. Monitor the delay and the row counts.
+e: Orders: 80 million rows, 200,000 changes a day. Only the changes move.
+v: I'd first take a full copy and remember the log position. From that point, I read only changes, with the type of change and its sequence number. The files or messages land in a staging table in Snowflake. A task or dbt model keeps the newest change per key and merges it: insert, update, or mark as deleted. I'd compare row counts and sums with the source each day. If the process stops for longer than the log is kept, I need a new full load, so I'd alert on the delay.
+f: What if the source team does not allow log access? Use a timestamp column plus a regular key comparison to find deletes.
+m: Starting the changes after the full load ends. Changes during the copy are then lost.
+i: First a full copy, then the changes from the right position.
+g1: Which tools can you use? || Debezium with Kafka, or a ready connector such as Openflow or Fivetran.
+g2: How do you apply the changes? || Keep the last event for each key, then MERGE with insert, update and delete.
+## Q I|How do you handle a CDC event that arrives late?
+s: Compare its sequence with the row in the table. Ignore it if it is older, or repair the history in Type 2.
+b: Events travel through networks and queues, so they can arrive in the wrong order. If an old change arrives after a new one and you simply write it, the old value wins. So you do not trust the order of arrival. Each event has a number from the source, and the highest number is the newest.
+t: For Type 1, a condition in the MERGE is enough. For Type 2, find the version that was valid at that time and split it. Many teams rebuild the history of the affected keys, which is simpler.
+e: An event of June 5 arrives after June 10 is loaded. The version from June 1 to June 10 becomes two versions.
+v: The sequence number in the event tells me the real order. In a Type 1 table, I only update when the new event has a higher sequence, so a late event is ignored. In a Type 2 table, it still matters for history. The simplest safe way is to keep all raw events, find the affected keys, and rebuild their history from the events. That's easier to test than changing single periods.
+f: How does Databricks help? AUTO CDC takes a SEQUENCE BY column and handles events that are out of order.
+m: Trusting the arrival order.
+i: Order by the source sequence, not by arrival.
+g1: Why not use the arrival time? || Events can arrive in another order. The log sequence number shows the real order.
+g2: What do you do with an older event? || I ignore it for the current table and keep it in the raw layer.
+ex: cdc-x-apply-change-events-in-the-right-order
+## Q A|How do you check that a Type 2 table is correct?
+s: One current row per key, no overlaps, no gaps where none are allowed, and valid_from before valid_to.
+b: In a Type 2 table, the versions of one customer should form a clean line in time. One ends, and the next begins. Errors are easy to make: two current rows, a gap, or two versions for the same day. Reports then count double or lose rows. So you test the line itself.
+t: Write these four checks as tests. Also compare the current rows with the source.
+e: A key with two current rows doubles the revenue of that customer in each report.
+v: I'd run four tests after each load. First, every business key has exactly one current row. Second, no two versions of the same key overlap. I check that with LEAD, by comparing the end date with the next start date. Third, the start is before the end. Fourth, the current rows match the source in number and values. If a test fails, the load stops before the facts are built, because a wrong dimension multiplies the rows in every report.
+f: Which test fails most often? Two current rows, usually after a load was run twice at the same time.
+m: Testing only that the job finished.
+i: Rules that you can test with SQL.
+g1: Which rules? || One current row for each key, no overlap, no gap, and valid_from before valid_to.
+g2: How do you repair an overlap? || I build the ranges again from the raw changes with LEAD, not by hand.
+
+# streaming|Spark Structured Streaming|Data engineering
+what: Structured Streaming is the part of Spark that processes data which keeps arriving. You write normal DataFrame code, and Spark runs it again and again on new data.
+why: Some answers lose their value after minutes, such as fraud, device alarms or live operations.
+how: Spark treats the stream as a table that grows. In each micro-batch it reads the new rows, updates its state, writes the result, and saves its position in a checkpoint.
+core: Source|Trigger|Micro-batch|State|Watermark|Checkpoint|Output mode|Sink
+terms: Micro-batch = a small group of new rows|Trigger = when the next batch starts|Checkpoint = saved position and state|Event time = when it happened|Processing time = when Spark saw it|Watermark = how long Spark waits for late data|State = what Spark must remember|Sink = the target
+pros: Same code style as batch|Restarts where it stopped|Works with Kafka, files and Delta
+cons: State needs memory and care|Harder to test|Always-on clusters cost money
+uses: Kafka to lakehouse, file ingestion, live metrics, device data, CDC.
+flow: Kafka or files > readStream > Transform: parse, clean > Watermark + window > writeStream: checkpoint > Delta table > Dashboard
+## C Triggers|B|High
+s: The trigger decides how often Spark works.
+t: Default: next batch as soon as the last one ends. processingTime = "1 minute": fixed rhythm. availableNow: process everything new, then stop, which is ideal for cheap scheduled runs.
+e: Data is needed each hour: run availableNow from a job each hour. You pay for 5 minutes and not for 60.
+w: First question about cost.
+m: Running a stream all day for a report that is read once a day.
+## C Event time, windows and watermarks|I|High
+s: Group by when things happened, and say how long you wait for late data.
+t: window("event_time", "10 minutes") builds groups. withWatermark("event_time", "30 minutes") lets Spark forget old groups. Data later than the watermark can be dropped. A longer watermark needs more state.
+e: A device was offline for 20 minutes. With a 30-minute watermark, its readings still count.
+w: For each aggregation or deduplication on a stream.
+m: No watermark. The state grows until the job fails.
+## C Output modes|I|Medium
+s: Append writes finished rows, update writes changed rows, complete writes everything again.
+t: Append with a window waits until the watermark has passed. Update works well with a MERGE. Complete is only for small results.
+e: Counts per hour in append mode appear late, but each only once.
+w: When you connect a stream to a table.
+m: Wondering why append mode shows nothing yet.
+## C Checkpoints and restart|I|High
+s: The checkpoint is the memory of the query. One query, one checkpoint.
+t: It stores offsets and state. After a crash, Spark continues from there. Some code changes, such as another grouping key, do not work with an old checkpoint. Then you need a new one and a plan for the data already read.
+e: A job crashes at batch 812. After the restart, it repeats batch 812 and goes on.
+w: For reliability questions.
+m: Deleting the checkpoint to "fix" an error. The stream then reads everything again.
+## C foreachBatch and exactly-once|A|High
+s: Inside foreachBatch you can use any batch code, but a batch can run twice.
+t: Make the write safe to repeat: MERGE by key, or save the batch id. Exactly-once in the result needs three things: a source that can be read again, a checkpoint, and an idempotent write.
+e: Batch 55 is written, and then the cluster dies before the checkpoint. Batch 55 runs again, and the MERGE changes nothing.
+w: When you write to a database or merge into Delta.
+m: Using plain append inside foreachBatch.
+## Q B|How is Structured Streaming different from batch processing?
+s: Batch reads a fixed set of data once. Streaming keeps going, remembers its position and must handle late data.
+b: A batch job reads a fixed amount of data and ends. A stream has no end. Spark treats it like a table that grows all the time. You write almost the same query, and Spark runs it again and again on the new rows. It also remembers what it needs between the runs.
+t: The code is nearly the same. New topics are the trigger, the checkpoint, the state and the watermark.
+e: spark.read becomes spark.readStream, and write becomes writeStream with a checkpoint.
+v: The code looks almost the same, and that's the nice part. The difference is around it. A batch job reads everything it was given and stops. A stream gets new rows all the time, so Spark saves its position in a checkpoint, and it needs a rule for late data, which is the watermark. A typical example reads from Kafka and writes to Delta tables. If people need data only once an hour, I'd still use streaming code with the availableNow trigger, because it handles new data for me but doesn't run all day.
+f: What is a micro-batch? A small batch of new rows. Spark runs many of them, one after another.
+m: Saying that streaming is always better than batch.
+i: Endless input, state, and the same DataFrame code.
+g1: Which output modes exist? || Append writes finished rows, update writes changed rows, complete writes everything.
+g2: What is a trigger? || It says when a batch starts, for example every minute or once for all available data.
+## Q I|How do you handle late data?
+s: Use event time with a watermark, and decide with the business how long to wait.
+b: An event has two times: when it happened and when it arrived. A phone without a signal sends its events an hour later. If you count by arrival, the numbers are wrong. If you wait forever, you never finish. A watermark is the compromise: wait this long, and then close the window.
+t: Waiting longer gives better numbers but later results and more memory. Data after the limit can go to a separate table and be added by a daily correction job.
+e: 99% of events arrive within 10 minutes. The watermark is 30 minutes, and a nightly job corrects the rest.
+v: First I measure how late the data really is. Then I group by event time, not by arrival time, and set a watermark that covers nearly all events, for example thirty minutes. Spark keeps the state that long and then closes the window. For the few events that come even later, I keep the raw data and run a small batch job at night that corrects the numbers. I also tell the users that the last half hour can still change.
+f: What happens without a watermark? Spark must keep all groups forever, and memory runs out.
+m: Choosing the watermark by feeling.
+i: Event time, watermark, and what happens to very late rows.
+g1: How do you choose the watermark? || I measure how late the data usually is and choose a limit that covers most rows.
+g2: What happens to rows after the limit? || They may be dropped from the window. I keep all rows in Bronze, so I can correct the result later.
+ex: streaming-x-count-per-window-with-late-data
+## Q I|Your stream is slower than the incoming data. What do you do?
+s: Compare input rate and processing rate, find the slow part, limit the batch size, then scale or simplify.
+b: If data arrives faster than you process it, the delay grows without end. The reason can be more input, a slow query, too much state in memory, or a slow target. So you compare two numbers: how many rows come in each second, and how many you finish. Then you look at the slowest step.
+t: Look at the batch duration, the state size and the sink. Common causes: small files, a slow MERGE, skewed keys, too many shuffle partitions, or a slow external call per row.
+e: The MERGE takes 80% of each batch. Merging only the newest partitions cuts the time in half.
+v: I'd look at the streaming tab in the Spark UI and compare the input rate with the processing rate. If processing is lower, the lag grows. Then I look at where the time goes: reading, the shuffle, the state or the write. Often it's the write, for example a merge into a big table. I'd limit how much each batch reads, so batches stay stable, fix the slow step, and only then add more cores. For Kafka, more partitions let me read more in parallel.
+f: What does maxOffsetsPerTrigger do? It limits how many messages one batch reads.
+m: Only making the cluster bigger.
+i: That you find the slow part before you add machines.
+g1: Which numbers do you compare? || Input rows per second and processed rows per second.
+g2: What often helps? || More partitions, less state, a simpler sink, and larger batches.
+## Q A|How do you change a streaming job in production safely?
+s: Know which changes fit the old checkpoint, test with a copy, and plan a clean switch.
+b: A streaming job has a memory: its position and its state. If you change the query, this memory may not fit the new code. Then the job does not start, or gives wrong results. So a change is like moving to a new house: prepare the new one first, and leave the old one after that.
+t: Usually safe: filters and new output columns, if the target accepts them. Not safe: other grouping keys, window sizes or sources. For these, start a new query with a new checkpoint and a new table, let both run, compare, then switch.
+e: The window changes from 10 to 5 minutes. A second query fills a new table for two days before the dashboard moves.
+v: The checkpoint holds the state, so I first ask whether my change fits the old state. A new filter is usually fine. A new grouping key or window size isn't. In that case I start a second version next to the first, with its own checkpoint and target table. It reads from a known offset. I compare both results for some time, switch the dashboard, and stop the old one. I never delete a checkpoint in production without knowing from which offset we'd start again.
+f: Where do you start the new query? From the earliest offset that is still kept, or from a chosen time.
+m: Deploying and hoping that the restart works.
+i: That state and checkpoint may not fit the new code.
+g1: Which changes need a new checkpoint? || A different grouping, a different join, or a new source.
+g2: How do you avoid a gap? || The new query runs next to the old one with its own table. I compare, then I switch.
+
+# cloudwh|Redshift and Azure Synapse|Cloud
+what: Amazon Redshift and Azure Synapse dedicated SQL pools are cloud warehouses that split tables over many nodes.
+why: Many companies still run them, and moving from them to newer platforms is common project work.
+how: Rows are spread over slices or distributions. Each node works on its part at the same time. A query is quick when rows that belong together are already on the same node.
+core: Leader and compute nodes|Distribution|Sort key or columnstore|COPY from storage|Statistics|Workload management|Spectrum or serverless SQL
+terms: Slice = a part of a Redshift node|Distribution = one of 60 parts in a Synapse pool|Distribution key = the column that decides the place|Sort key = the order on disk|Data movement = rows travel between nodes|Spectrum = Redshift reads files in S3|PolyBase = loads files into Synapse|DWU = Data Warehouse Unit: the size of a Synapse pool
+pros: Strong SQL for large tables|Close to the other services of the same cloud
+cons: You must design distribution yourself|Maintenance and capacity planning
+uses: Company warehouses, dashboards, loads from S3 or ADLS, older Microsoft and AWS projects.
+flow: Files: S3 or ADLS > COPY > Staging: even spread > Transform: CTAS, MERGE > Facts: by key, Dimensions: copied > BI
+## C Distribution styles|B|High
+s: Spread by key, copy to all nodes, or spread evenly.
+t: Large facts: by a join column with many different values. Small dimensions: a copy on each node (ALL in Redshift, REPLICATE in Synapse). Staging: EVEN or ROUND_ROBIN. Redshift also has AUTO.
+e: fact_sales and fact_returns both use customer_id as key. Their join needs no data movement.
+w: The most common question about both systems.
+m: Choosing a date as the key. One day then sits on one node.
+## C Sort keys and columnstore|I|High
+s: Good order lets the engine skip blocks.
+t: Redshift stores the minimum and maximum per block, so a sort key on the date skips old blocks. Synapse uses clustered columnstore with row groups of up to about one million rows. Small loads create poor row groups.
+e: A query for last week reads 7 days and not 5 years.
+w: For tuning questions.
+m: A compound sort key whose first column is never in the filter.
+## C Loading data|B|High
+s: Use COPY with several compressed files of similar size.
+t: Redshift COPY reads files in parallel, one or more per slice. In Synapse, COPY INTO or PolyBase do the same. Single INSERT statements are very slow in both.
+e: One file of 10 GB loads on one slice. 40 files of 250 MB load on all slices.
+w: For every load design.
+m: Inserting row by row from Python.
+## C Workload management|A|Medium
+s: Queues and priorities stop one user from blocking everyone.
+t: Redshift has automatic WLM, short query acceleration and concurrency scaling. Synapse has resource classes and workload groups. RA3 nodes and Redshift Serverless separate storage from compute.
+e: The nightly load has its own group, so morning dashboards stay quick.
+w: When many teams share one warehouse.
+m: Giving each user the largest resource class.
+## C Moving to a newer platform|A|High
+s: Take inventory, move by subject, run both in parallel, compare, then switch off.
+t: Remove unused tables first. Distribution and sort keys do not exist in the same way in Snowflake, Databricks or Fabric. Convert SQL differences and procedures, and compare counts, sums and samples.
+e: 40% of the tables were not read in 90 days and are not moved.
+w: For consulting and platform jobs.
+m: Copying all old problems to the new system.
+## Q B|How do you choose a distribution key?
+s: A column that is used in large joins, has many different values, and spreads rows evenly.
+b: In Redshift and Synapse, a large table is cut into parts on different nodes. The distribution key says which row goes where. If the parts are equal, all nodes finish at the same time. If two tables are cut by the same key, matching rows are already together, and the join does not need the network.
+t: Check the number of rows per node after the load. If one part has much more, the key is skewed.
+e: customer_id is good. gender or status is bad, because only a few nodes would work.
+v: I look for the biggest and most frequent join, and I take that column if it has many different values and the rows spread evenly. Then the rows that belong together are already on the same node, and nothing has to travel. For small dimensions I don't use a key. I copy them to every node. After loading, I check the skew. If one node holds much more data, all queries wait for it, so I'd choose another column.
+f: What if there is no good key? Use an even spread, or AUTO in Redshift.
+m: Choosing the primary key without looking at the joins.
+i: Even spread and the most important join.
+g1: What is a good key? || A column with many different values that is used in large joins.
+g2: What about small dimensions? || I copy them to every node, with ALL in Redshift or REPLICATE in Synapse.
+ex: cloudwh-x-test-a-distribution-key-before-you-use-it
+## Q I|A Redshift query is slow. How do you find the reason?
+s: Read the plan, look for data movement, wide scans, skew, old statistics and waiting time in the queue.
+b: A query can be slow because it does too much work, or because it only waits. These are different problems. First check if it waited in a queue. If not, look at the plan: does it read the whole table, does it move data between nodes, or does one node have most of the rows?
+t: DS_BCAST_INNER or DS_DIST_BOTH in EXPLAIN means that rows travel. Run ANALYZE for statistics and VACUUM after many deletes. System views show queue time and disk use.
+e: The query waited 40 seconds and ran for 5. The problem is the queue, not the SQL.
+v: First I check if it was really running or only waiting in the queue. Then I read the EXPLAIN plan. If I see a broadcast of a big table, the distribution doesn't fit the join. If it scans the whole table, the filter doesn't use the sort key. I also check whether statistics are old and whether one slice has much more data. Then I change one thing at a time and measure again.
+f: What does VACUUM do in Redshift? It sorts rows again and frees the space of deleted rows. Much of it now runs automatically.
+m: Adding nodes as the first step.
+i: Plan, distribution, waiting time and statistics.
+g1: What do you look for in EXPLAIN? || DS_BCAST_INNER or DS_DIST_BOTH. They show that much data moves between nodes.
+g2: What if the query only waits? || Then I look at workload management and concurrency scaling, not at the SQL.
+## Q I|Dedicated or serverless SQL pool in Synapse?
+s: Dedicated is a reserved warehouse. Serverless reads files in the lake and is billed by data read.
+b: Dedicated means that you rent computing power for yourself, and you pay while it runs. Serverless means that you ask a question about files, and you pay for the data that is read. So one is like your own car, and the other is like a taxi. It depends on how often you drive.
+t: Dedicated fits steady reporting with many users. Serverless fits exploring files, simple views on the lake and occasional use.
+e: Explore a new Parquet folder with serverless. Run the finance dashboards on dedicated.
+v: A dedicated pool has reserved power. I pay while it's on, and I design distributions and indexes for quick, repeated queries. The serverless pool has no tables of its own. It reads files in the data lake, and I pay for the data it reads. For a first look at new files, I'd use serverless. For a dashboard that hundreds of people open, I'd use dedicated. For a new project today, I'd also compare Microsoft Fabric.
+f: How do you save money with dedicated? Pause it when nobody uses it, and choose the smallest size that meets the deadline.
+m: Mixing up both and calling them "Synapse".
+i: Regular load against questions now and then.
+g1: How does serverless cost? || By the amount of data that a query reads. Parquet and partitions make it cheaper.
+g2: When dedicated? || For daily reports with stable load and a fixed response time.
+## Q A|How would you migrate a Redshift warehouse to Snowflake?
+s: Inventory, order by subject, export to S3, load with COPY, convert SQL, run both, compare, switch.
+b: Both are warehouses with SQL, so most tables and queries can move. But each has its own functions, data types and ways to make tables fast. And there are many users that you do not see. So you begin with a list: what exists, who uses it, and what can be deleted.
+t: UNLOAD to Parquet, a stage in Snowflake, rebuild transformations in dbt, map rights, and compare each table by count, sum and sample. Decide a date after which nobody changes the old system.
+e: Finance moves first with 30 tables. Both systems run for one full month-end.
+v: I'd start with an inventory: which tables, views and jobs exist, who uses them, and what can go away. Then I'd move one subject at a time, for example finance. The data goes from Redshift to S3 as Parquet and into Snowflake with COPY. Distribution and sort keys aren't needed there, so the table design gets simpler. The SQL needs some changes, and I'd use the chance to put it into dbt with tests. Both systems run in parallel for at least one month-end, and I compare counts and totals every day before we switch.
+f: What is the largest risk? Unknown users and scripts that still read the old system.
+m: Moving everything in one weekend.
+i: A list of objects and users, converted SQL, parallel run and check.
+g1: What must be changed in the SQL? || Distribution and sort keys go away, some functions have other names, and UNLOAD and COPY look different.
+g2: How do you check? || Counts, totals and samples for each table, and the same reports from both systems.
+
+# excel|Excel and Power Query|Analytics
+what: Excel is a spreadsheet for calculation and quick analysis. Power Query is the tool inside Excel and Power BI that loads and cleans data with repeatable steps.
+why: Many analyst postings name Excel. It is still the most common tool in business teams.
+how: Power Query connects to files or databases and records each cleaning step. The result goes to a table. Formulas and PivotTables then calculate and summarize.
+core: Tables|Lookup formulas|Conditional sums|PivotTables|Power Query|Data model|Charts|Checks and protection
+terms: Structured reference = a formula with column names|Dynamic array = one formula that fills many cells|PivotTable = a summary by dragging fields|Slicer = a click filter|M = the language behind Power Query|Unpivot = turn columns into rows|Merge = a join in Power Query|Append = put tables under each other
+pros: Everyone has it|Very quick for small questions|Easy to share
+cons: Mistakes are easy and hidden|About one million rows per sheet|Many copies of the truth
+uses: Budgets, month-end reports, data checks, quick models, one-time analysis.
+flow: Files or database > Power Query: clean, combine > Table or data model > PivotTable: summarize > Chart > Refresh: one click
+## C Tables and references|B|High
+s: Turn a range into a Table with Ctrl+T, so formulas grow with the data.
+t: $ fixes a row or column when you copy a formula. In a Table you write Sales[Amount] and not C2:C500. New rows are then included automatically.
+e: A sum over C2:C500 misses row 501. SUM(Sales[Amount]) does not.
+w: The first step for each clean workbook.
+m: Merged cells and empty rows inside the data.
+## C Lookups|B|High
+s: XLOOKUP finds a value in one column and returns another, in any direction.
+t: XLOOKUP(value, search column, return column, "not found"). Older files use VLOOKUP, which looks only to the right, or INDEX with MATCH. Check for spaces and for numbers stored as text when a lookup fails.
+e: =XLOOKUP(A2, Payers[Code], Payers[Name], "Unknown")
+w: In nearly every Excel test.
+m: VLOOKUP without FALSE at the end. It may return a wrong neighbor.
+## C Conditional sums and counts|B|High
+s: SUMIFS, COUNTIFS and AVERAGEIFS calculate for rows that meet your conditions.
+t: The sum range comes first, then pairs of range and condition. Use ">="&F1 for dates in cells. SUMPRODUCT helps with special cases.
+e: =SUMIFS(Claims[Paid], Claims[Payer], "Aetna", Claims[Date], ">="&F1)
+w: For reports with a fixed layout.
+m: Different range sizes in one formula, which gives an error.
+## C PivotTables|B|High
+s: Drag fields to summarize thousands of rows in seconds.
+t: Rows, columns, values and filters. Show values as a share of the total or as a running total. Group dates by month. Use the data model for a distinct count.
+e: Paid amount by payer and month, with a slicer for the station.
+w: For quick summaries and checks.
+m: Forgetting to refresh after the data has changed.
+## C Power Query|I|High
+s: Clean data once, and repeat it with one click.
+t: Typical steps: choose files from a folder, set types, remove duplicates, split columns, unpivot, merge and append. Each step is recorded in M. With databases, filters can run in the source (query folding).
+e: Twelve monthly files in a folder become one table. In month 13 you add the file and press Refresh.
+w: When someone copies and pastes the same report each week.
+m: Changing the data by hand after the query. The next refresh removes it.
+## Q B|What is the difference between VLOOKUP, INDEX/MATCH and XLOOKUP?
+s: All find a value. XLOOKUP is the newest and simplest.
+b: All three look for a value in one table and bring back something from another. VLOOKUP is the oldest. It searches the first column and counts columns to the right. INDEX and MATCH do the same in two steps and are more flexible. XLOOKUP is the newest and the simplest to read.
+t: VLOOKUP needs the key in the first column and breaks when columns move. INDEX/MATCH works in any direction. XLOOKUP does too, has a "not found" value, and looks for an exact match by default.
+e: The code is in column D and the name in column A: VLOOKUP cannot do it, XLOOKUP can.
+v: They solve the same problem. VLOOKUP searches the first column and returns something to the right. It breaks if someone inserts a column, because it uses a column number. INDEX with MATCH is safer and looks in both directions. In a current Excel version, I use XLOOKUP, because it's easier to read, it looks for an exact match by default, and I can set a text for "not found". In older files, I still use INDEX and MATCH.
+f: What if a key appears twice? All of them return the first match. Use FILTER to see all matches.
+m: Not knowing why a lookup returns #N/A.
+i: Exact match, columns that move, and which one is available.
+g1: Why can VLOOKUP break? || It uses a column number. If someone adds a column, the number is wrong.
+g2: When do you still use INDEX and MATCH? || In older Excel versions without XLOOKUP.
+ex: excel-x-five-formulas-for-a-claims-report
+## Q I|How do you automate a monthly Excel report?
+s: Power Query from a folder, a clean table, PivotTables or formulas on top, and one Refresh.
+b: A monthly report often means: open files, copy, paste, delete rows, repair dates. Each step can go wrong. Power Query records these steps once. Next month you change the file and press Refresh, and it repeats everything in the same way. You save time and avoid copy errors.
+t: Keep raw files unchanged. Put checks on one sheet: row count, total, missing codes. Write down the steps.
+e: The report took 3 hours of copying. Now it takes 5 minutes, plus time to read the result.
+v: I put the monthly files into one folder and let Power Query combine and clean them. That replaces the copying. The result goes into a table, and the PivotTables and charts read from it. Each month I add the new file and press Refresh. I also add a small check sheet with row counts and totals, so I can see if something is missing.
+f: When would you leave Excel? When the data is too large, many people need it, or access must be controlled. Then I use a database and Power BI.
+m: Using a macro for work that Power Query does better.
+i: Power Query, Tables, and no manual copy.
+g1: What does the user do each month? || Put the new file in the folder and click Refresh.
+g2: How do you notice a bad file? || A check area with row count and total against the source, in red if it differs.
+ex: excel-x-combine-a-folder-of-files-in-power-query
+## Q I|How do you check a large spreadsheet for errors?
+s: Compare totals with the source, look for blanks, duplicates, text numbers and formulas that differ from their neighbors.
+b: In a spreadsheet, every cell can be changed by accident, and nobody sees it. A formula can be replaced by a number, or a new row can be outside the sum. So you check from the outside in: do the totals match, does each column use one formula, and are there strange values?
+t: Use COUNTBLANK, conditional formatting for duplicates, ISNUMBER, and Show Formulas. Test a few rows by hand.
+e: One cell in a column of formulas holds a typed number. The total is wrong only in some months.
+v: I compare the total and the number of rows with the source first. Then I look for blanks, duplicates and numbers stored as text. I switch on "Show Formulas" to find a typed number in a formula column, because that's a very common hidden mistake. I also take three rows and calculate them by hand. If the file is important, I ask a colleague to look at it, and I lock the cells that nobody should change.
+f: How do you prevent errors? Data validation lists, Tables, protected cells and one place for each input.
+m: Trusting a sheet because it looks clean.
+i: Totals, samples, formulas that differ, and links.
+g1: Which errors are typical? || A fixed number inside a formula column, text that looks like a number, and a range that ends too early.
+g2: How do you find a different formula in a column? || Go To Special with row or column differences, or the Inquire tool.
+## Q A|When should a company stop using Excel for a process?
+s: When it is shared by many, too large, sensitive, or important enough that a hidden mistake is a real risk.
+b: Excel is excellent for thinking and for small tables. Problems begin when it becomes a system. Several people have different copies, one person knows the macro, and a wrong cell changes a payment. At this point the risk is more expensive than a better tool.
+t: Signs are many versions by email, manual copying, slow files, and one person who understands it. Move the data to a database, the logic to SQL or dbt, and the view to Power BI. Excel can still read the result.
+e: A pricing file with 14 versions becomes one table with an input form and a report.
+v: Excel is great for quick work and small models. I'd move a process when several people edit it at the same time, when it holds private data, or when a mistake would cost a lot. I wouldn't take Excel away from people. I'd move the data and the rules to a database, and they can still open the result in Excel. I'd start with the most painful file and show that the new way saves time.
+f: How do you convince people? Solve one of their problems first, and keep a view they know.
+m: Saying that Excel is bad.
+i: Signs of risk, not only the size.
+g1: What are the signs? || Many copies, manual steps, one person who knows it, and errors that cost money.
+g2: What comes next? || A database or a form for the input, and a report on top of it.
+
+# viz|Data Visualization and Business Analytics|Analytics
+what: Data visualization shows numbers as pictures so people understand them quickly. Business analytics uses data to answer a business question and suggest an action.
+why: A good analysis has no effect if people do not understand it or do not know what to do next.
+how: Start with the decision, choose the numbers that matter, pick the chart that fits the question, remove everything else, and say the message in the title.
+core: Business question|KPI definition|Chart choice|Layout|Color|Context: goal and last year|Story|Recommendation
+terms: KPI = Key Performance Indicator: a number that shows progress to a goal|Leading indicator = changes early|Lagging indicator = shows the result|Baseline = the value to compare with|Drill-down = go to more detail|Funnel = steps where people drop out|Segment = a group of customers|Dashboard = a page to watch numbers
+pros: Quick understanding|Shows patterns and mistakes|Helps to agree on facts
+cons: Can mislead when done badly|Too many charts hide the message
+uses: Sales, operations, health services, marketing, finance and management meetings.
+flow: Decision > Question > KPI > Data > Chart > Message > Action
+## C Choose the chart|B|High
+s: The question decides the chart.
+t: Change over time: line. Compare groups: bars, sorted. Parts of a whole: stacked bar, or a pie with two or three parts. Relation: scatter. Spread: histogram or box plot. Exact values: table.
+e: "Which station is slowest?" needs sorted bars, not a map with colors.
+w: For each visual and each case interview.
+m: A pie chart with nine parts.
+## C Honest charts|B|High
+s: Do not let the design change the message.
+t: Bars start at zero. Use the same scale for charts that are compared. Avoid two y-axes. Show the number of cases when it is small. Do not use color alone, because some people cannot see the difference between red and green.
+e: A bar axis from 95 to 100 makes a rise of 1% look like a doubling.
+w: When you review a dashboard.
+m: 3D effects.
+## C KPI design|I|High
+s: A good KPI has a clear formula, an owner, a goal and a reaction.
+t: Write the definition: what counts, what does not, which date is used. Combine a result number with an early sign. Add a counter number, so people do not improve one thing and damage another.
+e: Average call time falls. The counter number is the share of customers who call again.
+w: When a team asks for a dashboard.
+m: Thirty KPIs with no goal.
+## C Dashboard layout|I|High
+s: Most important at the top left, details below, few filters.
+t: One page answers one main question. Show 3 to 5 KPIs with goal and trend, then the drivers, then a table for details. Titles should say the message, such as "Denials rose because of one payer".
+e: Managers see the problem in 10 seconds and click for the reason.
+w: For Power BI and Tableau work.
+m: Putting each available chart on the page.
+## C From insight to action|A|High
+s: Finding, reason, effect, recommendation, next step.
+t: Say what happened, why you think so, how sure you are, what it is worth, and what to do. Offer a cheap test when you are not sure.
+e: "Unpaid claims rose by $40,000, mostly from one missing form. A check before sending would prevent it. We can start on Monday."
+w: At the end of each analysis.
+m: Ending with "here is the data".
+## Q B|How do you build a dashboard for a new team?
+s: Ask about decisions, agree on few KPIs, sketch, build a small version, test with users, improve.
+b: A dashboard is not a collection of charts. It helps someone to decide something. So you first learn what the team decides each week and what information they miss. Then you draw a simple version, also on paper. They tell you what is wrong, and that is cheap to change now.
+t: Find out who uses it, how often, and what they do when a number is red. Check the data early. Follow the use after launch.
+e: Operations wants to know each morning which stations need more crews.
+v: I start by talking to the people who'll use it. I ask which decisions they make and what they'd do if a number changed. From that, we agree on three to five KPIs with exact definitions. I draw a simple sketch before I open the tool, because changes are cheap then. After that, I check the data, build a first version and watch someone use it without my help. That shows quickly what's unclear. After launch, I look at the usage and remove what nobody opens.
+f: What if they want 20 charts? Ask which one they would keep if they could have only three.
+m: Starting with the colors.
+i: Users and decisions first, then a draft, then feedback.
+g1: What do you put at the top? || The few numbers that show if everything is fine, compared with a target.
+g2: How do you know if it is used? || I look at the usage numbers and ask the users after a month.
+## Q I|Sales fell by 12%. How do you analyze it?
+s: Check the data, split the change, find the main driver, test the explanation, recommend.
+b: Sales is the result of several numbers: how many customers, how often they buy, and how much they pay each time. If you know which one fell, you know where to look. But first you check if the comparison is fair, because one month can have fewer working days than another.
+t: Compare with last year because of seasons. Split into number of customers, orders per customer and value per order. Then split the driver by region, product and channel.
+e: Customers and orders are stable, but the value per order fell after a discount.
+v: First I make sure the number is real: is all data loaded, and did a definition change? Then I compare with the same period last year, because it could be the season. After that, I split sales into customers, orders per customer and value per order. One of these usually explains most of the fall. I split that one by region, product and channel until I find where it comes from. Then I ask the team what happened at that time. I finish with a recommendation, not only with the reason.
+f: What if several things changed at once? Estimate the size of each and say how sure you are.
+m: Naming a reason before checking the data.
+i: Compare correctly, split into parts, then explain.
+g1: Which comparison do you use? || The same period last year and the plan, with the same number of working days.
+g2: How do you show the reasons? || A waterfall chart with customers, orders and price.
+ex: viz-x-explain-a-change-by-its-parts
+## Q I|How do you present to people who do not like numbers?
+s: One message, one chart, plain words, a real example, and the decision you need.
+b: Some people stop listening when they see many numbers. That is not their mistake. They think in customers, days and problems. So you say what happened in one sentence, show it with one picture, and connect it to something they know. Numbers are the proof, not the story.
+t: Begin with the result. Use "3 of 10" and not "30.4%". Keep details for questions.
+e: "Every tenth trip is never billed. That is about one ambulance shift each week without pay."
+v: I start with the answer and what it means for them. I use one simple chart and round numbers, and I compare with something they know. For example, "one of ten trips is never billed" is clearer than a percentage with two decimals. I leave the method for the end or for questions. And I finish with the decision I need from them. If someone asks for details, I have them ready on a second page.
+f: How do you know that they understood? Ask what they would do next.
+m: Walking through every step of your analysis.
+i: One message, their example, no jargon.
+g1: What do you leave out? || Method and details. I keep them on an extra page for questions.
+g2: How do you start? || With the decision they need to make.
+## Q A|Two teams define "active customer" differently. What do you do?
+s: Show the effect of both definitions, bring the teams together, agree on names, and write it down.
+b: This is a question about words, not about SQL. Both teams have a reason for their definition. If you choose one yourself, the other team will not trust the report. So you make the difference visible, let the right people decide, and give each meaning its own name.
+t: Both may be right for their work. Then use two names. Put the formula in one shared place, such as the semantic model.
+e: Marketing: opened the app in 30 days. Finance: paid in 90 days.
+v: I'd calculate both versions and show how far apart they are and why. Then I'd bring both teams together and ask what each one uses the number for. Often both definitions make sense, so we give them different names, for example "active user" and "paying customer". The company report uses one of them, and the owner decides which one. I put the formulas into the shared model, so every report calculates them the same way, and I tell people from which date it applies.
+f: What about old reports? Mark them, and recalculate if people still use them.
+m: Choosing one definition alone.
+i: Bring both together, write both definitions, choose names.
+g1: Who decides? || The owner of the metric or a small group from the business. The data team shows the effect of each option.
+g2: How do you show the difference? || One table with both numbers and the customers that are only in one of them.
+
+# finance|Financial and Credit Risk Analytics|Analytics
+what: Financial analytics studies income, cost, cash and value. Credit risk analytics estimates how likely it is that a customer will not pay back, and how much would be lost.
+why: Banks, lenders and insurers hire many data people, and they expect you to know their basic terms.
+how: Data from accounts, applications, payments and credit bureaus is joined to one view per customer or loan. From this you calculate ratios, trends and risk scores, and compare them with limits.
+core: Income statement, balance sheet, cash flow|Budget and actual|Credit application|Payment history|PD, LGD, EAD|Scorecard|Portfolio view|Rules and fairness
+terms: PD = Probability of Default: how likely it is that a customer stops paying|LGD = Loss Given Default: the share lost if the customer defaults|EAD = Exposure at Default: the amount owed at default|Default = usually 90 or more days late|Delinquency = a late payment|Utilization = used credit divided by the limit|DTI = Debt-to-Income: debt payments divided by income|Vintage = loans that started in the same period
+pros: Clear value in money|Rich history data
+cons: Strict rules|Rare events|Past data shows only accepted customers
+uses: Loan decisions, limits, collections, fraud, budgets, investor reports.
+flow: Applications + bureau + payments > One row per customer > Features: DTI, utilization, late days > Score: PD > Decision: accept, limit, price > Monitoring: vintages
+## C The three financial statements|B|High
+s: Income statement shows profit, balance sheet shows what you own and owe, cash flow shows the money moving.
+t: Revenue minus cost gives profit. Assets equal liabilities plus equity. A company can make a profit and still run out of cash, for example when customers pay late.
+e: A sale in December counts as revenue in December, even if the money arrives in February.
+w: For financial analyst interviews.
+m: Mixing up profit and cash.
+## C Budget, actual and variance|B|High
+s: Variance is actual minus budget. Explain it by price, volume and mix.
+t: Show amount and percent. Say if it is good or bad: higher cost is bad, higher revenue is good. Look for timing effects, such as an invoice that came early.
+e: Fuel cost is $20,000 over budget: $14,000 from more trips and $6,000 from a higher price.
+w: For month-end reports.
+m: Reporting the difference without a reason.
+## C Expected loss|I|High
+s: Expected loss = PD x LGD x EAD.
+t: PD is the chance of default, LGD is the lost share, EAD is the amount at that time. Banks use it for prices, limits and reserves.
+e: PD 4%, LGD 45%, EAD $10,000. The expected loss is $180.
+w: In each credit risk interview.
+m: Explaining only PD.
+## C Scorecards|I|High
+s: A scorecard turns a risk model into points that people can read.
+t: Usually logistic regression on grouped values. Weight of evidence shows how good or bad each group is. Information value shows how useful a variable is. The result can be explained to the customer and to regulators.
+e: Never late in 24 months: +40 points. Utilization above 90%: -35 points.
+w: When you explain why banks still use simple models.
+m: Choosing a black box where the law asks for reasons.
+## C Vintage and roll rate|A|Medium
+s: Vintage follows loans from the same start month. Roll rate shows how many move from one late stage to the next.
+t: Vintage curves compare new customers with older ones at the same age. Roll rates help to predict losses and to plan collections.
+e: Loans from March reach 3% default after 12 months. Loans from the year before were at 2%.
+w: For portfolio analysis.
+m: Comparing young loans with old loans. Young loans have had no time to fail.
+## C Rejected customers and fairness|A|High
+s: You know the result only for people who got a loan, and the model must treat groups fairly.
+t: Reject inference tries to correct the missing part. In the US, lenders must give reasons for a rejection and may not use protected attributes. Other fields, such as a ZIP code, can stand in for them, so results must be tested by group.
+e: The model does not use age, but one feature works almost like age. The test by group shows it.
+w: For questions about limits of credit models.
+m: Saying "the model is neutral, because we removed the column".
+## Q B|What data do you need to judge a credit customer?
+s: Application, income, existing debts, payment history and behavior on current accounts.
+b: A lender wants to know two things: can this person pay, and will this person pay? Income and other debts answer the first. The history of earlier payments answers the second. You also need to know how much they ask for and what happens if they stop paying.
+t: Bring each source to one row per customer before joining. Create ratios such as DTI and utilization. Keep "no history" as its own case.
+e: Applications, bureau records, previous loans, installments and card balances.
+v: I need to know if the person can pay and if they usually do pay. For the first part: income, existing debts and the size of the new loan. For the second: past loans, late payments and how much of their credit limit they use. This is usually spread over several files with different levels of detail. So I summarize each history to one row per customer before joining. And "no history" isn't the same as "always on time", so it should stay a separate case.
+f: Which ratio would you show first? Debt to income, with late payments next to it.
+m: Joining payment rows directly to applications, which multiplies the amounts.
+i: Application, history, income and debt, and which fields are not allowed.
+g1: What does a credit bureau add? || Loans at other banks, late payments and how long the history is.
+g2: Which data must you not use? || Protected details such as race or religion, and fields that stand for them.
+## Q I|Explain PD, LGD and EAD.
+s: The chance of default, the share lost, and the amount owed at that time.
+b: A bank knows that some loans will not be paid back. It wants to estimate how much money it will lose. PD is the chance that a customer fails. LGD is the share of the money that is lost then. EAD is the amount that is open at that moment. You multiply all three.
+t: Multiply them to get the expected loss. A house loan has a low LGD because of the house. A credit card has a high LGD.
+e: 2% x 40% x $25,000 = $200 expected loss.
+v: They are the three parts of expected loss. PD is the probability that the customer defaults, often within the next twelve months. EAD is how much they owe when it happens. LGD is the part we don't get back. For example, two percent times forty percent times twenty-five thousand dollars is two hundred dollars. The bank uses this for the price of the loan and for its reserves.
+f: Which one is hardest to estimate? Often LGD, because there are few cases and collection takes years.
+m: Giving the formula without an example.
+i: Three parts, one formula and one example with numbers.
+g1: Give an example. || PD 2%, LGD 40% and EAD 10,000 dollars give an expected loss of 80 dollars.
+g2: What does LGD depend on? || On security, such as a house, on the costs, and on how long collection takes.
+ex: finance-x-expected-loss-by-risk-group
+## Q I|Why do banks often prefer logistic regression?
+s: It is stable, easy to explain, and gives a probability.
+b: Logistic regression gives a probability between 0 and 1 and shows the effect of each input. A bank must explain why it refused a loan, to the customer and to the regulator. With this model, that is easy. A more complicated model may be a little better, but much harder to explain.
+t: Regulators and customers may ask for reasons. Stronger models can be used as a comparison or with good explanations.
+e: Boosting improves the AUC from 0.76 to 0.78. The bank decides that the small gain is not worth the harder explanation.
+v: A bank must be able to say why a person was rejected. With logistic regression and grouped variables, each reason has clear points. The model is also stable over time and simple to check. Boosting is often a bit more accurate, so I'd build it too and compare. If the gain is large, the bank can discuss it. If it's small, the simple model is the better choice.
+f: What is the KS statistic? The largest gap between the curves of good and bad customers. Higher means better separation.
+m: Saying that complex models are forbidden. They need more work to explain.
+i: Clear reasons and stable results.
+g1: What do they do with a rejected customer? || They must give the main reasons. A score with clear points makes this easy.
+g2: Is a better model never used? || It is, often next to the simple one, or with tools that explain it. Rules and review decide.
+## Q A|The default rate rises. How do you analyze it?
+s: Check the definition, compare vintages, split by segment, and look at rules, economy and mix.
+b: The default rate is the share of loans that fail. If it rises, there are different stories. Maybe new customers have a higher risk. Maybe the economy is worse. Maybe the loans are only older now. So you compare loans of the same age and look at each group separately.
+t: First find out if new loans are worse or old loans got worse. Then compare score bands. If one score band now fails more often, the model has lost quality.
+e: The rise comes only from loans of the last 6 months in one sales channel with a relaxed rule.
+v: I'd first check that the definition of default hasn't changed. Then I'd look at vintages, so I compare loans of the same age. That shows whether new customers are riskier or whether everyone pays worse. Next I'd split by channel, product, region and score band. If the mix has changed, for example more risky customers, that's a business decision. If customers with the same score now default more often, the model needs work. Then I'd suggest a step, such as a tighter rule for that one channel.
+f: What would you show management? One chart with vintages, one with the segment, and the cost in dollars.
+m: Looking only at the total rate. Quick growth can hide it, because new loans are too young to fail.
+i: Same age of loans, segments, and rule changes.
+g1: Why compare at the same age? || New loans had no time to fail yet. A simple rate looks better when the bank grows fast.
+g2: Which segments do you check? || Channel, product, score band, region and start month.
+ex: finance-x-compare-loan-vintages-at-the-same-age
+
+# sas|SAS Fundamentals|Healthcare
+what: SAS is a programming language and software for data preparation, statistics and reports. It is widely used in clinical trials, banks and government.
+why: Clinical and statistical programmer jobs often ask for it, and many old programs still run in SAS.
+how: A program has two kinds of steps. The DATA step reads and changes data row by row. PROC steps run ready procedures, such as sorting, counting or statistics.
+core: Library|Dataset|DATA step|PROC step|Formats|Macro language|Log|ODS output
+terms: Library = a name for a folder with datasets|PDV = Program Data Vector: the memory row that SAS works on|BY group = rows with the same key|Format = how a value is shown|Macro variable = text that is replaced, such as &study|Missing = a dot for numbers and a blank for text|ODS = Output Delivery System: sends results to PDF, RTF or Excel|Log = the report about each step
+pros: Tested and trusted for decades|Strong statistics|Good logs
+cons: Expensive license|Older style of language|Fewer new packages than R or Python
+uses: Tables for clinical trials, risk reports, surveys, insurance.
+flow: LIBNAME: connect > DATA step: prepare > PROC SORT > PROC MEANS, FREQ > PROC REPORT > ODS: RTF or PDF
+## C The DATA step|B|High
+s: It reads one row, runs your statements, writes the row, and starts again.
+t: SET reads a dataset. IF ... THEN changes values. WHERE filters before reading, IF filters after reading. KEEP and DROP choose columns. New variables are set to missing at the start of each row, unless you use RETAIN.
+e: data adults; set patients; where age >= 18; run;
+w: For all questions about basic SAS.
+m: Forgetting that WHERE cannot use a variable that is created in the same step.
+## C MERGE and BY|B|High
+s: MERGE joins datasets that are sorted by the same key.
+t: Sort both with PROC SORT first. The IN= option tells where a row came from. If both datasets have many rows per key, the result is not what SQL would give. Then use PROC SQL.
+e: merge dm(in=a) ae(in=b); by usubjid; if a and b;
+w: Very common in interviews.
+m: Merging without sorting, or ignoring the note about repeats of BY values.
+## C FIRST., LAST. and RETAIN|I|High
+s: They help you work with groups and carry values from row to row.
+t: After BY, first.id is 1 on the first row of each group and last.id is 1 on the last. RETAIN keeps a value for the next row, for example for a running total.
+e: Keep the last visit per patient: by id visitdt; if last.id;
+w: For baseline values, last records and running totals.
+m: Sorting only by id, so the "last" row is not the latest.
+## C Main procedures|B|High
+s: SORT, FREQ, MEANS, TRANSPOSE, SQL and REPORT cover most daily work.
+t: FREQ counts categories. MEANS gives n, mean, standard deviation, minimum and maximum. TRANSPOSE turns rows into columns. SQL works like normal SQL. COMPARE checks two datasets against each other.
+e: proc freq data=ae; tables trt*aedecod / nocol nopercent; run;
+w: When you plan a table.
+m: Counting events when the table asks for patients. Remove duplicates first.
+## C Macros|I|High
+s: Macros write SAS code for you, with parameters.
+t: %let creates a macro variable. %macro name(param=) ... %mend; creates a macro. Use double quotes, because macro variables do not work inside single quotes. OPTIONS MPRINT shows the generated code in the log.
+e: %freq_table(data=adae, var=aesev) makes the same table for any variable.
+w: When the same step is repeated for many tables.
+m: Writing a macro for something that is used once.
+## Q B|What is the difference between the DATA step and a PROC step?
+s: The DATA step builds and changes data. A PROC runs a ready procedure on it.
+b: A SAS program has two kinds of blocks. The DATA step reads a table row by row and creates a new one. Here you calculate, filter and combine. A PROC step is a finished tool: it sorts, counts or prints. So you prepare the data in DATA steps and analyze it with PROC steps.
+t: The DATA step works row by row. PROCs analyze, sort or print. RUN ends each step.
+e: DATA step: calculate BMI. PROC MEANS: average BMI per group.
+v: In the DATA step, I create or change a dataset, for example I filter rows or calculate a new variable. SAS goes through the data one row at a time. A PROC step uses a ready procedure, such as PROC SORT, PROC FREQ or PROC MEANS, to sort, count or calculate statistics. A normal program is a mix: a DATA step to prepare, then PROCs to analyze.
+f: What is the PDV? The memory area that holds the current row while the DATA step runs.
+m: Hiding your real SAS level. Say if it comes from study, a course or work.
+i: Row by row against a ready procedure.
+g1: Name some procedures. || PROC SORT, PROC MEANS, PROC FREQ, PROC SQL and PROC REPORT.
+g2: What does the SET statement do? || It reads the next row from a dataset.
+ex: sas-x-count-patients-with-an-adverse-event
+## Q I|MERGE or PROC SQL for a join?
+s: MERGE needs sorted data and is good for one-to-many. SQL needs no sorting and handles many-to-many like a normal join.
+b: Both bring two tables together. MERGE goes through both tables side by side, like two sorted piles of cards. PROC SQL describes the result, and SAS finds the way. If each key appears once on at least one side, both can give the same result. If not, they behave differently.
+t: In a many-to-many case, MERGE matches rows in order and gives a different result. SQL gives each combination.
+e: Demographics with adverse events: both work. Visits with medicines by patient: use SQL with a date condition.
+v: For a simple one-to-many join, both give the same result. With MERGE, I sort both datasets first, and I use the IN= option to decide which rows to keep. PROC SQL needs no sorting and lets me join on conditions such as date ranges. The important difference is many-to-many. A MERGE doesn't create all combinations, and that surprises people. So in that case I use SQL. In both ways, I check the number of rows before and after.
+f: Where do you see a problem in MERGE? The log has a note that more than one dataset has repeats of BY values.
+m: Ignoring notes in the log because there is no error.
+i: Sorted data and a clear one-to-many rule against SQL logic.
+g1: What does MERGE need? || Both datasets sorted by the BY variables.
+g2: What is the difference for many-to-many? || PROC SQL makes all combinations. MERGE pairs rows in order, and that is rarely what you want.
+ex: sas-x-last-value-and-running-total
+## Q I|What do you check in the SAS log?
+s: Errors, warnings, and notes about missing values, conversion, uninitialized variables and row counts.
+b: SAS often continues after a problem and only writes it into the log. The program ends, a table exists, and it looks fine. But a note may say that text was changed into numbers or that a variable has no value. So the log is part of the result, and you read it each time.
+t: A program can finish without an error and still be wrong. Many companies scan logs automatically for certain words.
+e: "NOTE: Variable AGEE is uninitialized" shows a typing mistake.
+v: I never look only for the word ERROR. I read the warnings and some notes that are really problems. For example, "uninitialized" usually means I typed a variable name wrong. "Character values have been converted to numeric" shows a type problem. "Repeats of BY values" shows a risky merge. I also compare the number of rows read and written at each step. In clinical work, a clean log is part of the proof that the program is right.
+f: How would you do this for 200 programs? A small script that searches all logs for a list of words.
+m: Saying that the log is only for errors.
+i: Errors, warnings and also some notes.
+g1: Which notes are important? || Uninitialized variable, values converted from text to number, missing values generated, and repeats of BY values.
+g2: Do you check the row counts? || Yes. The log shows how many rows each step read and wrote.
+## Q A|How would you move a SAS program to R or Python?
+s: Understand it, write tests from its output, rebuild step by step, compare, and explain differences.
+b: The goal is not to translate each line but to get the same result. SAS and R think in different ways. SAS works row by row, and R works on whole columns. So you first write down what the program should do. Then you build it in the new language and compare the outputs.
+t: Watch missing values (SAS treats missing as smaller than any number), sort order, rounding, and quantile methods. Compare with a tool such as diffdf.
+e: A median differs by 0.5 because the two programs use another quantile method.
+v: I'd first run the SAS program and keep its output as the expected result. Then I'd rebuild it in small steps and compare after each step, not only at the end. I'd look carefully at missing values, because in SAS a missing number counts as smaller than every other number. So a filter like "less than 10" also takes the missing ones. Rounding and quantiles can differ too. I'd write down each difference with its reason, so the team can accept it.
+f: What do you do with macros? Turn them into functions with clear parameters.
+m: Translating line by line without understanding the purpose.
+i: Specification first, then code, then compare every value.
+g1: How do you compare? || PROC COMPARE, or diffdf or arsenal in R, with a clear tolerance.
+g2: What is different in the languages? || Missing values, sorting, rounding and dates. In SAS a missing number is smaller than any number.
+
+# research|Clinical Research and CDISC|Healthcare
+what: Clinical research tests if a treatment is safe and works. CDISC standards describe how the data of these studies is collected, organized and sent to authorities.
+why: To work with trial data, you must know why it was collected and what the study plan allows.
+how: A protocol defines the study. Patients give consent and are often assigned at random. Data goes from the clinic into an electronic system, is cleaned, turned into standard datasets, analyzed by a plan, and reported.
+core: Protocol|Informed consent|Randomization|Case report form|Data management|SAP|SDTM and ADaM|Study report
+terms: Protocol = the full plan of the study|SAP = statistical analysis plan|CRF = case report form|EDC = electronic data capture|Blinding = people do not know the treatment|Endpoint = the main result that is measured|Query = a question to the clinic about data|Database lock = no more changes to the data
+pros: Strong proof through random groups|Clear standards
+cons: Slow and expensive|Strict rules and much documentation
+uses: Drug and device studies, vaccine studies, academic research, submissions to the FDA.
+flow: Protocol > CRF: collect in EDC > Cleaning: queries > Database lock > SDTM > ADaM > Tables and figures > Study report
+## C Phases of a trial|B|High
+s: Phase 1 tests safety, phase 2 tests dose and first effect, phase 3 proves it in many patients, phase 4 follows after approval.
+t: Phase 1 has few people, often healthy. Phase 2 has some hundred patients. Phase 3 has hundreds to thousands and compares with standard care or placebo.
+e: A new blood pressure drug: 40 people, then 250, then 3,000.
+w: An opening question for clinical jobs.
+m: Saying that phase 3 checks only safety.
+## C Randomization and blinding|B|High
+s: Chance decides the group, and people do not know the group, so the comparison is fair.
+t: Random groups are similar on average, also for unknown factors. Double-blind means that neither patient nor doctor knows. Strata, such as clinic or age group, keep the groups balanced.
+e: Without blinding, a patient who knows that they got the drug may report fewer symptoms.
+w: When you explain why trials are strong proof.
+m: Mixing up random selection of people and random assignment to a treatment.
+## C From CRF to report|I|High
+s: Each number in a table can be followed back to a form.
+t: CRF data goes to raw datasets, then SDTM (as collected, standard form), then ADaM (ready for analysis), then tables, listings and figures. Define-XML and the reviewer's guide describe them.
+e: "12 patients with headache" in a table comes from ADAE, from AE, and from the adverse event form.
+w: For questions about traceability.
+m: Fixing data in ADaM that should be corrected at the clinic.
+## C CDISC standards|I|High
+s: CDASH for collection, SDTM for tabulation, ADaM for analysis, SEND for animal studies.
+t: Controlled terminology gives fixed values. The FDA expects standard data for most drug submissions. Tools such as Pinnacle 21 check the rules.
+e: Sex is coded as M or F in each study, so data from several studies can be combined.
+w: For programmer and data manager jobs.
+m: Knowing only the letters. Say what each standard is for.
+## C Analysis populations and estimands|A|Medium
+s: The plan says whose data counts for which question.
+t: Intention to treat: all randomized patients in their planned group. Per protocol: those who followed the plan. Safety: those who took at least one dose. An estimand describes exactly which effect is measured, also when patients stop early.
+e: A patient was assigned to the drug but never took it. They count in intention to treat, but not in safety.
+w: For statistical programmer interviews.
+m: Dropping patients who stopped early from the main analysis.
+## Q B|What is the difference between SDTM and ADaM in a study?
+s: SDTM shows what was collected. ADaM is prepared to answer the analysis questions.
+b: A clinical study needs data that everyone can read. SDTM is the standard for collected data: who, when, what was measured. ADaM is the standard for analysis. It adds what the statistician needs, such as baseline, change and flags. SDTM comes first, and ADaM is built from it.
+t: ADaM adds baseline, change, flags and analysis dates, and keeps the way back to SDTM.
+e: VS holds each blood pressure. ADVS adds baseline and change from baseline.
+v: SDTM is the collected data in a standard form, with one dataset per topic, for example demographics or adverse events. I don't calculate much there. ADaM is made from SDTM for the analysis. It has baseline values, changes, flags for populations, and one row per value that goes into a table. The goal is that a table can be made with a very simple program. The important word for both is traceability: I can follow each number back.
+f: What is ADSL? One row per patient, with treatment, dates and population flags. Other ADaM datasets use it.
+m: Claiming submission experience that you do not have.
+i: Collected and tabulated against ready for analysis.
+g1: What comes before SDTM? || The case report form and the raw data in the EDC system.
+g2: What comes after ADaM? || Tables, listings and figures for the study report.
+ex: research-x-a-small-table-1-who-is-in-the-study
+## Q B|What does a clinical data manager do?
+s: Makes sure that study data is complete, correct and ready for analysis.
+b: In a study, many clinics enter data, and mistakes happen. The clinical data manager plans how data is collected, checks it, and asks the clinics about problems. At the end, all data must be complete and correct. Then the database is locked, and the analysis can start.
+t: Designs the forms and checks, follows missing data, sends queries to clinics, codes terms with MedDRA and WHODrug, and prepares the database lock.
+e: A visit date is before the consent date. A query goes to the clinic.
+v: They look after the data from the first form to the database lock. Before the study, they help design the case report forms and the automatic checks. During the study, they look for missing or strange values and send queries to the clinics. They also work with medical coding, so "head pain" and "headache" get the same term. At the end, they confirm that all queries are closed, and the database is locked.
+f: Who may change the data? The clinic. The data manager asks and does not change values alone.
+m: Describing only data entry.
+i: Clean, complete data on time, from setup to lock.
+g1: What is a query? || A question to the clinic about a value that is missing or looks wrong.
+g2: What happens at database lock? || All questions are closed, and nobody can change the data. The analysis starts after it.
+## Q I|What is MedDRA, and why is it needed?
+s: A medical dictionary for adverse events with five levels, so similar terms can be counted together.
+b: Doctors write the same problem with different words: "headache", "head pain", "pain in head". A computer would count three different events. MedDRA is a medical dictionary. A person or a program gives each text a code. Then the same problem is counted together, in all studies and countries.
+t: From the lowest level term to the preferred term, high level terms and system organ class. The version must be recorded.
+e: "Bad headache" and "head pain" become the preferred term Headache in the class Nervous system disorders.
+v: Clinics write events in their own words. If I count these texts, I'd get many small groups. MedDRA gives each text a standard term. The preferred term is used most, and it belongs to a system organ class, such as nervous system disorders. So the safety table can show how many patients had a headache, and how many had any nervous system event. The version matters, because terms can move between versions.
+f: And for medicines? WHODrug.
+m: Counting events and not patients in the table.
+i: Same words for the same event, so that it can be counted.
+g1: What are the main levels? || System organ class, preferred term and lowest level term.
+g2: Give an example. || "Bad headache" and "head pain" are both coded as Headache.
+## Q A|A value looks wrong after database lock. What do you do?
+s: Do not change it. Report it, judge the effect, and follow the formal process.
+b: After database lock, nobody should change the data, because the results depend on it. If you could change values after you see the result, nobody would trust the study. So a late finding is reported and discussed. The team decides if it matters, and everything is written down.
+t: The team decides if the database is unlocked. If not, the issue is documented, and an extra analysis can show if it matters.
+e: A weight of 700 kg is found after lock. It changes one average by 0.4 kg.
+v: I wouldn't correct it in my program, because then the result no longer matches the locked data. I'd write down what I found, check how many tables it touches, and tell the lead statistician and data management. They decide if unlocking is needed. If it isn't, we document it, and we can run a sensitivity analysis with and without the value. I'd also ask why our checks didn't find it, and add a range check for the next study.
+f: Who approves an unlock? It depends on the company process, usually several leads together.
+m: "I would just fix it."
+i: No quick change: report, assess, decide, document.
+g1: What do you write down? || What is wrong, how it was found, the effect on the results and the decision.
+g2: What if it does not change the result? || It is often only described. The team decides, not one person.
+
+# rwe|Real-World Evidence and HEOR|Healthcare
+what: Real-world data (RWD) comes from normal care, such as claims and patient records. Real-world evidence (RWE) is what we learn from it. HEOR (health economics and outcomes research) studies the value of treatments: results, cost and quality of life.
+why: Trials show if a drug can work in perfect conditions. Payers also ask how it works in normal life and if it is worth the price.
+how: You define a question and a group of patients, find them by codes in claims or records, follow them over time, correct for differences between groups, and report the effect with its limits.
+core: Data source|Cohort|Index date|Washout and follow-up|Exposure and outcome|Confounding control|Cost and utility|Sensitivity analysis
+terms: RWD = Real-World Data: data from normal care|RWE = Real-World Evidence: proof from this data|Cohort = a group that is followed|Index date = day zero for each patient|Washout = a clean period before the start|Propensity score = the chance to get the treatment|QALY = Quality-Adjusted Life Year: a year of life in full health|ICER = Incremental Cost-Effectiveness Ratio: extra cost per extra unit of health
+pros: Many patients|Normal care and long follow-up|Cheaper and faster than a trial
+cons: Groups differ|Codes can be wrong|Missing details
+uses: Drug value, safety after approval, payer talks, treatment patterns, guidelines.
+flow: Question > Data: claims, EHR > Cohort: codes, index date > Follow-up > Adjust: matching > Outcome and cost > Sensitivity checks
+## C Data sources|B|High
+s: Claims show billed care, EHR shows clinical detail, registries follow one disease.
+t: Claims: complete for costs while the person is insured, but no lab results. EHR: results and notes, but only from one provider. Registry: rich but small. Linking them helps, if privacy rules allow it.
+e: Claims show that an HbA1c test was done. The EHR shows that the result was 8.2%.
+w: The first question for each study.
+m: Forgetting to check if the person was insured during the full period.
+## C Building a cohort|I|High
+s: Clear rules decide who is in, from which day, and for how long.
+t: Steps: diagnosis codes, treatment, index date, washout before it, continuous insurance, age, exclusions. Show the number of people after each step in a flow table.
+e: 52,000 with diabetes, 9,400 started the drug, 6,100 had 12 months of insurance before.
+w: For SQL tasks in HEOR and RWE jobs.
+m: Using information from after the index date to choose patients.
+## C Confounding and propensity scores|A|High
+s: Doctors give treatments for a reason, so the groups are different from the start.
+t: A propensity score is the chance to get the treatment, given age, illness and other facts. Match or weight patients by it, and check the balance with standardized differences below 0.1. Unknown factors can remain.
+e: The new drug seems worse, but doctors gave it to sicker patients. After matching, the difference disappears.
+w: For each comparison without random groups.
+m: Thinking that matching makes it as strong as a trial.
+## C Immortal time bias|A|Medium
+s: A time in which the event cannot happen is counted by mistake as a success of the treatment.
+t: It appears when a patient is called "treated" from day zero, although the treatment started later. They had to survive until then. Start the follow-up when the treatment starts.
+e: "Treated within 90 days" patients seem to live longer, because those who died on day 20 are all in the untreated group.
+w: To show deeper knowledge.
+m: Defining groups with future information.
+## C Cost-effectiveness|I|High
+s: The ICER is the extra cost divided by the extra health.
+t: ICER = (cost A - cost B) / (QALY A - QALY B). A QALY joins length and quality of life. Models such as Markov models look beyond the study time. Payers compare the result with a limit.
+e: $30,000 more cost and 0.5 more QALYs give $60,000 per QALY.
+w: For HEOR analyst interviews.
+m: Comparing cost only, without the health result.
+## Q B|What is the difference between RWD and RWE?
+s: RWD is the raw information. RWE is the conclusion after a proper analysis.
+b: Real-world data is collected during normal care, for example insurance claims or hospital records. It is only material. Real-world evidence is what you learn from it after a careful study. The same data can give a good or a bad answer. It depends on the question and the method.
+t: Sources are claims, records, registries and devices. The quality of the question and method turns data into evidence.
+e: 2 million claims are RWD. "The new drug reduced hospital stays by 12%" is RWE.
+v: Real-world data is information from normal care, such as insurance claims, patient records or registries. Real-world evidence is what we can say after we analyze this data with a good method. So the data alone proves nothing. Typical problems are missing values and different codes. For evidence, I'd also need a clear group, a start date and a fair comparison.
+f: Why not always run a trial? Trials are expensive and slow, and they often leave out old or very ill patients.
+m: Using both words for the same thing.
+i: The raw data against the answer from a good study.
+g1: Where does RWD come from? || Electronic health records, insurance claims, registries and devices.
+g2: What is a weakness? || The data was made for care or payment, not for research, so important facts can be missing.
+## Q I|How would you find new users of a drug in claims data?
+s: First claim for the drug, no claim in the washout period before, and continuous insurance.
+b: A new user is a person who starts the drug now and did not take it before. In claims data you see each time a pharmacy sold it. So you look for the first sale and then check a period before it. If there was no sale and the person was insured in that time, it is probably a new user.
+t: Use drug codes (NDC), the fill date as index date, and enrollment tables. Check that the diagnosis exists. Count people after each rule.
+e: First fill on March 3. No fill in the 12 months before, and insured the whole time.
+v: I'd take all claims for the drug by its codes and find the first fill date for each patient. That's the index date. Then I'd check two things in the year before: the person was insured all the time, and there was no earlier fill. Otherwise the first claim I see may not be their first use. I'd also ask for a diagnosis that fits. In SQL, that's a window function for the first fill and joins to the enrollment table. I'd show how many people are left after each step.
+f: Why continuous insurance? Without it, I cannot know if there was no claim or only no data.
+m: Taking the first claim in the database as the first use.
+i: First fill, time without the drug before it, and insurance during that time.
+g1: How long is the time before? || Often 180 or 365 days. It depends on the drug, and I also test another length.
+g2: Why new users? || People who already take the drug have tolerated it. That makes the drug look better.
+ex: rwe-x-find-new-users-of-a-drug
+## Q I|How do you compare two treatments without a trial?
+s: Similar patients, same start point, adjust for differences, and test how stable the result is.
+b: In a trial, chance decides who gets which treatment. In normal care, a doctor decides, and ill patients may get the stronger drug. Then a simple comparison is not fair. So you must make the groups similar with the facts that you know, and be open about the facts that you do not know.
+t: New-user design with an active comparator, propensity score matching or weighting, balance checks, and a survival model. Then change the rules and see if the result stays.
+e: Drug A against drug B for the same disease, both from the first fill.
+v: I'd compare new users of drug A with new users of drug B, not with people who take nothing, because those are different people. Both start on the day of the first fill. Then I'd calculate a propensity score from age, other diseases and past costs, and match similar patients. I check the balance after matching. Then I compare the outcome, for example hospital stays, with a survival model. At the end I change some rules, such as the follow-up time, and see if the answer stays the same. And I say clearly that unknown differences may remain.
+f: What is a negative control? An outcome that the drug cannot influence. If you see an effect there, something is wrong.
+m: Saying "we adjusted, so it is causal".
+i: Similar groups, clear start, and honest limits.
+g1: What is a propensity score? || The chance to get treatment A, based on known patient facts. I compare people with similar chances.
+g2: What can it not solve? || Facts that nobody recorded, such as smoking or how ill a patient looked.
+## Q A|Explain ICER and QALY to a manager.
+s: QALY counts years of life by quality. ICER is the price for one extra such year.
+b: A new treatment often helps more but also costs more. A payer wants to know if it is worth it. QALY puts length and quality of life into one number. ICER divides the extra cost by the extra health. So you get a price for one more healthy year and can compare treatments.
+t: One year in full health is 1 QALY. Two years at half quality are also 1. The ICER compares two options.
+e: Option A costs $45,000 and gives 3.2 QALYs. Option B costs $25,000 and gives 2.8. The ICER is $50,000 per QALY.
+v: Imagine two treatments. The new one costs twenty thousand dollars more, and patients get a bit more healthy time. We measure that time in QALYs, where one means a year in full health. If the new treatment gives 0.4 more, then we pay fifty thousand dollars for each extra healthy year. That number is the ICER. The payer then decides if this price is acceptable. I'd also show how the number changes if our assumptions are a little different.
+f: What does "dominant" mean? The new option is better and cheaper, so no ratio is needed.
+m: Giving one number without its uncertainty.
+i: Simple words and one calculation.
+g1: What is a QALY? || One year in full health. A year at half quality counts as 0.5.
+g2: Who decides if the price is fine? || The payer or an agency with its own limit. The analyst shows the number and how sure it is.
+ex: rwe-x-calculate-an-icer
+
+# lc|LangChain and Natural Language to SQL|AI and machine learning
+what: LangChain is an open library with building blocks for LLM apps, and LangGraph controls longer flows. Natural language to SQL is a common use: people ask in normal words, and the system writes and runs a query.
+why: Business users want answers without waiting for an analyst, and companies want to connect models to their data in a controlled way.
+how: The app finds the relevant tables and definitions, gives them to the model with examples, receives SQL, checks it, runs it with read-only rights, and explains the result.
+core: Prompt template|Model wrapper|Retriever|Tools|Output parser|Graph and state|Semantic layer|SQL guard
+terms: Chain = fixed steps in order|Runnable = a part that can be connected|LCEL = LangChain Expression Language: the short way to join parts in LangChain|Node = one step in a graph|State = what the graph remembers|Schema linking = finding the right tables and columns|Semantic layer = official metric definitions|Execution accuracy = the share of queries with the right result
+pros: Quick start|Many connectors|Easy to change the model
+cons: Changes often|Extra layers can hide what happens|SQL can be valid and still wrong
+uses: Data assistants, document search, support tools, internal agents.
+flow: Question > Find: tables, definitions, examples > Model: writes SQL > Guard: read-only, limits > Run > Check result > Answer: text, table, SQL
+## C Building blocks|B|High
+s: Prompt, model, parser, retriever and tools can be connected in a line.
+t: A simple chain is: prompt, then model, then parser. A retriever adds documents. Tools let the model call functions. The same code can use another provider by changing the model object.
+e: Question and policy text go into a template. The model answers, and the parser returns JSON.
+w: When you explain LangChain in one minute.
+m: Using a framework for one single model call.
+## C LangGraph|I|High
+s: You draw the flow as nodes and edges, with a shared state.
+t: Edges can depend on a result, so loops and retries are possible. The state can be saved, so a person can approve a step and the flow goes on later.
+e: Write SQL, run it. On an error, go back to the writing step, at most 3 times.
+w: For agents with several steps.
+m: A loop without a limit.
+## C Schema linking|I|High
+s: Give the model only the tables and columns that matter, with clear descriptions.
+t: A database with 800 tables does not fit into a prompt. Search the descriptions first and take the best few. Add keys, typical values and joins.
+e: For "denied claims by payer", only fact_claim and dim_payer are sent.
+w: The biggest step for better SQL.
+m: Column names such as AMT1 with no description.
+## C Guarding the SQL|A|High
+s: Never trust generated SQL. Limit it in the database and check it in code.
+t: Use a read-only account with access to a few views. Allow one SELECT statement, parse it, set a row limit and a time limit, and apply the rights of the user. Log each query.
+e: "Delete all test orders" leads to a refusal, and the account could not delete anyway.
+w: In each design question about this topic.
+m: Checking only that the text begins with SELECT.
+## C Measuring quality|A|High
+s: Compare the result of the query with the right result, not the SQL text.
+t: Two different queries can both be right. Keep 50 to 100 questions with correct SQL, run both, and compare the tables. Also count questions that should be refused or need a question back.
+e: Version 1 gets 61 of 100 right. With descriptions and 8 examples, version 2 gets 84.
+w: Before users see it and after each change.
+m: Counting queries that run without an error as correct.
+## Q B|What is LangChain, and when would you use it?
+s: A library of parts for LLM apps. Use it when you need several of them, and plain code when you do not.
+b: When you build an application with a language model, you often need the same things: prompts, document loading, search, tools and memory. LangChain is a library with ready parts for this. It helps you to start quickly. But each layer also hides something, so for a simple case plain code is clearer.
+t: It helps with connectors, retrievers, tools and switching models. For very small apps, the provider's own library is easier to read.
+e: A document assistant with search, tools and memory uses it. A script that summarizes one text does not.
+v: LangChain gives me ready parts: prompt templates, model connections, document loaders, retrievers and tools. I can put them together quickly and change the model later. For longer flows with loops or human approval, there's LangGraph. I'd use them when the app has several steps. For one simple call, I'd write plain Python, because it's easier to understand and to debug. In both cases I'd keep the prompts and the test set outside the framework, so I can change it later.
+f: What is the disadvantage? It changes quickly, and errors can be harder to find. Fix the versions.
+m: Saying you know it well if you only read about it.
+i: What it gives you and when plain code is enough.
+g1: What is LangGraph? || A library from the same team for agents with steps, saved state and approval by people.
+g2: When do you not use it? || For one simple model call. The normal SDK is shorter and easier to debug.
+## Q I|How does natural language to SQL work?
+s: Find the right tables, let the model write SQL, check it, run it read-only, and show the result with the SQL.
+b: A user writes "How many claims were denied in May?" The system adds a description of the tables and sends both to the model. The model writes SQL. Before the database runs it, a program checks that it is safe. Then the result comes back, often with a short sentence.
+t: The quality depends on descriptions, definitions and examples. A semantic layer with fixed metrics is safer than free SQL on raw tables.
+e: "Which payer denied most last month?" becomes a query on fact_claim with status and month.
+v: First the system finds the tables and definitions that fit the question. It sends them to the model with some example questions and their SQL. The model writes a query. Before running it, my code checks that it's one SELECT on allowed views, with a limit. Then it runs with a read-only user, and the person sees the answer and the SQL. If the question isn't clear, the system should ask back. Good definitions and synonyms matter more than the model.
+f: What is the hardest part? Business terms with several meanings.
+m: Forgetting access rights.
+i: Schema, question, SQL, check, run, explain.
+g1: How does the model know the tables? || I give it only the relevant tables with descriptions and example queries.
+g2: How do you reduce errors? || Views with clear names, business terms, tested examples and a check before the query runs.
+ex: lc-x-check-generated-sql-before-you-run-it
+## Q I|The generated SQL runs but the answer is wrong. What do you do?
+s: Compare with the correct query, find the type of mistake, and fix definitions, examples or tables.
+b: This is the most dangerous kind of error, because nothing looks broken. The SQL is valid, and a number appears. But the join may be wrong, or "customer" may mean something else. So you need a second way to know the right answer, and a list of tested questions.
+t: Typical mistakes: wrong join that doubles rows, wrong date column, missing filter such as cancelled, and a wrong meaning of a term.
+e: Revenue is doubled, because the model joined orders to items and summed the order amount.
+v: I'd collect these cases, because they're the best test set. For each one, I write the correct SQL and look at the difference. If the join is wrong, I add key descriptions or give the model a view that is already joined. If a term is wrong, I add its definition and an example. Then I run the whole test set again to be sure that nothing else broke. For the most important numbers, I'd use fixed metrics and not let the model write the formula.
+f: How can users notice an error? Show the SQL, the filters in plain words, and the time range.
+m: Changing the model before looking at the errors.
+i: Find the kind of error, correct the source, add a test.
+g1: Which errors are typical? || A wrong join that multiplies rows, a missing filter, or another meaning of a term.
+g2: How do you correct it for everyone? || I add a definition or an example query, not only a fix for one question.
+ex: lc-x-measure-if-the-generated-sql-is-right
+## Q A|Would you use an LLM or a semantic layer for company numbers?
+s: Both: the semantic layer defines the numbers, and the LLM understands the question.
+b: A language model is good with language, but it can calculate a metric in a different way each time. A semantic layer has one fixed definition for each metric. So you use both for what they do best. The model understands the question, and the semantic layer gives the number.
+t: The model chooses metric, filters and groups. The layer creates the SQL. This is less flexible, but the numbers match the dashboards.
+e: The model returns: metric net_revenue, group by region, last quarter. The layer writes the query.
+v: For official numbers, I wouldn't let a model invent the formula. I'd define revenue, margin and so on once in a semantic layer, for example in metric views or the dbt semantic layer. The model's job is then smaller: it understands the question and picks the metric, the filters and the grouping. So the answer matches the dashboard. For exploration by analysts, free SQL can be allowed, with a clear note that it isn't an official number.
+f: What if the metric does not exist? Say so, and offer to send the request to the data team.
+m: Treating it as one or the other.
+i: Fixed definitions for important numbers, the model for the language.
+g1: What is a semantic layer? || A place with metrics, joins and filters that are defined once.
+g2: How do they work together? || The model chooses the metric and filters. The semantic layer writes the SQL.

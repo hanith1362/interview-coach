@@ -1,0 +1,461 @@
+# spark
+## X I|Read a physical plan
+p: This plan is slow. Say what each line means and what you would change.
+```text
+AdaptiveSparkPlan
++- HashAggregate(keys=[payer], functions=[sum(paid)])
+   +- Exchange hashpartitioning(payer, 200)
+      +- SortMergeJoin [payer_id], [payer_id], Inner
+         :- Exchange hashpartitioning(payer_id, 200)
+         :  +- Filter (date_format(ts, 'yyyy') = '2025')
+         :     +- FileScan parquet claims  PartitionFilters: []  ReadSchema: <42 columns>
+         +- Exchange hashpartitioning(payer_id, 200)
+            +- FileScan parquet payers (3 MB)
+```
+t: Three problems. PartitionFilters is empty because the function on ts blocks pruning. 42 columns are read when 3 are needed. A 3 MB table is shuffled in a sort-merge join when it could be broadcast.
+o: Filter with ts >= '2025-01-01' AND ts < '2026-01-01', select 3 columns, and use F.broadcast(payers). Two shuffles disappear.
+## X A|Size a cluster for a job
+p: A nightly job shuffles 600 GB and must finish in 1 hour. Estimate partitions and cores.
+```text
+partition target    150 MB
+partitions          600 GB / 150 MB  = 4,000
+seconds per task    about 40 (measured on a sample)
+core-seconds        4,000 x 40       = 160,000
+cores for 30 min    160,000 / 1,800  = 89  -> plan 96
+executors           96 / 8 cores     = 12
+memory per executor 8 tasks x 1 GB working + overhead -> 32 GB
+```
+t: Leave half of the time window as reserve for retries and growth. The task time must come from a real sample, not a guess.
+o: Interviewers care about the reasoning. Say which number you would measure first.
+# databricks
+## X I|Bronze ingestion with Auto Loader
+p: Load arriving JSON files into a Bronze table, once each, with load metadata, and stop when finished.
+```python
+from pyspark.sql import functions as F
+(spark.readStream.format("cloudFiles")
+   .option("cloudFiles.format", "json")
+   .option("cloudFiles.schemaLocation", "/Volumes/dev/bronze/_schemas/reports")
+   .load("/Volumes/dev/landing/reports/")
+   .withColumn("_file", F.col("_metadata.file_path"))
+   .withColumn("_loaded_at", F.current_timestamp())
+ .writeStream
+   .option("checkpointLocation", "/Volumes/dev/bronze/_chk/reports")
+   .option("mergeSchema", "true")
+   .trigger(availableNow=True)
+   .toTable("dev.bronze.reports"))
+```
+t: The checkpoint remembers processed files. availableNow handles everything new and then stops, so you pay only for the run.
+o: If a new column appears, the stream stops once, saves the new schema, and succeeds on the next run. Set a retry on the job.
+## X A|Silver table with rules and SCD Type 2
+p: Write a declarative pipeline: a cleaned view with rules, then a history table from changes.
+```sql
+CREATE OR REFRESH STREAMING TABLE reports_clean (
+  CONSTRAINT has_id  EXPECT (report_id IS NOT NULL) ON VIOLATION DROP ROW,
+  CONSTRAINT has_ver EXPECT (version > 0) ON VIOLATION FAIL UPDATE
+) AS SELECT report_id, CAST(version AS INT) AS version, serious, received_date
+FROM STREAM(bronze.reports);
+
+CREATE OR REFRESH STREAMING TABLE reports_history;
+CREATE FLOW reports_cdc AS AUTO CDC INTO reports_history
+FROM STREAM(reports_clean)
+KEYS (report_id) SEQUENCE BY version
+STORED AS SCD TYPE 2;
+```
+t: DROP ROW removes the bad row and counts it. FAIL UPDATE stops the pipeline. SEQUENCE BY decides which change is newer, even when events arrive out of order.
+o: Older code uses APPLY CHANGES INTO. It is the same feature under its earlier name.
+# delta
+## X I|Recover from a bad update
+p: Someone ran UPDATE without a WHERE. Find the version, compare, restore.
+```sql
+DESCRIBE HISTORY prod.silver.claims;                 -- find the bad version, e.g. 58
+SELECT COUNT(*) FROM prod.silver.claims VERSION AS OF 57;
+SELECT * FROM prod.silver.claims VERSION AS OF 57
+EXCEPT SELECT * FROM prod.silver.claims LIMIT 20;    -- what changed
+RESTORE TABLE prod.silver.claims TO VERSION AS OF 57;
+```
+t: RESTORE is itself a new commit, so it can be undone. It needs the old files, so it fails if VACUUM already removed them.
+o: If good changes were made after the mistake, do not restore the whole table. MERGE only the damaged columns from version 57.
+## X A|Incremental Gold from the Change Data Feed
+p: Recalculate totals only for customers that changed since version 120.
+```sql
+ALTER TABLE silver.claims SET TBLPROPERTIES (delta.enableChangeDataFeed = true);
+
+MERGE INTO gold.customer_totals t USING (
+  SELECT customer_id, SUM(paid) AS paid FROM silver.claims
+  WHERE customer_id IN (SELECT DISTINCT customer_id
+                        FROM table_changes('silver.claims', 120))
+  GROUP BY customer_id
+) s ON t.customer_id = s.customer_id
+WHEN MATCHED THEN UPDATE SET t.paid = s.paid
+WHEN NOT MATCHED THEN INSERT (customer_id, paid) VALUES (s.customer_id, s.paid);
+```
+t: Find affected keys, then recalculate those keys completely. This is safer than adding differences. 
+o: A customer whose rows were all deleted disappears from the source query. Handle that with WHEN NOT MATCHED BY SOURCE, limited to changed keys.
+# kafka
+## X I|A safe Python producer
+p: Send openFDA records with a key, durability and a delivery check.
+```python
+import json
+from confluent_kafka import Producer
+
+p = Producer({"bootstrap.servers": "...", "enable.idempotence": True,
+              "acks": "all", "linger.ms": 50, "compression.type": "zstd"})
+
+def done(err, msg):
+    if err:
+        print("FAILED", msg.key(), err)      # log and alert in production
+
+def send(records):
+    for r in records:
+        p.produce("fda.reports", key=r["safetyreportid"],
+                  value=json.dumps(r), on_delivery=done)
+        p.poll(0)                            # run delivery callbacks
+    p.flush()                                # wait for everything
+```
+t: The key keeps versions of one report in order. Idempotence stops duplicates from the producer's own retries. flush makes sure nothing is lost when the script ends.
+o: Without poll(0) in a long loop, the local queue fills and produce raises BufferError.
+## X A|Kafka to Delta with an idempotent merge
+p: Read a topic, keep the newest version per key in each batch, and merge.
+```python
+from pyspark.sql import functions as F, Window
+from delta.tables import DeltaTable
+
+def upsert(batch, batch_id):
+    w = Window.partitionBy("id").orderBy(F.col("offset").desc())
+    newest = batch.withColumn("rn", F.row_number().over(w)).filter("rn = 1").drop("rn")
+    (DeltaTable.forName(spark, "silver.reports").alias("t")
+       .merge(newest.alias("s"), "t.id = s.id")
+       .whenMatchedUpdateAll().whenNotMatchedInsertAll().execute())
+
+(spark.readStream.format("kafka")
+   .option("kafka.bootstrap.servers", "...").option("subscribe", "fda.reports")
+   .option("maxOffsetsPerTrigger", 50000).load()
+   .select(F.col("key").cast("string").alias("id"),
+           F.col("value").cast("string").alias("body"), "offset", "timestamp")
+ .writeStream.foreachBatch(upsert)
+   .option("checkpointLocation", "/Volumes/dev/silver/_chk/reports").start())
+```
+t: If a batch is repeated after a crash, the merge writes the same values again, so nothing is duplicated. Offsets can order events here because one key always lands in one partition.
+o: Add a condition "s.offset > t.offset" so that a replay of old data cannot overwrite newer rows.
+# snowflake
+## X B|Load S3 files securely
+p: Create a secure stage, infer the columns, and load a CSV by column name.
+```sql
+CREATE FILE FORMAT raw.csv_fmt TYPE = CSV PARSE_HEADER = TRUE
+  FIELD_OPTIONALLY_ENCLOSED_BY = '"' EMPTY_FIELD_AS_NULL = TRUE;
+CREATE STAGE raw.landing URL = 's3://my-bucket/landing/'
+  STORAGE_INTEGRATION = my_s3_int FILE_FORMAT = raw.csv_fmt;
+
+CREATE TABLE raw.bureau USING TEMPLATE (
+  SELECT ARRAY_AGG(OBJECT_CONSTRUCT(*)) FROM TABLE(INFER_SCHEMA(
+    LOCATION => '@raw.landing', FILE_FORMAT => 'raw.csv_fmt', FILES => ('bureau.csv'))));
+
+ALTER TABLE raw.bureau ADD COLUMN inserted_at TIMESTAMP_NTZ;
+COPY INTO raw.bureau FROM @raw.landing FILES = ('bureau.csv')
+  MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE
+  INCLUDE_METADATA = (inserted_at = METADATA$START_SCAN_TIME)
+  ON_ERROR = ABORT_STATEMENT;
+```
+t: It also creates an audit column, so staging models know when each row was loaded.
+o: Check the result with COPY_HISTORY, and compare rows_loaded with rows_parsed.
+## X I|Dynamic Table instead of stream and task
+p: Keep the latest version of each claim, at most 10 minutes old.
+```sql
+CREATE OR REPLACE DYNAMIC TABLE silver.claims_current
+  TARGET_LAG = '10 minutes'
+  WAREHOUSE = etl_wh
+AS
+SELECT * FROM raw.claims
+QUALIFY ROW_NUMBER() OVER (PARTITION BY claim_id ORDER BY updated_at DESC) = 1;
+```
+t: You state the result and the freshness, and Snowflake handles the refresh. Check refresh_mode with SHOW DYNAMIC TABLES to see if it is incremental or full.
+o: For chains, set TARGET_LAG = DOWNSTREAM on the early tables so they refresh only when needed.
+# dbt
+## X I|Fix an incremental mart that reads everything
+p: A mart merges but reads every customer. Make it process only customers with new data.
+```sql
+{{ config(materialized='incremental', unique_key='CUSTOMER_ID',
+          incremental_strategy='merge') }}
+
+WITH changed AS (
+  {% if is_incremental() %}
+  SELECT CUSTOMER_ID FROM {{ ref('stg_application_train') }}
+  WHERE UPDATED_AT > (SELECT MAX(_RUN_AT) FROM {{ this }})
+  UNION
+  SELECT CUSTOMER_ID FROM {{ ref('stg_bureau') }}
+  WHERE UPDATED_AT > (SELECT MAX(_RUN_AT) FROM {{ this }})
+  -- repeat for the other history sources
+  {% else %}
+  SELECT CUSTOMER_ID FROM {{ ref('stg_application_train') }}
+  {% endif %}
+)
+SELECT p.*, CURRENT_TIMESTAMP() AS _RUN_AT
+FROM {{ ref('int_customer_credit_profile') }} p
+JOIN changed c ON c.CUSTOMER_ID = p.CUSTOMER_ID
+```
+t: A customer must be refreshed when ANY of their history changes, not only the application row. So collect changed ids from every source first.
+o: The intermediate views still calculate everything. For real savings, pass the changed ids down, or make the heavy summaries incremental. Subtract a small overlap from _RUN_AT for safety.
+## X I|A test that catches wrong business logic
+p: Write a singular test and a unit test for approval rate.
+```sql
+-- tests/assert_rates_are_valid.sql  (returns bad rows)
+SELECT CUSTOMER_ID, APPROVAL_RATE, REFUSAL_RATE
+FROM {{ ref('mart_loan_portfolio') }}
+WHERE APPROVAL_RATE NOT BETWEEN 0 AND 100
+   OR COALESCE(APPROVAL_RATE, 0) + REFUSAL_RATE > 100.01
+```
+```yaml
+unit_tests:
+  - name: approval_rate_is_percent
+    model: mart_loan_portfolio
+    given:
+      - input: ref('int_customer_credit_profile')
+        rows:
+          - {CUSTOMER_ID: 1, TOTAL_PREVIOUS_APPLICATIONS: 4, APPROVED_APPLICATIONS: 3, REFUSED_APPLICATIONS: 1}
+    expect:
+      rows:
+        - {CUSTOMER_ID: 1, APPROVAL_RATE: 75, REFUSAL_RATE: 25}
+```
+t: The singular test checks real data on each run. The unit test checks the formula with fixed input before any data is built.
+o: The same unit test for AVG_APPROVED_CREDIT would have caught the wrong macro at once.
+# aws
+## X I|Lambda that validates a new file
+p: When a CSV lands in S3, check the header and row count, then move bad files to quarantine.
+```python
+import csv, io, urllib.parse, boto3
+s3 = boto3.client("s3")
+EXPECTED = ["claim_id", "trip_id", "billed", "paid"]
+
+def handler(event, _):
+    rec = event["Records"][0]["s3"]
+    bucket = rec["bucket"]["name"]
+    key = urllib.parse.unquote_plus(rec["object"]["key"])
+    text = s3.get_object(Bucket=bucket, Key=key)["Body"].read().decode("utf-8-sig")
+    rows = list(csv.reader(io.StringIO(text)))
+    ok = bool(rows) and rows[0] == EXPECTED and len(rows) > 1
+    target = key.replace("landing/", "validated/" if ok else "quarantine/", 1)
+    s3.copy_object(Bucket=bucket, CopySource={"Bucket": bucket, "Key": key}, Key=target)
+    print({"file": key, "rows": max(len(rows) - 1, 0), "ok": ok})
+    return {"ok": ok, "key": target}
+```
+t: Trigger it only on the landing/ prefix, or its own output starts it again in a loop. Repeating the event only copies the same file again.
+o: It reads the whole file into memory, so set a size limit. For big files, check the first bytes and leave the full check to Glue.
+## X B|Least-privilege policy for a landing prefix
+p: Allow a role to list and read only landing/loans/ in one bucket.
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": "s3:GetObject",
+     "Resource": "arn:aws:s3:::my-bucket/landing/loans/*"},
+    {"Effect": "Allow", "Action": "s3:ListBucket",
+     "Resource": "arn:aws:s3:::my-bucket",
+     "Condition": {"StringLike": {"s3:prefix": "landing/loans/*"}}}
+  ]
+}
+```
+t: ListBucket applies to the bucket, GetObject to the objects. Mixing up those two resources is the most common mistake.
+o: The trust policy is a separate document that says who may use the role.
+# azure
+## X I|Incremental copy with a watermark in ADF
+p: Write the expressions for a parameterized incremental copy.
+```text
+Lookup OldMark    SELECT last_loaded FROM etl.watermark WHERE table_name = '@{item().table}'
+Lookup NewMark    SELECT MAX(@{item().mark_col}) AS v FROM @{item().schema}.@{item().table}
+Copy source       SELECT * FROM @{item().schema}.@{item().table}
+                  WHERE @{item().mark_col} >  '@{activity('OldMark').output.firstRow.last_loaded}'
+                    AND @{item().mark_col} <= '@{activity('NewMark').output.firstRow.v}'
+Copy sink path    raw/@{item().table}/dt=@{formatDateTime(pipeline().TriggerTime,'yyyy-MM-dd')}/
+Stored procedure  etl.set_watermark(table, NewMark)   -- only on Copy success
+```
+t: Fixing the upper limit before the copy means rows that arrive during the copy wait for the next run and are not lost.
+o: The control table supplies item() through a Lookup and ForEach, so a new table needs only one row.
+## X B|Choose the right integration runtime
+p: Pick the runtime for each case and explain why.
+```text
+1  Blob Storage to Azure SQL in the same region       -> Azure IR
+2  SQL Server inside a hospital network               -> Self-hosted IR (outbound only)
+3  40 existing SSIS packages, no time to rewrite      -> Azure-SSIS IR
+4  Private endpoint to a storage account              -> Azure IR in a managed VNet
+```
+t: The question is always where the data can be reached from.
+o: For case 2, install two nodes so one can be patched without stopping the loads.
+# etl
+## X I|Reusable load pattern: stage, check, publish
+p: Write a load that never shows half a day of data and can be repeated.
+```sql
+TRUNCATE TABLE stg.trips;
+COPY INTO stg.trips FROM @landing/trips/dt=2025-06-01/;
+
+-- stop here if this returns a row
+SELECT 'bad load' WHERE (SELECT COUNT(*) FROM stg.trips) = 0
+   OR EXISTS (SELECT trip_id FROM stg.trips GROUP BY trip_id HAVING COUNT(*) > 1);
+
+BEGIN;
+DELETE FROM core.trips WHERE trip_date = '2025-06-01';
+INSERT INTO core.trips SELECT * FROM stg.trips;
+INSERT INTO etl.audit SELECT 'trips', '2025-06-01', COUNT(*), CURRENT_TIMESTAMP() FROM stg.trips;
+COMMIT;
+```
+t: The check happens before anything visible changes. The transaction makes the switch all-or-nothing. Rerunning gives the same result.
+o: The SQL examples show each step under "Incremental load" and "DML". In Snowflake, COPY skips files it already loaded, so a rerun after TRUNCATE needs FORCE = TRUE.
+## X I|Explain a source-to-target mapping
+p: Fill in a mapping for a claims fact and point out the risks.
+```text
+Target column   Source               Rule                               Risk
+claim_id        billing.CLAIM_NO     trim, cast to text                 leading zeros lost in Excel
+trip_key        CAD.RUN_NO           lookup dim, -1 if missing          late dispatch records
+payer_key       billing.PAYER_CD     lookup SCD2 on service date        code reused for a new payer
+paid_amount     billing.PMT_AMT      decimal(12,2), NULL stays NULL     NULL and 0 mean different things
+service_date    CAD.DISPATCH_TS      convert UTC to local date          trips around midnight
+```
+t: Asking about the risk column shows experience. Most errors come from keys, time zones and NULLs.
+o: Keep the mapping in Git beside the code, so both change together.
+# modeling
+## X I|Create the trip and claim star
+p: Write tables for two facts with shared dimensions.
+```sql
+CREATE TABLE dim_payer (payer_key INT, payer_id STRING, payer_name STRING, payer_group STRING,
+                        valid_from DATE, valid_to DATE, is_current BOOLEAN);
+CREATE TABLE dim_unit  (unit_key INT, unit_id STRING, station STRING, unit_type STRING);
+CREATE TABLE dim_date  (date_key INT, full_date DATE, month_start DATE, is_weekend BOOLEAN);
+
+-- grain: one row per trip
+CREATE TABLE fact_trip  (trip_id STRING, date_key INT, unit_key INT,
+                         response_minutes DECIMAL(6,1), miles DECIMAL(7,1), is_completed BOOLEAN);
+-- grain: one row per claim submission
+CREATE TABLE fact_claim (claim_id STRING, trip_id STRING, date_key INT, payer_key INT,
+                         submission_no INT, billed DECIMAL(12,2), paid DECIMAL(12,2));
+```
+t: Write the grain as a comment above every fact. trip_id in fact_claim is a degenerate dimension that links the two stories without joining them at detail level.
+o: Patient details go in a separate restricted dimension, not in these facts.
+## X A|Find the modeling mistake
+p: A report shows total miles of 340, but the trips table says 220. The query joins fact_trip to fact_claim on trip_id and sums miles. Explain and fix.
+```sql
+-- fix: bring claims to trip grain first
+WITH c AS (SELECT trip_id, SUM(billed) AS billed, SUM(paid) AS paid
+           FROM fact_claim GROUP BY trip_id)
+SELECT SUM(t.miles) AS miles, SUM(c.billed) AS billed
+FROM fact_trip t LEFT JOIN c ON c.trip_id = t.trip_id;
+```
+t: Trips with more than one claim repeat their miles. This is called a fan-out. Summarizing the many side first restores the grain.
+o: In the SQL sample data, trip 3 has two claims, so its miles would be counted twice.
+# architecture
+## X I|Draw an architecture in 5 minutes
+p: Use this order whenever you are asked to design something on a whiteboard.
+```text
+1  Clarify    volume, freshness, users, sensitive data, budget      (1 min)
+2  Outline    source -> ingest -> store -> transform -> serve        (1 min)
+3  Go deeper  the hardest part: updates, late data or scale          (2 min)
+4  Protect    failure, reruns, monitoring, security                  (30 s)
+5  Compare    one alternative and why you did not choose it          (30 s)
+```
+t: Speak while drawing. Interviewers grade your questions and trade-offs more than the boxes.
+o: Read three designs in System design. The same order appears in each one.
+## X A|Review a weak design
+p: A script on one server reads production tables at 9 AM, overwrites the reporting tables and emails on error. List the risks and the smallest set of fixes.
+```text
+Risk                                     Smallest fix
+one server, no backup                    run it from a managed scheduler
+heavy reads at the busiest time          read a replica, or load incrementally at night
+overwrite while people are reading       load to staging, then swap
+no history, cannot replay                keep raw files by date
+only errors are reported                 add freshness and row-count checks
+password in the script                   secret store or managed identity
+```
+t: Suggest steps in order of risk, not a full rebuild. That shows judgment.
+o: Ask first: which failure has already happened?
+# airflow
+## X I|Write a file-loading DAG that is safe to rerun
+p: Load four files with a fixed start date, no duplicates, parallel tasks and retries.
+```python
+import pendulum
+import pandas as pd
+from airflow.sdk import dag, task
+from airflow.providers.postgres.hooks.postgres import PostgresHook
+
+TABLES = ["deliveries", "matches", "batting", "bowling"]
+
+@dag(start_date=pendulum.datetime(2025, 5, 1, tz="UTC"), schedule="@daily",
+     catchup=False, tags=["cricket"],
+     default_args={"retries": 2, "retry_delay": pendulum.duration(minutes=5)})
+def cricket_etl():
+    @task
+    def load(table: str) -> int:
+        df = pd.read_csv(f"/usr/local/airflow/include/{table}.csv")
+        hook = PostgresHook("postgres_default")
+        with hook.get_sqlalchemy_engine().begin() as con:     # one transaction
+            df.to_sql(table, con, if_exists="replace", index=False,
+                      method="multi", chunksize=1000)
+        return len(df)
+
+    @task
+    def check(counts):
+        counts = list(counts)                  # mapped results arrive lazily
+        if min(counts) == 0:
+            raise ValueError(f"empty table: {dict(zip(TABLES, counts))}")
+
+    check(load.expand(table=TABLES))
+
+cricket_etl()
+```
+t: replace inside one transaction makes reruns safe. expand runs the four loads in parallel. The date is fixed, and a check catches empty files.
+o: If other tables depend on this one, use upserts with a primary key instead of replacing it. On Airflow 2, import dag and task from airflow.decorators.
+# fabric
+## X I|From lakehouse table to Direct Lake report
+p: Outline the steps to publish a claims report in Fabric, with one notebook cell.
+```python
+from pyspark.sql import functions as F
+df = (spark.read.option("header", True).csv("Files/landing/claims/")
+        .withColumn("paid", F.col("paid").cast("decimal(12,2)"))
+        .withColumn("billed", F.col("billed").cast("decimal(12,2)"))
+        .dropDuplicates(["claim_id"]))
+df.write.mode("overwrite").format("delta").saveAsTable("fact_claim")
+```
+t: 1) Shortcut or pipeline brings the files to the lakehouse. 2) The notebook writes a Delta table. 3) Create a semantic model on it in Direct Lake mode. 4) Add relationships and measures. 5) Build the report and schedule the pipeline.
+o: Keep tables compact with OPTIMIZE and V-Order, because Direct Lake speed depends on file layout.
+# healthcare
+## X I|Revenue leakage query
+p: Find completed trips older than 7 days without a claim, and estimate the missing revenue.
+```sql
+WITH unbilled AS (
+  SELECT t.trip_id, t.unit_id, t.trip_date, t.service_level
+  FROM fact_trip t
+  WHERE t.is_completed AND t.trip_date < CURRENT_DATE - 7
+    AND NOT EXISTS (SELECT 1 FROM fact_claim c WHERE c.trip_id = t.trip_id)
+), avg_bill AS (
+  SELECT t.service_level, AVG(c.billed) AS avg_billed
+  FROM fact_claim c JOIN fact_trip t ON t.trip_id = c.trip_id
+  WHERE c.submission_no = 1 GROUP BY t.service_level
+)
+SELECT u.service_level, COUNT(*) AS trips, COUNT(*) * MAX(a.avg_billed) AS estimated_billed
+FROM unbilled u JOIN avg_bill a ON a.service_level = u.service_level
+GROUP BY u.service_level ORDER BY estimated_billed DESC;
+```
+t: It turns a data check into a business result. Compare the estimate with the expected payment, because billed is not the same as collected.
+o: A small version is in the SQL examples: "Trips with no claim, claims with no trip".
+## X B|Safe Harbor check
+p: Which of these fields must be removed or changed for HIPAA Safe Harbor?
+```text
+patient name          remove
+date of birth         keep the year only (group ages 90 and over)
+service date          keep the year only
+ZIP 61604             first 3 digits, only if that area has more than 20,000 people
+trip id               remove or replace with a random code not derived from it
+diagnosis code        may stay
+device serial number  remove
+```
+t: Safe Harbor lists 18 identifier types. A diagnosis is health information, not an identifier. After the identifiers are gone, it can stay.
+o: If analysis needs exact dates, use a limited data set with a data use agreement, or Expert Determination.
+# sdtm
+## X I|Map raw blood pressure to SDTM VS
+p: Turn one raw row per visit into Findings structure.
+```text
+RAW     SUBJ 1003 | VISIT Week 2 | SYS 128 | DIA 82 | DT 14MAR2025
+
+VS      USUBJID        VSSEQ VSTESTCD VSORRES VSORRESU VSSTRESN VISIT  VSDTC
+        ABC-01-1003    7     SYSBP    128     mmHg     128      WEEK 2 2025-03-14
+        ABC-01-1003    8     DIABP    82      mmHg     82       WEEK 2 2025-03-14
+```
+t: One row per test, original result and standard result kept separately, dates in ISO 8601, unique subject id across studies.
+o: In R: pivot_longer turns SYS and DIA into rows, then a join adds the controlled terms.

@@ -1,0 +1,297 @@
+# snowflake | Snowflake from the inside
+## What was new about it
+In an old warehouse, storage and computing were in the same machines. The night load and the morning reports fought for the same power. Snowflake stores data once in the cloud and lets you start as many separate computers as you like. The load team and the report team do not disturb each other.
+## Three layers
+> Cloud services: login, plan, metadata, rights > Virtual warehouses: the computers that do the work > Storage: compressed files in the cloud
+A virtual warehouse is only computing power. It has no data. You can stop it, and nothing is lost. The name is confusing, so say "compute" when you explain it.
+## Micro-partitions: why some queries are so fast
+Snowflake cuts each table into small files. Each holds 50 to 500 MB of data before compression. For each file it remembers the smallest and largest value of every column. When you ask for January 5, it looks at this list and opens only files that can contain January 5. This is called pruning.
+```sql
+-- good: the plain column can be compared with min and max
+SELECT SUM(amount) FROM orders WHERE order_ts >= '2026-01-05' AND order_ts < '2026-01-06';
+-- bad: a calculation hides the column, so more files may be opened
+SELECT SUM(amount) FROM orders WHERE TO_CHAR(order_ts, 'YYYY-MM-DD') = '2026-01-05';
+```
+If data arrives day by day, it is already in a good order. A clustering key makes sense only for very large tables where the query profile shows bad pruning. It costs credits all the time.
+## Three caches
+| Cache | What it remembers | How long |
+| Result cache | The answer of the same query | 24 hours, if the data did not change |
+| Warehouse cache | Files on the local disk | Until the warehouse stops |
+| Metadata | Counts, min and max | Always |
+This is why a query is slow in the morning and fast after it. When you test speed, switch the result cache off with `ALTER SESSION SET USE_CACHED_RESULT = FALSE`.
+## Load files, step by step
+```sql
+CREATE FILE FORMAT csv_std TYPE = CSV SKIP_HEADER = 1 NULL_IF = ('', 'NULL') FIELD_OPTIONALLY_ENCLOSED_BY = '"';
+
+CREATE STAGE raw_stage URL = 's3://my-bucket/claims/'     -- where the files are
+  STORAGE_INTEGRATION = s3_int                            -- a role, no key in the code
+  FILE_FORMAT = csv_std;
+
+COPY INTO raw.claims FROM @raw_stage
+  PATTERN = '.*2026-01-05.*[.]csv'
+  ON_ERROR = 'ABORT_STATEMENT';                           -- one bad row stops the load
+
+SELECT file_name, row_count, first_error_message          -- what happened?
+FROM TABLE(information_schema.copy_history(table_name => 'RAW.CLAIMS',
+     start_time => DATEADD('hour', -24, CURRENT_TIMESTAMP())));
+```
+COPY remembers loaded files for 64 days, so running it again does not load them twice. Good files have 100 to 250 MB after compression. One huge file cannot be shared between threads, and a million tiny files waste time.
+## Three ways to load
+| Way | Delay | Who pays the compute | Use it for |
+| COPY INTO | Your schedule | Your warehouse | Daily or hourly files |
+| Snowpipe | About a minute or a few | Snowflake compute, per GB | Files that arrive all day |
+| Snowpipe Streaming | Seconds | Snowflake compute, per GB | Rows from Kafka or an app |
+## Work only on changes
+A stream remembers which rows of a table changed since you last used it. A task runs SQL on a schedule or when a stream has data. A dynamic table does both for you: you write one query and say how old the result may be.
+```sql
+CREATE OR REPLACE DYNAMIC TABLE core.claims_latest
+  TARGET_LAG = '15 minutes' WAREHOUSE = transform_wh AS
+SELECT * FROM raw.claims
+QUALIFY ROW_NUMBER() OVER (PARTITION BY claim_id ORDER BY updated_at DESC) = 1;
+```
+Use streams and tasks when you need several steps, a MERGE or a procedure. Use a dynamic table when one query is enough.
+## Undo a mistake
+```sql
+SELECT COUNT(*) FROM claims AT (OFFSET => -3600);        -- one hour ago
+CREATE TABLE claims_fixed CLONE claims AT (OFFSET => -3600);
+UNDROP TABLE claims;                                     -- after a DROP
+```
+Time Travel lasts 1 day by default and up to 90 days in the Enterprise edition. After it, there are 7 days of Fail-safe, and only Snowflake support can use them. A clone copies no data. It points to the same files, so it is ready in a moment.
+## Rights
+Rights go to roles, and roles go to people and to other roles. Make access roles for objects (read claims) and functional roles for jobs (analyst). Then give the first to the second. To hide a column, use a masking policy. To hide rows, use a row access policy.
+## Money
+- One credit runs an X-Small warehouse for one hour. Each larger size costs double.
+- You pay for each second, but at least 60 seconds after each start.
+- Set auto-suspend. 60 seconds is a common value.
+- A larger warehouse can cost the same. If it finishes in half the time, the price is equal.
+- A resource monitor or budget warns you before the month is over.
+## A slow query
+1. Open the query profile. Which step has the most time?
+2. Compare partitions scanned with partitions total. If they are almost equal, the filter does not work.
+3. Is there "spilling to remote storage"? Then use a larger warehouse or less data.
+4. Does a join produce more rows than it gets? Then a key is not unique.
+5. Did the query wait in a queue? Then you need more clusters, not a larger size.
+## Common mistakes
+- One warehouse for everything. The load blocks the reports.
+- Loading single rows with INSERT. Collect them into files or use streaming.
+- Everybody uses ACCOUNTADMIN.
+- Clustering on every table.
+= Snowflake separates data from power. Speed comes from reading fewer micro-partitions, and cost control comes from stopping compute that does nothing.
+
+# dbt | dbt, from the first model to production
+## What dbt is, and what it is not
+dbt does not load data, and it has no computing power. It takes your SELECT statements, builds tables and views from them in the right order, and tests them. The warehouse does the work. dbt brings the habits of software teams to SQL: Git, tests, documentation and review.
+## What happens in dbt build
+> Read: all SQL and YAML files > Resolve: ref() gives the order > Compile: Jinja becomes plain SQL > Run: CREATE TABLE or MERGE in the warehouse > Test: a failed test stops the models after it
+You can see the finished SQL in the folder target/compiled. When something is strange, look there first.
+## A project with three layers
+| Layer | Example | Job | Usually |
+| staging | stg_claims | Rename, set types, one for each source table | view |
+| intermediate | int_claims_latest | Joins and difficult steps | view or ephemeral |
+| marts | fct_claims, dim_payer | Tables for users | table or incremental |
+```sql
+-- models/staging/stg_claims.sql
+select
+    cast(clm_id as int)        as claim_id,
+    upper(trim(payer_cd))      as payer_code,
+    cast(paid_amt as decimal(12,2)) as paid,
+    cast(upd_ts as timestamp)  as updated_at
+from {{ source('billing', 'claims') }}
+```
+```sql
+-- models/marts/fct_claims.sql
+{{ config(materialized='incremental', unique_key='claim_id', incremental_strategy='merge') }}
+select claim_id, payer_code, paid, updated_at
+from {{ ref('stg_claims') }}
+{% if is_incremental() %}
+  -- only on later runs: go back 3 days, so late rows are not lost
+  where updated_at >= (select dateadd(day, -3, max(updated_at)) from {{ this }})
+{% endif %}
+```
+On the first run, the table does not exist, so the filter is not used and everything is loaded. On later runs, only the last days are read and merged by claim_id. With `--full-refresh` you build it again from zero.
+## Tests
+```yaml
+models:
+  - name: fct_claims
+    description: One row for each claim, newest version.
+    columns:
+      - name: claim_id
+        data_tests: [unique, not_null]
+      - name: payer_code
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_payer'), field: payer_code}}
+```
+These tests check the form of the data. For the meaning, write a query that must return no rows, for example "claims where paid is larger than billed". For difficult logic, use a unit test with a few input rows and the expected result.
+## Snapshots: history without your own MERGE
+```yaml
+snapshots:
+  - name: customers_snapshot
+    relation: source('crm', 'customers')
+    config: {unique_key: customer_id, strategy: timestamp, updated_at: updated_at}
+```
+dbt compares the source with the last state. If a row changed, it closes the old version and adds a new one with dbt_valid_from and dbt_valid_to. Snapshot data cannot be built again later, so protect this table.
+## Macros
+A macro is a function that writes SQL. Use one for a rule that appears many times, such as cents to dollars. Do not hide simple SQL in clever macros. The next person must be able to read it.
+## How a change goes live
+1. You make a branch and work in your own schema.
+2. You run `dbt build --select fct_claims+`. The plus means: and everything after it.
+3. A pull request starts CI. It builds only changed models: `dbt build --select state:modified+ --defer --state prod_artifacts`.
+4. A colleague reviews it. You merge.
+5. The production job runs with the new code.
+## When a run fails
+1. Read the message and open the compiled SQL.
+2. Run this SQL alone in the warehouse.
+3. Is it a test? Look at the bad rows with `--store-failures`.
+4. After the fix, use `dbt retry`. It starts at the failed step.
+## Common mistakes
+- Table names written by hand. Without ref(), dbt does not know the order.
+- Business rules in staging. Keep it simple there.
+- Incremental models from the first day. Start with a table and change it when it is slow.
+- Hundreds of warnings that nobody reads.
+- Logic changes in an incremental model without a full refresh. Old rows keep the old logic.
+= dbt makes SQL work like real software. The order comes from ref(), the trust comes from tests, and the history comes from snapshots.
+
+# databricks | Databricks as one working system
+## The idea behind it
+Data engineers used Spark, analysts used a warehouse, and data scientists used notebooks on their laptops. Data was copied between them. Databricks brings them to one place, on one copy of the data in open Delta tables. This is the lakehouse.
+## Two halves
+> Control plane: web page, notebooks, job plans, run by Databricks > Compute plane: the machines that work > Storage: your files in S3, ADLS or GCS
+With classic compute, the machines run in your cloud account. With serverless compute, they run in the account of Databricks and start in seconds. The table data is in cloud storage in both cases.
+## Choose the compute
+| Compute | For | Remember |
+| All-purpose cluster | Trying things in a notebook | More expensive, several people can share it |
+| Job cluster | Planned jobs | Starts for the job and ends after it, cheaper |
+| Serverless | Jobs, notebooks, pipelines | No settings, starts fast |
+| SQL warehouse | Queries and dashboards | Uses the fast engine Photon |
+You pay in DBUs, which measure computing per hour. With classic compute you also pay the cloud provider for the machines.
+## Unity Catalog: one place for order and rights
+Every table has three names: catalog.schema.table, for example prod.billing.claims. Unity Catalog knows who may read it, where it came from, and who used it.
+```sql
+GRANT USE CATALOG ON CATALOG prod TO `analysts`;
+GRANT USE SCHEMA  ON SCHEMA prod.billing TO `analysts`;
+GRANT SELECT      ON TABLE prod.billing.claims TO `analysts`;
+```
+All three are needed. SELECT alone is not enough. It is like a building: you need to enter the building, the floor and the room. Old notes say USAGE. In Unity Catalog, it is USE CATALOG and USE SCHEMA.
+- A **managed** table: Unity Catalog looks after the files. After DROP you can bring it back for 7 days, and then the files are deleted.
+- An **external** table: the files are in your own place. DROP removes only the entry, and the files stay.
+- A **volume** holds files that are not tables, such as CSV, PDF or images. It replaces the old mounts under /mnt.
+## Load new files with Auto Loader
+```python
+(spark.readStream.format("cloudFiles")
+   .option("cloudFiles.format", "json")
+   .option("cloudFiles.schemaLocation", "/Volumes/prod/raw/_schemas/claims")   # remembers the columns
+   .load("/Volumes/prod/raw/claims/")
+   .withColumn("_file", F.col("_metadata.file_path"))
+ .writeStream
+   .option("checkpointLocation", "/Volumes/prod/raw/_checkpoints/claims")       # remembers the files
+   .option("mergeSchema", "true")
+   .trigger(availableNow=True)                                                  # load all new files, then stop
+   .toTable("prod.bronze.claims"))
+```
+1. Auto Loader finds files that it has not seen.
+2. If there is a new column, the stream stops one time, saves the new schema, and continues after a restart. Jobs restart it by themselves.
+3. Values with a wrong type go into the column _rescued_data. Nothing is lost.
+4. The checkpoint makes sure that each file is loaded one time.
+For some hundred or thousand files, `COPY INTO` is a simpler choice.
+## Pipelines that you describe and do not program
+Lakeflow Spark Declarative Pipelines is the new name for Delta Live Tables. You say what each table should be, and Databricks finds the order.
+```sql
+CREATE OR REFRESH STREAMING TABLE bronze_claims AS
+SELECT *, _metadata.file_path AS source_file
+FROM STREAM read_files('/Volumes/prod/raw/claims/', format => 'json');
+
+CREATE OR REFRESH STREAMING TABLE silver_claims (
+  CONSTRAINT has_id  EXPECT (claim_id IS NOT NULL) ON VIOLATION DROP ROW,
+  CONSTRAINT paid_ok EXPECT (paid >= 0)            -- only counts the bad rows
+) AS SELECT claim_id, CAST(paid AS DECIMAL(12,2)) AS paid, payer
+FROM STREAM(bronze_claims);
+
+CREATE OR REFRESH MATERIALIZED VIEW gold_paid_by_payer AS
+SELECT payer, SUM(paid) AS paid FROM silver_claims GROUP BY payer;
+```
+| Object | Reads | Use it for |
+| Streaming table | Only new rows | Bronze, Silver, large and growing data |
+| Materialized view | The full source, but updates smartly | Gold, joins, totals |
+| View | Nothing is stored | Small steps in between |
+A rule can count, drop (DROP ROW) or stop everything (FAIL UPDATE).
+## Run it every day
+A Lakeflow Job is a list of tasks with arrows. A task can be a notebook, a pipeline, SQL, dbt or Python. You can add retries, an if/else condition, and a loop for a list of tables. A job starts at a time, when a file arrives, or when a table changes. If one task fails, "Repair run" repeats only this task and those after it.
+## A slow or expensive job
+1. Open the Spark UI: is it reading, shuffling or skewed?
+2. Check the layout of the table: liquid clustering on the columns that you filter.
+3. Use job or serverless compute and not an all-purpose cluster.
+4. Look at system.billing.usage. Which job used the most DBUs?
+## Common mistakes
+- Production code that lives only in someone's notebook. Use Git folders and bundles.
+- New projects on DBFS mounts and the old Hive metastore.
+- Partitions on a small table. Under 1 TB you usually do not need them.
+- One cluster that runs all night for nothing.
+= Databricks is Spark plus everything around it: tables, rights, loading, pipelines and jobs. Know the new names, but explain the idea first.
+
+# delta | Delta Lake, file by file
+## Why files alone are not enough
+A folder with Parquet files looks like a table until two people write at the same time. A job writes ten files and dies after six. A reader now sees six new files, and no one knows that four are missing. Delta adds a notebook to the folder, a log, where every finished change is written down.
+## Look into the folder
+```
+claims/
+  part-0001.parquet
+  part-0002.parquet
+  part-0003.parquet
+  _delta_log/
+    00000000000000000000.json     add part-0001, part-0002
+    00000000000000000001.json     remove part-0001, add part-0003
+```
+Version 0 consists of files 1 and 2. Version 1 consists of files 2 and 3. File 1 is still there, but the current table does not use it. A reader first reads the log and then knows which files count. After some commits, Delta writes a checkpoint file, so that readers do not need to read all JSON files.
+## Follow an UPDATE
+1. You change the price of one row in part-0001.
+2. Parquet files cannot be changed. So Delta writes a new file with all rows of the old one and the new price.
+3. It writes one line in the log: remove the old file, add the new file.
+4. This line appears at once and completely. Before it, everyone sees the old state. After it, the new one.
+With deletion vectors, step 2 becomes cheaper. Delta only marks the old row as deleted and writes a small file with the new row.
+## Build the idea yourself
+```py!
+files = {"p1": [("a", 10), ("b", 20)], "p2": [("c", 30)]}
+log = [{"add": ["p1", "p2"], "remove": []}]                 # version 0
+
+def read(version=None):
+    active = []
+    for entry in log[: None if version is None else version + 1]:
+        active = [f for f in active if f not in entry["remove"]] + entry["add"]
+    return [row for f in active for row in files[f]]
+
+# update b to 25: write a new file, then one line in the log
+files["p3"] = [("a", 10), ("b", 25)]
+log.append({"add": ["p3"], "remove": ["p1"]})
+print("now      ", read())
+print("version 0", read(0))
+```
+This is time travel. Nothing magic: the old files are still there, and the old log says which ones belong together.
+## Two writers at the same time
+Both read version 5. The first one writes version 6. The second one wants to write version 6 too and sees that it exists. Delta checks if the two changes touch the same data. If not, the second becomes version 7. If yes, it gets an error and must try again. This is called optimistic concurrency.
+## Care for the table
+```sql
+OPTIMIZE claims;                          -- many small files become fewer large ones
+VACUUM claims;                            -- delete files that are not used for 7 days
+DESCRIBE HISTORY claims;                  -- who did what and when
+RESTORE TABLE claims TO VERSION AS OF 12; -- go back
+```
+! After VACUUM, you cannot go back to versions that need the deleted files. Do not set the time to zero hours. A running query could lose its files.
+## Order inside the files
+Delta knows the smallest and largest value of the first columns in each file. So it can skip files, but only if similar values are together.
+| Way | How it works | Today |
+| Partitions | One folder for each value | Only for very large tables and few values |
+| Z-ordering | Sorts by several columns when you run OPTIMIZE | Older way, still found in many projects |
+| Liquid clustering | Keeps rows with similar keys together, keys can change | The choice for new tables |
+```sql
+CREATE TABLE claims (claim_id BIGINT, payer STRING, day DATE, paid DECIMAL(12,2)) CLUSTER BY (day, payer);
+```
+## Schema: protect or adapt
+Delta refuses data that does not fit the columns. This is schema enforcement. If a new column is wanted, you allow it with mergeSchema. This is schema evolution. In Bronze, allow new columns. In Gold, do not, because reports depend on it.
+## Copies
+A shallow clone copies only the log and points to the old files. It is good for a quick test. A deep clone also copies the data. It is good for a backup or a move.
+## Common mistakes
+- Deleting or changing files in the folder by hand.
+- A MERGE that searches the whole table. Add a condition on the date.
+- A MERGE where the source has two rows for one key. It fails, so remove duplicates first.
+- Very small writes every few seconds without optimization.
+= A Delta table is a list of files plus a diary. Transactions, history and updates all come from the diary.

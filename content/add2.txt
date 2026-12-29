@@ -1,0 +1,166 @@
+# aws
+v: S3 vs EBS vs EFS || S3 stores objects and is reached by API. EBS is a disk for one server. EFS is a shared file system. || S3 for data lakes. || EBS for databases on servers, EFS for shared folders.
+v: Glue vs EMR || Glue is serverless Spark. EMR gives you a cluster to control. || Glue for medium jobs with little administration. || EMR for large, steady or special Spark work.
+v: Redshift vs Athena || Redshift is a warehouse with its own compute. Athena queries files in S3 and is billed by data read. || Redshift for many users and steady dashboards. || Athena for occasional questions on the lake.
+v: Lambda vs Glue || Lambda runs small code for up to 15 minutes. Glue runs Spark for as long as needed. || Lambda for checks and triggers. || Glue for transforming large data.
+v: Step Functions vs Airflow || Step Functions is serverless and AWS-only. Airflow is Python code and works with any system. || Step Functions for AWS event flows. || Airflow for many systems and complex schedules.
+v: Kinesis Data Streams vs Firehose || Data Streams lets you process events yourself. Firehose only delivers them to a target. || Data Streams for custom processing and replay. || Firehose to land data in S3 or Redshift with no code.
+v: IAM role vs IAM user || A user has long-lived credentials. A role gives temporary ones. || User almost never for applications. || Role for services and people through single sign-on.
+p: A Lambda runs in a loop || The bill jumps, and thousands of files appear in one hour. || The function writes to the same prefix that triggers it. Stop the trigger, write to another prefix, and set a concurrency limit. || Input and output must never share a trigger path.
+p: Athena costs too much || One dashboard costs $400 a month. || It reads CSV files and all dates. Convert to Parquet, partition by date, select only needed columns. Data read falls by more than 95%. || Athena bills by data scanned, so file layout is the price.
+p: The nightly file did not arrive || All jobs are green, but the report is one day old. || Nothing failed, because nothing started. Add a check at 6 AM that alerts when the expected file is missing. || Monitor missing events, not only failed ones.
+k: B || What is a region and an availability zone? || A region is a geographic area. An availability zone is a separate data center group inside it.
+k: B || What are S3 storage classes? || Standard for active data, Infrequent Access for less used data, Glacier for archives. Lifecycle rules move files automatically.
+k: B || What is a VPC? || Your private network in AWS. Security groups control which connections are allowed.
+k: B || What is the Glue Data Catalog? || A list of tables with their columns and file locations, shared by Athena, Glue, EMR and Redshift.
+k: I || What are Glue job bookmarks? || A memory of data already processed, so the next run handles only new files.
+k: I || How do you store secrets? || In Secrets Manager or Parameter Store, read through an IAM role. Never in code or environment files in Git.
+k: I || How does Redshift load data quickly? || With COPY from S3, using several files of similar size so all slices work in parallel.
+k: I || What is Lake Formation? || A service for permissions on lake tables, down to rows and columns.
+k: I || What is a dead-letter queue? || A place for events that failed several times, so they can be checked later and are not lost.
+k: A || How do you reduce S3 costs? || Lifecycle rules, Parquet with compression, deleting old versions and unfinished uploads, and fewer tiny files.
+k: A || How do services reach S3 without the public internet? || Through a VPC endpoint. A bucket policy can then allow only that path.
+tip: Explain services as a flow, not as a list.|Mention IAM and cost in each design.|If you know Azure better, map the names: S3 to ADLS, Glue to ADF or Databricks, Redshift to Synapse or Fabric.
+
+# azure
+v: ADF vs Databricks || ADF moves data and controls steps. Databricks transforms large data with code. || ADF for copying from many sources. || Databricks for heavy transformations. They are often used together.
+v: ADF vs SSIS || SSIS runs on a server and is built in Visual Studio. ADF is a cloud service with many connectors. || SSIS for existing on-premises packages. || ADF for new cloud pipelines. It can also run SSIS packages.
+v: ADF vs Fabric Data Factory || ADF is a separate Azure service. The Fabric version lives inside Fabric, with OneLake and Power BI. || ADF for SSIS and special private networks. || Fabric for new projects centered on Power BI.
+v: Parameter vs variable || A parameter is set at the start and stays fixed. A variable can change during the run. || Parameter for date, table or environment. || Variable for counters and temporary values.
+v: Azure IR vs self-hosted IR || Azure IR reaches cloud sources. Self-hosted IR is installed inside a private network. || Azure IR for cloud to cloud. || Self-hosted for on-premises databases.
+v: Schedule vs tumbling window trigger || A schedule starts at a time and forgets missed runs. A tumbling window handles each time slice and can backfill. || Schedule for simple daily jobs. || Tumbling window when no slice may be missed.
+v: Blob Storage vs ADLS Gen2 || ADLS Gen2 is Blob Storage with real folders and file permissions. || Blob for images and backups. || ADLS for analytics.
+p: The pipeline is green but data is missing || A copy activity finished, yet 3 of 40 tables are empty. || Failures were handled in a branch, so the pipeline counted as successful. Log each table's result, and end with a Fail activity if any table failed. || Handling an error is not the same as hiding it.
+p: The self-hosted runtime is offline || All on-premises loads fail on Monday. || The only server was restarted for updates. Start it, rerun the failed windows, and add a second node. || A single node is a single point of failure.
+p: The watermark skipped rows || Some changed orders never reach the lake. || The watermark was set from the clock after the copy. Read the maximum date before copying, copy up to that value, and save exactly that value. || Take the watermark from the data, not from the time.
+k: B || What is Azure Data Factory? || A cloud service that copies data between systems and runs pipelines on a schedule or event.
+k: B || What is a linked service? || The connection to a system: address and login. A dataset then points to a table or file inside it.
+k: B || What does the Lookup activity do? || It reads a small result, such as a table list or a watermark, for use in later steps. The limit is 5,000 rows.
+k: B || What is Azure Key Vault? || A safe store for passwords, keys and certificates. Pipelines read them when they run.
+k: I || What is the difference between ForEach and Until? || ForEach goes through a list, also in parallel. Until repeats until a condition is true.
+k: I || What is a mapping data flow? || A visual transformation in ADF that runs on Spark. Good for teams that do not write code.
+k: I || How do you move ADF from dev to production? || Connect ADF to Git, review by pull request, and deploy with Azure DevOps or GitHub, using different parameters per environment.
+k: I || What is PolyBase? || A fast way to load files into Synapse in parallel. The COPY command is the newer, simpler option.
+k: I || How do you pass data between activities? || Through the output, for example @activity('Lookup1').output.firstRow.value.
+k: A || How do you load 200 tables with one pipeline? || Store table names, keys and watermarks in a control table. Read it with Lookup, loop with ForEach, and call a pipeline that uses parameters.
+k: A || How do you secure ADF? || Managed identity, Key Vault, private endpoints, a managed virtual network, and roles with least privilege.
+tip: Explain ADF through one example: SQL Server to the lake, every night.|Say where the integration runtime is and why.|Mention that Microsoft now puts new features into Fabric, while ADF stays supported.
+
+# etl
+v: ETL vs ELT || ETL transforms before loading. ELT loads raw data first and transforms in the warehouse. || ETL to mask sensitive data before it is stored. || ELT with cloud warehouses.
+v: Batch vs streaming || Batch works on groups at set times. Streaming works all the time with small delay. || Batch for reports. || Streaming when someone acts within seconds or minutes.
+v: Full vs incremental load || Full replaces everything. Incremental takes only changes. || Full for small tables, and it also catches deletes. || Incremental for large tables with a reliable change date.
+v: OLTP vs OLAP || OLTP handles many small transactions. OLAP reads large amounts for analysis. || OLTP for applications. || OLAP for reporting.
+v: Data warehouse vs data lake vs lakehouse || A warehouse holds modeled tables. A lake holds any files. A lakehouse adds transactions and rules to the lake. || Warehouse for BI. || Lakehouse for BI, streaming and machine learning on one copy.
+v: Data warehouse vs data mart || The warehouse covers the whole company. A mart covers one team or subject. || Warehouse as the shared core. || Mart for finance, sales or operations.
+v: Log-based vs timestamp-based CDC || Log-based reads the database log and sees deletes. Timestamp-based reads updated_at and misses them. || Log-based for complete changes. || Timestamp for simple sources without log access.
+p: The source system changed a column || At 2 AM the load fails because "cust_id" is now "customer_id". || Compare the incoming columns with the expected ones before loading, send a clear alert, and map the new name after the source team confirms. || Agree with source teams on notice before changes.
+p: A backfill overwrote corrections || Loading old months again removed manual fixes. || Restore the table, load the backfill into a separate table, compare, and merge only rows that are newer. || Never backfill directly into production.
+p: The load finished after the deadline || Reports are due at 7, but the load ends at 8:40. || Find the longest path. One full reload takes 70 minutes, so make it incremental and run independent tables in parallel. || Watch the finish time each day, and act on the trend.
+k: B || What is a staging area? || A place for raw or lightly cleaned data before it goes into final tables.
+k: B || What is data lineage? || The path of data from source to report. It shows what is affected when something changes.
+k: B || What is metadata? || Data about data: column names, types, owners, load times.
+k: B || What are audit columns? || Columns such as load time, batch id and source file. They help you trace and undo loads.
+k: I || What is idempotency? || Running the same job twice gives the same result as once.
+k: I || What are the six dimensions of data quality? || Completeness, uniqueness, validity, consistency, accuracy and timeliness.
+k: I || What is reconciliation? || Comparing source and target by count, totals and keys, to prove nothing was lost.
+k: I || What is a data contract? || An agreement about columns, types, freshness and notice before changes, between the producer and the users of data.
+k: I || How do you handle bad records? || Send them to a quarantine table with a reason, continue with good rows, and stop if too many are bad.
+k: A || How do you handle late-arriving facts? || Look up the dimension version valid at the event date, and reload affected periods with a lookback window.
+k: A || How do you handle late-arriving dimensions? || Insert the fact with an "unknown" or placeholder member, and correct it when the dimension arrives.
+tip: Answer "a job failed halfway" with staging, checks and one final publish step.|Use the words idempotent, watermark and reconciliation, each with an example.|Data quality is in most postings, so prepare it as well as SQL.
+
+# modeling
+v: Star vs snowflake schema || A star has flat dimensions. A snowflake splits them into more tables. || Star for almost all reporting. || Snowflake when a dimension is very large or shared in parts.
+v: Fact vs dimension || A fact stores measured events. A dimension describes them. || Fact: amount, minutes, quantity. || Dimension: payer, date, unit.
+v: Kimball vs Inmon || Kimball builds star-shaped marts by business process. Inmon builds one normalized warehouse first. || Kimball for quick, clear results. || Inmon for large companies that need one integrated core.
+v: Star schema vs Data Vault || A star is easy to query. Data Vault stores keys, links and history for audit and many sources. || Star for users. || Data Vault for the core of a large, regulated platform.
+v: Surrogate vs natural key || A surrogate key is created in the warehouse. A natural key comes from the business. || Surrogate to join facts to versions. || Natural to identify the real thing. Keep both.
+v: Additive vs semi-additive vs non-additive || Additive can be summed over everything. Semi-additive cannot be summed over time, such as a balance. Non-additive cannot be summed, such as a percentage. || Store additive numbers. || Calculate ratios in the report.
+v: Normalized vs denormalized || Normalized avoids repeated data. Denormalized repeats it to make reading simple. || Normalized for applications. || Denormalized for analytics.
+p: Two reports disagree on customers || One counts 10,400 and the other 9,800. || One counts customer versions from a Type 2 table, the other counts current customers. Count distinct business keys or filter to current rows. || Say in the documentation what one row means.
+p: History disappeared || After a customer moved, last year's sales by city changed. || City was Type 1. Change it to Type 2 and rebuild history from snapshots if they exist. || Ask early: "Should old reports change when this changes?"
+p: The date table is missing days || A monthly chart shows gaps. || Days with no sales have no rows. Use a full date dimension and join the facts to it. || Every warehouse needs a complete date dimension.
+k: B || What is a star schema? || One fact table in the center, joined to descriptive dimension tables around it.
+k: B || What is grain? || What one row stands for. Decide it before choosing any column.
+k: B || What is a conformed dimension? || A dimension shared by several facts, such as date or customer, so results can be compared.
+k: I || What is a junk dimension? || One small table for several unrelated flags, so the fact table stays clean.
+k: I || What is a degenerate dimension? || An id stored in the fact with no table of its own, such as an invoice number.
+k: I || What is a role-playing dimension? || One dimension used in several roles, such as date for order date and ship date.
+k: I || What is a factless fact table? || A fact with no measure. It records that something happened, such as attendance.
+k: I || What are first, second and third normal form? || 1NF: one value per cell. 2NF: every column depends on the whole key. 3NF: no column depends on another non-key column.
+k: A || How do you model a hierarchy with changing depth? || Use a parent-child table with a recursive query, or a bridge table with all ancestor pairs for quick reports.
+k: A || How do you model many-to-many relations? || With a bridge table, and weights if amounts must be shared out.
+tip: Say the grain in one sentence before you draw anything.|Use a business example, not abstract table names.|Ask which questions the model must answer.
+
+# architecture
+v: Data lake vs data warehouse || A lake keeps all kinds of files at low cost. A warehouse keeps clean, modeled data for quick SQL. || Lake for raw data and data science. || Warehouse for reporting.
+v: Lambda vs Kappa architecture || Lambda has a batch and a speed layer. Kappa uses one stream and replays it. || Lambda rarely, because of double code. || Kappa when all data is events.
+v: Data mesh vs central team || In a mesh, each business area owns its data products. A central team owns everything in one place. || Mesh for large companies with strong teams. || Central for small and medium companies.
+v: Managed vs open source || Managed costs more per hour and less time. Open source is free to use but needs people. || Managed for small teams. || Open source for special needs and strong engineers.
+v: Push vs pull ingestion || Push: the source sends data. Pull: you fetch it. || Push for events. || Pull for databases and APIs.
+v: Monitoring vs observability || Monitoring tells you that something failed. Observability helps you see why, including data problems. || Monitoring for jobs. || Observability for freshness, volume, schema and lineage.
+p: One team's job slows everyone || Finance reports are slow whenever data science trains a model. || They share compute. Give each workload its own warehouse or cluster, with limits. || Separate workloads by purpose.
+p: Nobody knows which table is right || There are four customer tables. || Find out who uses each one, choose one official table with an owner, mark it as certified, and retire the rest step by step. || Ownership matters more than tools.
+p: A region is down || The cloud region fails for 5 hours. || Raw data copied to a second region, infrastructure stored as code, and a tested recovery plan decide how quickly you return. || Agree in advance how much data loss and downtime is acceptable.
+k: B || What is scalability? || The ability to handle more data or users. Vertical means a bigger machine, horizontal means more machines.
+k: B || What is high availability? || The system keeps working when one part fails, usually through copies in several zones.
+k: I || What are RPO and RTO? || RPO is how much data you may lose. RTO is how long recovery may take.
+k: I || What is infrastructure as code? || Servers and services described in files, such as Terraform, reviewed in Git and created automatically.
+k: I || What is CI/CD? || Continuous integration tests every change. Continuous delivery deploys it in a safe, repeatable way.
+k: I || What is data governance? || Rules and roles for ownership, access, quality and definitions of data.
+k: I || What is an SLA? || A promise about service, such as "data is ready by 7 AM on 99% of days".
+k: A || What is the CAP theorem? || When the network between machines fails, a system must choose between consistent answers and staying available.
+k: A || How do you choose a file format? || Parquet for analytics, Avro for events and row-by-row writing, JSON for exchange, and Delta or Iceberg for tables that change.
+k: A || What is backpressure? || A slow step tells earlier steps to send less, so the system does not collapse.
+tip: Ask questions for one minute before you design.|Give one alternative and say why you did not choose it.|End every design with failure, security and cost.
+
+# airflow
+v: Airflow vs cron || Cron only starts scripts at a time. Airflow knows dependencies, retries, history and missed runs. || Cron for one simple script. || Airflow for pipelines.
+v: Airflow vs Dagster vs Prefect || Airflow is the most used. Dagster focuses on data assets. Prefect focuses on simple Python flows. || Airflow for broad support and jobs. || Dagster or Prefect for new teams that prefer their style.
+v: Operator vs TaskFlow || An operator is a ready-made class for a step. TaskFlow turns a Python function into a task. || Operators for Snowflake, S3, Bash. || TaskFlow for your own Python code.
+v: Sensor vs trigger || A sensor waits and checks again and again. A deferrable operator or asset event waits without using a worker. || Sensor for short waits. || Deferrable for long waits.
+v: Catchup vs backfill || Catchup runs all missed periods automatically. Backfill is started by you for chosen dates. || Catchup only when each period must exist. || Backfill for repairs and history.
+v: Celery vs Kubernetes executor || Celery uses workers that are always on. Kubernetes starts a new pod per task. || Celery for many short tasks. || Kubernetes for isolated or uneven work.
+p: A task ran twice and doubled the data || A worker lost connection, and Airflow started the task again. || Make the load replace its date or upsert. Then a second run changes nothing. || Assume every task can run more than once.
+p: The whole DAG is stuck || No tasks start, although nothing has failed. || Forty sensors hold every worker slot. Use deferrable sensors and a separate pool. || Waiting should not use working capacity.
+p: The DAG disappeared from the UI || After a deployment, a DAG is missing. || Check the import errors. A package is missing in the new image. Add a CI test that imports every DAG. || Test that DAGs load before deploying.
+k: B || What does DAG mean? || Directed acyclic graph: steps with a direction and no loops.
+k: B || What are the main parts of Airflow? || Scheduler, executor with workers, metadata database, DAG processor, and the API server with the UI.
+k: B || What are task states? || For example queued, running, success, failed, up for retry, skipped and upstream failed.
+k: I || What is a trigger rule? || It decides when a task runs based on earlier tasks. The default is all_success. all_done runs in every case, for cleanup.
+k: I || What are connections and variables? || Connections store logins. Variables store settings. Keep secrets in a secrets backend.
+k: I || What is a pool? || A limit on how many tasks may use one resource at a time, such as a database.
+k: I || What is dynamic task mapping? || Airflow creates tasks at run time from a list, for example one per file.
+k: I || How do you branch in a DAG? || With @task.branch, which returns the id of the next task. The other path is skipped.
+k: A || How do you share logic between DAGs? || Put it in a Python package or a DAG factory, with tests, instead of copying code.
+k: A || What changed in Airflow 3? || A new UI, DAG versions, tasks that no longer access the database directly, asset-based scheduling, and imports from airflow.sdk.
+tip: Say that Airflow controls the work and other systems do it.|Explain logical date with a real day as example.|Idempotent tasks are the answer to half of all Airflow questions.
+
+# analyst
+v: Mean vs median || The mean uses every value and moves with outliers. The median is the middle value. || Mean for totals and even data. || Median for skewed data such as cost or time.
+v: Correlation vs causation || Correlation: two things move together. Causation: one makes the other happen. || Correlation to find ideas. || Causation only from tests or careful design.
+v: Tableau vs Power BI || Tableau is strong in flexible visuals. Power BI is strong in modeling and fits Microsoft tools. || Tableau where it is already used. || Power BI for Microsoft companies and lower cost.
+v: Excel vs SQL || Excel is quick and visual for small data. SQL handles large data and can be repeated. || Excel for small, one-time work. || SQL for data in databases.
+v: KPI vs metric || A metric is any number you measure. A KPI is one that shows progress to a goal. || Metrics for understanding. || KPIs for decisions, only a few.
+v: Descriptive vs diagnostic vs predictive vs prescriptive || What happened, why it happened, what will happen, what to do. || Start with descriptive and diagnostic. || Go further when the basics are trusted.
+v: Type I vs Type II error || Type I: you see an effect that is not there. Type II: you miss a real one. || Lower Type I when a wrong change is costly. || Lower Type II when missing a benefit is costly.
+v: Data analyst vs data engineer || The analyst answers questions with data. The engineer builds the systems that deliver it. || Analyst: insight, reports, business contact. || Engineer: pipelines, models, reliability.
+p: The dashboard and the manager disagree || The dashboard shows 412 trips, and the manager counted 430. || Compare definitions first. The dashboard leaves out cancelled trips. Add both numbers with clear labels. || Many "data errors" are differences in definition.
+p: An outlier changes the story || Average claim value rose 40% in one month. || One claim of $900,000 is a typing mistake for $9,000. Correct it at the source, and show the median beside the average. || Look at the raw rows before you explain a trend.
+p: A request with no clear goal || Someone asks for "all the data in Excel by tomorrow". || Ask what they need to decide. They want the three busiest stations, which is one small table, ready in an hour. || A good question can save days of work.
+k: B || What does a data analyst do? || Collects, cleans and studies data to answer business questions, and explains the result so people can act.
+k: B || How do you clean a dataset? || Check duplicates, missing values, types, spelling, ranges and dates. Write down each change.
+k: B || What is the difference between quantitative and qualitative data? || Quantitative data is numbers you can measure. Qualitative data describes, such as comments.
+k: B || What is VLOOKUP, and why use XLOOKUP? || VLOOKUP finds a value in the first column and returns one to the right. XLOOKUP can look in any direction and has a default for "not found".
+k: B || What is a pivot table? || A tool that groups and summarizes rows by dragging fields, with no formulas.
+k: I || What is standard deviation? || How far values typically are from the mean. A small number means they are close together.
+k: I || What is a confidence interval? || A range that is likely to hold the true value. A narrow range means a more exact estimate.
+k: I || What is the difference between a sample and a population? || The population is everyone. A sample is the part you study. It must represent the whole.
+k: I || How do you choose the right chart? || Line for time, bars for comparison, scatter for relationship, histogram for distribution, and a table for exact values.
+k: I || What is cohort analysis? || Following groups that started at the same time, to see how their behavior changes.
+k: I || How do you check that your analysis is right? || Compare with a known total, test a few rows by hand, ask a colleague to review, and check if the result makes sense.
+k: A || What is Simpson's paradox? || A trend appears in each group but reverses when the groups are combined, because group sizes differ. Always look at segments.
+k: A || How do you handle seasonality? || Compare with the same period last year, use a moving average, or separate trend and season.
+k: A || What is statistical power? || The chance to detect a real effect. 80% is common. It grows with sample size and effect size.
+tip: Give the conclusion first, then the evidence.|Always connect the number to an action.|In case questions, say your structure aloud: check data, segment, find cause, recommend.|Most analyst postings ask for communication, so prepare short, clear sentences.
